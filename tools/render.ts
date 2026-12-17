@@ -1,5 +1,6 @@
 // Command-line rendering of a scene or preset to a stereo WAV.
 import { readFileSync, writeFileSync } from "node:fs";
+import { surfaces } from "../packages/engine/src/drops/physics";
 import {
   Engine,
   type EngineOptions,
@@ -87,16 +88,13 @@ function parseArgs([source, ...args]: string[]): RenderOptions {
         options.quality = quality;
         break;
       }
-      case "--solo":
-        if (
-          value !== "ground" &&
-          value !== "water" &&
-          value !== "plants" &&
-          value !== "asphalt"
-        )
-          throw new Error("Unknown solo surface");
-        options.solo = value;
+      case "--solo": {
+        const solo =
+          value === "ground" ? value : surfaces.find((name) => name === value);
+        if (!solo) throw new Error("Unknown solo surface");
+        options.solo = solo;
         break;
+      }
       case "--out":
         options.out = value;
         break;
@@ -212,7 +210,7 @@ if (import.meta.main) {
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     console.error(
-      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo water|plants|asphalt|ground] [--thunder km[,km] --thunder-at sec[,sec] --thunder-seed N] [--set rain.intensity=0.8 ...]",
+      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo surface] [--thunder km[,km] --thunder-at sec[,sec] --thunder-seed N] [--set rain.intensity=0.8 ...]",
     );
     process.exitCode = 1;
   }

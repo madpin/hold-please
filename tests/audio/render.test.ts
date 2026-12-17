@@ -5,7 +5,12 @@ import {
   LIMITER_KNEE,
   limit,
 } from "../../packages/engine/src/gain-staging";
-import { Engine, Rng, writeWav } from "../../packages/engine/src/index";
+import {
+  Engine,
+  type EngineEvent,
+  Rng,
+  writeWav,
+} from "../../packages/engine/src/index";
 import {
   createDefaultScene,
   PRESETS,
@@ -30,7 +35,7 @@ function render(scene: Scene, frames = 2 * rate, block = frames) {
     );
   }
   expect(engine.timeSec).toBe(frames / rate);
-  expect(engine.drainEvents([])).toBe(0);
+
   return { left, right };
 }
 
@@ -70,7 +75,7 @@ test("partial blocks render bit-exactly for chunk sizes 1, 100, 128 and 1000", (
   }
 });
 
-test("ten minutes of random parameter sweeps stay finite and below the limiter ceiling", () => {
+test("ten minutes of random rain and surface sweeps stay finite and below -1 dBFS", () => {
   const rng = new Rng(90210);
   const left = new Float32Array(4001);
   const right = new Float32Array(left.length);
@@ -92,6 +97,12 @@ test("ten minutes of random parameter sweeps stay finite and below the limiter c
           water: rng.uniform(),
           plants: rng.uniform(),
           asphalt: rng.uniform(),
+          window: rng.uniform(),
+          metal: rng.uniform(),
+          canvas: rng.uniform(),
+          umbrella: rng.uniform(),
+          wood: rng.uniform(),
+          gutter: rng.uniform(),
         },
         master: { tone: 2 * rng.uniform() - 1 },
       },
@@ -111,8 +122,8 @@ test("ten minutes of random parameter sweeps stay finite and below the limiter c
     frames -= count;
   }
   expect(engine.timeSec).toBe(600);
-  expect(peak).toBeLessThanOrEqual(LIMITER_CEILING);
-});
+  expect(peak).toBeLessThan(10 ** (-1 / 20));
+}, 30_000);
 
 test("limiter is linear at the knee, symmetric, and bounded for large signals", () => {
   expect(limit(LIMITER_KNEE)).toBe(LIMITER_KNEE);
@@ -124,6 +135,19 @@ test("limiter is linear at the knee, symmetric, and bounded for large signals", 
 
 test("render reuses the caller's Float32Array storage without sustained heap growth", () => {
   const engine = new Engine({ sampleRate: rate, seed: 5 });
+  engine.setParams(
+    {
+      surfaces: {
+        window: 1,
+        metal: 1,
+        canvas: 1,
+        umbrella: 1,
+        wood: 1,
+        gutter: 1,
+      },
+    },
+    0,
+  );
   const shared = new Float32Array(256);
   const left = shared.subarray(0, 128);
   const right = shared.subarray(128);
@@ -275,4 +299,84 @@ test("surface weight edits preserve the impact tail across the block boundary", 
   expect(Math.abs(l[0] - a)).toBeLessThan(0.001);
   expect(edited.drops.mix.centroid).toBeGreaterThan(3500);
   expect(edited.drops.mix.centroid).toBeLessThan(3650);
+});
+
+test("modal surfaces stay finite when width exceeds the scene range", () => {
+  const engine = new Engine({ sampleRate: rate, seed: 1, solo: "metal" });
+  engine.setParams(
+    { rain: { intensity: 1, closeness: 1, distance: 0, width: 1.2 } },
+    0,
+  );
+  const l = new Float32Array(128);
+  const r = new Float32Array(128);
+  for (let i = 0; i < 1000; i++) {
+    engine.render(l, r, 128);
+    for (let j = 0; j < 128; j++) {
+      expect(Number.isFinite(l[j])).toBe(true);
+      expect(Number.isFinite(r[j])).toBe(true);
+    }
+  }
+});
+
+test("window hits carry sample-clock time and stereo position, capped at 30 per second", () => {
+  const engine = new Engine({ sampleRate: rate, seed: 1, solo: "window" });
+  engine.setParams(
+    { rain: { intensity: 1, closeness: 1, distance: 0, width: 0.6 } },
+    0,
+  );
+  const buffer = new Float32Array(93);
+  const events: EngineEvent[] = [];
+  for (let frame = 0; frame < 2 * rate; frame += buffer.length) {
+    engine.render(buffer, buffer, buffer.length);
+    const start = events.length;
+    engine.drainEvents(events);
+    for (let i = start; i < events.length; i++) {
+      const hit = events[i];
+      expect(hit.frame).toBeWithin(frame, frame + buffer.length);
+      expect(hit.type).toBe("glassHit");
+      if (hit.type !== "glassHit") throw new Error("Expected a glass hit");
+      expect(hit.pan).toBeWithin(-0.6, 0.6);
+      expect(hit.x).toBe((1 + (hit.pan ?? NaN)) / 2);
+      if (i >= 30)
+        expect(hit.frame - events[i - 30].frame).toBeGreaterThanOrEqual(rate);
+    }
+  }
+  expect(events.length).toBeGreaterThan(30);
+});
+
+test("all-surface audio and visual events agree across render chunk sizes", () => {
+  function run(chunk: number) {
+    const engine = new Engine({ sampleRate: rate, seed: 33 });
+    engine.setParams(
+      {
+        surfaces: {
+          water: 1,
+          plants: 1,
+          asphalt: 1,
+          window: 1,
+          metal: 1,
+          canvas: 1,
+          umbrella: 1,
+          wood: 1,
+          gutter: 1,
+        },
+        rain: { intensity: 1, closeness: 1, distance: 0 },
+      },
+      0,
+    );
+    engine.triggerStrike(
+      { u: 0, z: 0, beta: 1, bearing: 0, strokes: 1, seed: 12 },
+      0.1,
+    );
+    const l = new Float32Array(2 * rate),
+      r = l.slice();
+    const events: EngineEvent[] = [];
+    for (let n = 0; n < l.length; n += chunk) {
+      const count = Math.min(chunk, l.length - n);
+      engine.render(l.subarray(n, n + count), r.subarray(n, n + count), count);
+      engine.drainEvents(events);
+    }
+    return { sha: sha(l, r), events: events.sort((a, b) => a.frame - b.frame) };
+  }
+  expect(run(2 * rate)).toEqual(run(93));
 });

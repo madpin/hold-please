@@ -2,22 +2,28 @@
 import type { Scene } from "../../../scene/src/index";
 import { exp2, LN2 } from "../dsp/math";
 import { hash, Rng } from "../dsp/rng";
+import type { EventRing } from "../events";
+import { Gutter } from "./gutter";
+import { ModalBank, modalSurfaces } from "./modal";
 import {
   Asphalt,
   arrivalRate,
   diameter,
   Ground,
+  GutterSurface,
   lambda,
   Plants,
   type Solo,
   SurfaceMix,
   surfaces,
+  Window,
 } from "./physics";
 import { DropVoice } from "./voice";
 
 type Patch = {
   rain?: Partial<Scene["rain"]>;
   surfaces?: Partial<Scene["surfaces"]>;
+  env?: Partial<Scene["env"]>;
   wind?: Partial<Scene["wind"]>;
 };
 
@@ -31,6 +37,12 @@ export class DropBus {
   readonly mix = new SurfaceMix();
   readonly left = new Float64Array(128);
   readonly right = new Float64Array(128);
+  private readonly banks: ModalBank[];
+  private readonly gutter: Gutter;
+  private temperature = 15;
+  private readonly gutterHits = new Uint8Array(128);
+  private readonly visualFrames = new Float64Array(30).fill(-Infinity);
+  private visualIndex = 0;
   private readonly pool: DropVoice[];
   private readonly schedule: Rng;
   private readonly marks: Rng;
@@ -44,6 +56,7 @@ export class DropBus {
   private parentDiameter = 0;
   private parentDepth = 0;
   private live = 0;
+  private voiceLimit = 0;
   primaryCount = 0;
   peakVoices = 0;
   wet = 0;
@@ -61,6 +74,7 @@ export class DropBus {
     seed: number,
     quality: number,
     readonly solo?: Solo,
+    private readonly events?: EventRing,
   ) {
     this.schedule = new Rng(hash(seed, 3, 0));
     this.marks = new Rng(hash(seed, 3, 1));
@@ -71,6 +85,8 @@ export class DropBus {
       { length: quality * 32 },
       (_, i) => new DropVoice(rate, new Rng(hash(seed, 4, i))),
     );
+    this.banks = modalSurfaces.map((name) => new ModalBank(name, rate, seed));
+    this.gutter = new Gutter(rate, seed);
     this.configure({});
   }
 
@@ -81,6 +97,9 @@ export class DropBus {
       if (this.solo) this.mix.targets[i] = Number(this.solo === name);
       else if (w !== undefined && Number.isFinite(w)) this.mix.targets[i] = w;
     }
+    const temperature = patch.env?.temperature;
+    if (temperature !== undefined && Number.isFinite(temperature))
+      this.temperature = temperature;
     const size = patch.rain?.dropSize,
       close = patch.rain?.closeness,
       wind = patch.wind?.direction;
@@ -89,8 +108,29 @@ export class DropBus {
     if (wind !== undefined && Number.isFinite(wind)) this.targetWind = wind;
   }
 
-  private spawn(surface: number, d: number, depth: number, width: number) {
-    if (this.live === this.pool.length) return;
+  private visualHit(frame: number, pan: number) {
+    if (
+      this.events &&
+      frame - this.visualFrames[this.visualIndex] >= this.rate
+    ) {
+      this.events.emit("glassHit", frame, pan);
+      this.visualFrames[this.visualIndex] = frame;
+      this.visualIndex = (this.visualIndex + 1) % this.visualFrames.length;
+    }
+  }
+
+  private spawn(
+    surface: number,
+    d: number,
+    depth: number,
+    width: number,
+    frame: number,
+    offset: number,
+  ) {
+    if (surface === GutterSurface) return;
+    if (surface >= Window) {
+      if (this.mix.weights[surface] <= 0.02) return;
+    } else if (this.live >= this.voiceLimit) return;
     if (surface === Plants && depth < 2) {
       this.parentDiameter = d;
       this.parentDepth = depth;
@@ -98,13 +138,14 @@ export class DropBus {
     const pan =
       width *
       Math.max(-1, Math.min(1, 2 * this.marks.uniform() - 1 + this.wind));
-    this.pool[this.live++].start(
-      surface,
-      d,
-      surface === Ground ? 1 : this.mix.weights[surface] / this.mix.norm,
-      pan,
-      this.wet,
-    );
+    this.visualHit(frame, pan);
+    const gain =
+      surface === Ground ? 1 : this.mix.weights[surface] / this.mix.norm;
+    if (surface >= Window) {
+      this.banks[surface - Window].hit(offset, d, gain, pan);
+      return;
+    }
+    this.pool[this.live++].start(surface, d, gain, pan, this.wet);
     this.peakVoices = Math.max(this.peakVoices, this.live);
   }
 
@@ -121,6 +162,22 @@ export class DropBus {
     this.close += alpha * (this.targetClose - this.close);
     this.wind += alpha * (this.targetWind - this.wind);
     if (this.pool.length === 0) return;
+    const gutterWeight = this.mix.weights[GutterSurface];
+    const gutterActive = gutterWeight > 0.02;
+    this.voiceLimit = this.pool.length - (gutterActive ? Gutter.capacity : 0);
+    this.left.fill(0);
+    this.right.fill(0);
+    if (gutterActive) this.gutterHits.fill(0);
+    this.gutter.block(
+      this.left,
+      this.right,
+      i,
+      gutterWeight,
+      gutterWeight / this.mix.norm,
+      this.temperature,
+      Math.min(Gutter.capacity, this.pool.length - this.live),
+      this.gutterHits,
+    );
     const target = Math.min(1, 2 * i);
     if (frame === 0 || (!this.hadAsphalt && this.mix.targets[Asphalt] > 0))
       this.wet = 0.7 * target;
@@ -150,6 +207,7 @@ export class DropBus {
     }
     const slope = lambda(i, this.size);
     for (let n = 0; n < 128; n++) {
+      if (gutterActive && this.gutterHits[n]) this.visualHit(frame + n, 0);
       for (let q = this.queued - 1; q >= 0; q--) {
         if (this.delayed[q] > frame + n) continue;
         const leaf = this.canopy.uniform() < 0.5;
@@ -158,6 +216,8 @@ export class DropBus {
           this.diameters[q],
           this.depths[q],
           width,
+          frame + n,
+          n,
         );
         this.delayed[q] = this.delayed[--this.queued];
         this.diameters[q] = this.diameters[this.queued];
@@ -172,6 +232,8 @@ export class DropBus {
           diameter(slope, this.marks.uniform()),
           0,
           width,
+          frame + n,
+          n,
         );
       }
       let l = 0,
@@ -186,8 +248,18 @@ export class DropBus {
           this.pool[this.live] = voice;
         }
       }
-      this.left[n] = l;
-      this.right[n] = r;
+      this.left[n] += l;
+      this.right[n] += r;
+    }
+    for (let b = 0; b < this.banks.length; b++) {
+      const weight = this.mix.weights[Window + b];
+      this.banks[b].render(
+        this.left,
+        this.right,
+        weight,
+        weight / this.mix.norm,
+        i,
+      );
     }
   }
 }
