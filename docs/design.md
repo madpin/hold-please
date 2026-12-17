@@ -504,7 +504,7 @@ At 48 kHz that is 21.8 Mops/s typical and 65 Mops/s worst. A 128-frame block is 
 
 Taking the WASM MP3 encoder at 1.3 % (laptop, 48 kHz) to 2.7 % (assumed for a small VPS core), one broadcast costs about **3.5–10 % of one core typical and 8–24 % worst case** (render + MP3 encode), and about 3–5 MB RAM (delay lines and pools 1–2 MB, WASM encoder 1–2 MB).
 
-The optional Opus encoder (8.4) runs at about 100× real time in WASM, which is about 1 % of one core on the laptop, and is assumed at 2.5 % on a small VPS core. It runs only while the broadcast has Opus listeners, and adds that amount once per broadcast, not per listener. A broadcast with both formats active costs about **4.5–12.5 % typical and 9–27 % worst case**. Its memory is small (a 4 s packet ring is about 40 KB); the WASM module's own footprint is to be measured (T9).
+The optional Opus encoder (8.4) used about 1.94 % of one core in a local Alpine encode benchmark. It runs once per broadcast while there are Opus listeners. A broadcast with both formats active is estimated at **4.5–12.5 % typical and 9–27 % worst case**. A 4 s packet ring is about 40 KB, and the WASM module footprint is still to be measured (T9).
 
 **Measured on production** (Dokploy container, 256 MB and 1 CPU limit, 4-core host, `docker stats` every ~6 s, MP3 128 kbps CBR 48 kHz stereo, saved presets):
 
@@ -512,7 +512,7 @@ The optional Opus encoder (8.4) runs at about 100× real time in WASM, which is 
 - One live broadcast (Drizzle on Leaves): 4.6–5.4 % of one core steady, 24–28 MiB. The first ~10 s run at 9–16 % while the 1 s lead burst renders.
 - Two distinct broadcasts: 10–10.5 % of one core steady, 30–33 MiB.
 
-So one distinct broadcast costs about 5 % of one core and about 8 MiB above a base of about 15 MiB. Listeners of the same broadcast cost only the MP3 fan-out. A local run of `apps/server/scripts/stream-bench.ts 120` gives 5.34 % of one core per stream. Bytes reach Cloudflare steadily at 16 KB/s (81 920 bytes per 5 s), with the first byte after about 0.7 s. The Opus cost is the laptop figure above, not a production measurement.
+So one distinct broadcast costs about 5 % of one core and about 8 MiB above a base of about 15 MiB. Listeners of the same broadcast cost only the MP3 fan-out. A local run of `apps/server/scripts/stream-bench.ts 120` gives 5.34 % of one core per stream. Bytes reach Cloudflare steadily at 16 KB/s (81 920 bytes per 5 s), with the first byte after about 0.7 s.
 
 ## 6. Data model
 
@@ -878,7 +878,7 @@ All numbers are from a benchmark of 60 s of synthetic stereo noise at 48 kHz, 20
 
 **Ogg muxer.** About 100 lines of TypeScript in `apps/server/src/ogg.ts`, written in house. It emits the `OpusHead` page (channel count, input rate, pre-skip taken from the encoder's lookahead) and the `OpusTags` page, then audio pages that each carry about 100 ms of packets (five 20 ms packets). The granule position counts 48 kHz samples, and the page checksum is CRC-32 with polynomial `0x04C11DB7`. One muxer instance exists per subscriber (8.3), so its state is a serial number, a page sequence number and a granule counter.
 
-**Image and CPU.** `@evan/opus` is the one addition to the image: about 3.5 MB unpacked, of which the native binaries are unusable on alpine and can be pruned, leaving the two WASM files (about 0.7 MB). Whether those can be inlined into the server bundle as the MP3 encoder is, or the package stays external and is copied into the runtime stage, is decided in J10c. The CPU figures are in 5.5: about 1 % of one core per Opus-listened broadcast on the laptop, assumed 2.5 % on a small VPS (T16).
+**Image and CPU.** The Alpine image copies `@evan/opus` and `opusscript` as external packages so their loaders can read the WASM files from disk. It drops the `@evan/opus` native binaries and grows from 87.5 MB to 89.3 MB (+1.74 MB). In a local arm64 Alpine container with Bun 1.4.2, 120 s of stereo noise at 80 kbps VBR and complexity 9 encoded at 50.7× real time with `@evan/opus` WASM and 49.6× with OpusScript. The primary backend used 19.4 ms of CPU per second of audio. The production CPU measurement is pending (T16).
 
 **Client choice.** The web app picks the format (10.2). Opus is requested only where `canPlayType` says it plays; everything else gets MP3.
 
@@ -1226,6 +1226,8 @@ FROM oven/bun:1-alpine AS runtime
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /repo/apps/server/dist/server.js ./server.js
+COPY --from=build /repo/apps/server/node_modules/@evan/opus ./node_modules/@evan/opus
+COPY --from=build /repo/apps/server/node_modules/opusscript ./node_modules/opusscript
 COPY --from=build /repo/apps/server/migrations     ./migrations
 COPY --from=build /repo/apps/web/dist              ./public
 RUN mkdir -p /data && chown bun:bun /data
@@ -1236,7 +1238,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 CMD ["bun", "server.js"]
 ```
 
-Measured on a development laptop: `oven/bun:1-alpine` is 114 MB on disk (Bun 1.4.5). A bundled server with Hono, `bun:sqlite` and the WASM MP3 encoder inlined was a single 230 KB `server.js` and ran in that image with `wget` available for the healthcheck. The final image is the Bun base plus about 1 MB of server and the built web app (web `dist` size: T3), plus the `@evan/opus` package for the Opus tier (about 3.5 MB unpacked, 8.4). Dokploy builds this Dockerfile from the private repo `madpin/hold-please`. Pin the base by digest when the Dockerfile is written. `.dockerignore`: `node_modules`, `.git`, `**/dist`, `*.md`.
+Measured on a development laptop: `oven/bun:1-alpine` is 114 MB on disk (Bun 1.4.5). A bundled server with Hono, `bun:sqlite` and the WASM MP3 encoder inlined was a single 230 KB `server.js` and ran in that image with `wget` available for the healthcheck. The final image is the Bun base plus about 1 MB of server and the built web app (web `dist` size: T3), plus the external Opus packages (8.4). Dokploy builds this Dockerfile from the private repo `madpin/hold-please`. Pin the base by digest when the Dockerfile is written. `.dockerignore`: `node_modules`, `.git`, `**/dist`, `*.md`.
 
 ### 12.2 Environment
 

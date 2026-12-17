@@ -1,7 +1,14 @@
-// Shared MP3 broadcast clocks, subscriber queues, and render admission.
+// Shared audio broadcast clocks, subscriber queues, and render admission.
 
 import type { Scene } from "@hold-please/scene";
+import { OggOpusMuxer } from "../ogg";
 import { createLimiter } from "../rate-limit";
+import {
+  createOpusEncoder,
+  type OpusEncoder,
+  OpusFramer,
+  STREAM_OPUS_KBPS,
+} from "./opus";
 import {
   createRenderer,
   SAMPLE_RATE,
@@ -11,6 +18,9 @@ import {
 
 const RING_BYTES = 64_000;
 const QUEUE_BYTES = 128_000;
+const OPUS_RING_PACKETS = 4 * 50;
+const OPUS_PAGE_BYTES = (STREAM_OPUS_KBPS * 1000) / 8 / 10 + 32;
+const OPUS_QUEUE_BYTES = 80 * OPUS_PAGE_BYTES;
 const IDLE_MS = 30_000;
 
 interface Clock {
@@ -34,19 +44,30 @@ type Subscription = {
   ip: string;
   signal: AbortSignal;
   sleepMin?: number;
+  format?: "mp3" | "opus";
 };
 
 type Subscriber = {
   controller: ReadableStreamDefaultController<Uint8Array>;
   deadline: number;
+  muxer?: OggOpusMuxer;
   remove(): void;
 };
+
+type OpusTier = {
+  encoder: OpusEncoder;
+  framer: OpusFramer;
+  ring: Uint8Array[];
+  idleSince: number;
+};
+
+export class OpusUnavailable extends Error {}
 
 class Broadcast {
   readonly ready: Promise<void>;
   readonly subscribers = new Set<Subscriber>();
-  private ring: Uint8Array[] = [];
-  private ringBytes = 0;
+  private mp3Ring?: Uint8Array[];
+  private mp3RingBytes = 0;
   private frames = 0;
   private started = 0;
   private idleSince = 0;
@@ -54,13 +75,17 @@ class Broadcast {
   private renderer?: StreamRenderer;
   private stopped = false;
   private dropped = 0;
+  private opus?: OpusTier;
+  opusListeners = 0;
 
   constructor(
     private key: string,
     renderer: Promise<StreamRenderer>,
     private clock: Clock,
     private onStop: () => void,
+    private makeOpus: () => OpusEncoder,
   ) {
+    this.idleSince = clock.now();
     this.ready = renderer
       .then((result) => {
         if (this.stopped) {
@@ -85,7 +110,30 @@ class Broadcast {
       });
   }
 
-  subscribe({ signal, sleepMin }: Subscription, onRemove: () => void) {
+  async startMp3() {
+    await this.renderer?.startMp3?.();
+  }
+
+  subscribe({ signal, sleepMin, format }: Subscription, onRemove: () => void) {
+    let muxer: OggOpusMuxer | undefined;
+    if (format === "opus" && !signal.aborted) {
+      try {
+        if (!this.opus) {
+          const encoder = this.makeOpus();
+          this.opus = {
+            encoder,
+            framer: new OpusFramer(encoder),
+            ring: [],
+            idleSince: 0,
+          };
+        }
+        muxer = new OggOpusMuxer(this.opus.encoder.lookahead);
+      } catch (cause) {
+        this.failOpus(cause);
+        throw new OpusUnavailable("Opus streaming is unavailable", { cause });
+      }
+    }
+    if (format !== "opus" && !signal.aborted) this.mp3Ring ??= [];
     let subscriber: Subscriber;
     return new ReadableStream<Uint8Array>(
       {
@@ -96,6 +144,7 @@ class Broadcast {
           };
           subscriber = {
             controller,
+            muxer,
             deadline:
               sleepMin === undefined
                 ? Infinity
@@ -103,21 +152,40 @@ class Broadcast {
             remove: () => {
               if (!this.subscribers.delete(subscriber)) return;
               signal.removeEventListener("abort", abort);
+              if (muxer && --this.opusListeners === 0 && this.opus) {
+                this.opus.idleSince = this.clock.now();
+                this.opus.ring.length = 0;
+                this.opus.framer.reset();
+              }
               onRemove();
               if (!this.subscribers.size) this.idleSince = this.clock.now();
             },
           };
           this.subscribers.add(subscriber);
+          if (muxer) this.opusListeners++;
           if (signal.aborted) {
             abort();
             return;
           }
           signal.addEventListener("abort", abort, { once: true });
-          for (const bytes of this.ring) controller.enqueue(bytes);
+          if (muxer && this.opus) {
+            for (const page of muxer.headers()) controller.enqueue(page);
+            for (const packet of this.opus.ring) {
+              const page = muxer.write(packet);
+              if (page) controller.enqueue(page);
+            }
+          } else {
+            for (const bytes of this.mp3Ring ?? []) controller.enqueue(bytes);
+          }
         },
         cancel: () => subscriber.remove(),
       },
-      { highWaterMark: QUEUE_BYTES, size: (bytes) => bytes?.byteLength ?? 0 },
+      {
+        highWaterMark: muxer ? OPUS_QUEUE_BYTES : QUEUE_BYTES,
+        // Charge at least 100 ms at the target bitrate so silence cannot extend the queue.
+        size: (bytes) =>
+          Math.max(muxer ? OPUS_PAGE_BYTES : 0, bytes?.byteLength ?? 0),
+      },
     );
   }
 
@@ -125,47 +193,113 @@ class Broadcast {
     const now = this.clock.now();
     for (const subscriber of this.subscribers) {
       if (subscriber.deadline <= now) {
-        subscriber.remove();
-        subscriber.controller.close();
+        this.closeSubscriber(subscriber);
       }
     }
     if (!this.subscribers.size && now - this.idleSince >= IDLE_MS) {
       this.stop("idle");
       return;
     }
+    if (
+      this.opus &&
+      !this.opusListeners &&
+      now - this.opus.idleSince >= IDLE_MS
+    )
+      this.releaseOpus();
     const target =
       SAMPLE_RATE + Math.ceil(((now - this.started) * SAMPLE_RATE) / 1000);
     while (this.renderer && this.frames < target) {
       // Fixed windows keep the director and DSP independent of timer jitter.
-      const bytes = this.renderer.render(TICK_FRAMES);
+      const bytes = this.renderer.render(
+        TICK_FRAMES,
+        this.opusListeners ? this.encodeOpus : undefined,
+      );
       this.frames += TICK_FRAMES;
-      if (bytes.length) this.publish(bytes);
+      if (bytes.length) this.publishMp3(bytes);
     }
   }
 
-  private publish(bytes: Uint8Array) {
-    this.ring.push(bytes);
-    this.ringBytes += bytes.length;
-    while (this.ringBytes > RING_BYTES) {
-      const oldest = this.ring.shift();
-      if (oldest) this.ringBytes -= oldest.length;
+  private publishMp3(bytes: Uint8Array) {
+    const ring = this.mp3Ring;
+    if (!ring) return;
+    ring.push(bytes);
+    this.mp3RingBytes += bytes.length;
+    while (this.mp3RingBytes > RING_BYTES) {
+      const oldest = ring.shift();
+      if (oldest) this.mp3RingBytes -= oldest.length;
     }
     for (const subscriber of this.subscribers) {
-      const { controller } = subscriber;
-      controller.enqueue(bytes);
-      if ((controller.desiredSize ?? 0) < 0) {
-        this.dropped++;
-        subscriber.remove();
-        // Erroring discards unread chunks immediately, even for a stalled reader.
-        controller.error(new Error("Stream subscriber exceeded its backlog"));
-        console.info(
-          JSON.stringify({
-            event: "stream_backpressure",
-            key: this.key,
-            dropped: this.dropped,
-          }),
-        );
-      }
+      if (!subscriber.muxer) this.enqueue(subscriber, bytes);
+    }
+  }
+
+  private encodeOpus = (left: Float32Array, right: Float32Array) => {
+    const opus = this.opus;
+    if (!opus) return;
+    try {
+      opus.framer.write(left, right, (packet) => {
+        if (!this.opusListeners) return false;
+        opus.ring.push(packet);
+        if (opus.ring.length > OPUS_RING_PACKETS) opus.ring.shift();
+        for (const subscriber of this.subscribers) {
+          const page = subscriber.muxer?.write(packet);
+          if (page) this.enqueue(subscriber, page);
+        }
+        return this.opusListeners > 0;
+      });
+    } catch (cause) {
+      this.failOpus(cause);
+    }
+  };
+
+  private failOpus(cause: unknown) {
+    for (const subscriber of this.subscribers) {
+      if (!subscriber.muxer) continue;
+      subscriber.remove();
+      subscriber.controller.error(cause);
+    }
+    this.releaseOpus();
+    console.warn(JSON.stringify({ event: "stream_opus_error", key: this.key }));
+  }
+
+  private releaseOpus() {
+    const opus = this.opus;
+    this.opus = undefined;
+    try {
+      opus?.encoder.free();
+    } catch {
+      console.warn(
+        JSON.stringify({ event: "stream_opus_free_error", key: this.key }),
+      );
+    }
+  }
+
+  private closeSubscriber(subscriber: Subscriber) {
+    subscriber.remove();
+    try {
+      const tail = subscriber.muxer?.finish();
+      if (tail) subscriber.controller.enqueue(tail);
+      subscriber.controller.close();
+    } catch (cause) {
+      subscriber.controller.error(cause);
+    }
+  }
+
+  private enqueue(subscriber: Subscriber, bytes: Uint8Array) {
+    const { controller } = subscriber;
+    controller.enqueue(bytes);
+    if ((controller.desiredSize ?? 0) < 0) {
+      this.dropped++;
+      subscriber.remove();
+      // Erroring discards unread chunks immediately, even for a stalled reader.
+      controller.error(new Error("Stream subscriber exceeded its backlog"));
+      console.info(
+        JSON.stringify({
+          event: "stream_backpressure",
+          key: this.key,
+          dropped: this.dropped,
+        }),
+      );
     }
   }
 
@@ -178,16 +312,14 @@ class Broadcast {
     this.renderer = undefined;
     try {
       const tail = renderer?.close();
-      if (tail?.length && this.subscribers.size) this.publish(tail);
+      if (tail?.length && this.subscribers.size) this.publishMp3(tail);
     } catch {
       reason = "encoder_close_error";
     }
-    for (const subscriber of this.subscribers) {
-      subscriber.remove();
-      subscriber.controller.close();
-    }
-    this.ring = [];
-    this.ringBytes = 0;
+    for (const subscriber of this.subscribers) this.closeSubscriber(subscriber);
+    this.releaseOpus();
+    this.mp3Ring = undefined;
+    this.mp3RingBytes = 0;
     this.onStop();
     console.info(
       JSON.stringify({
@@ -216,6 +348,7 @@ type RegistryOptions = {
   maxListeners: number;
   clock?: Clock;
   renderer?: typeof createRenderer;
+  opusEncoder?: () => OpusEncoder;
 };
 
 export class BroadcastRegistry {
@@ -241,10 +374,18 @@ export class BroadcastRegistry {
     return total;
   }
 
+  get opusListeners() {
+    let total = 0;
+    for (const broadcast of this.broadcasts.values())
+      total += broadcast.opusListeners;
+    return total;
+  }
+
   async subscribe(request: Subscription) {
     const { id, scene, seed, t, ip } = request;
     const key = `${id}:${seed}`;
     let broadcast = this.broadcasts.get(key);
+    const creating = broadcast === undefined;
     if (this.stopped || (!broadcast && this.renders >= this.options.maxRenders))
       throw new BroadcastLimit(
         503,
@@ -281,22 +422,41 @@ export class BroadcastRegistry {
       const makeRenderer = this.options.renderer ?? createRenderer;
       broadcast = new Broadcast(
         key,
-        makeRenderer(scene, seed, t),
+        makeRenderer(scene, seed, t, request.format !== "opus"),
         this.clock,
         () => {
           this.broadcasts.delete(key);
         },
+        this.options.opusEncoder ?? createOpusEncoder,
       );
       this.broadcasts.set(key, broadcast);
     }
     // Reserve both slots before WASM initialization yields to another request.
     this.byIp.set(ip, count + 1);
-    const stream = broadcast.subscribe(request, () => {
+    const release = () => {
       const remaining = (this.byIp.get(ip) ?? 1) - 1;
       if (remaining) this.byIp.set(ip, remaining);
       else this.byIp.delete(ip);
-    });
+    };
+    let stream: ReadableStream<Uint8Array>;
+    try {
+      stream = broadcast.subscribe(request, release);
+    } catch (cause) {
+      release();
+      await broadcast.ready;
+      if (creating && !broadcast.subscribers.size)
+        broadcast.stop("subscription_error");
+      throw cause;
+    }
     await broadcast.ready;
+    if (request.format !== "opus") {
+      try {
+        await broadcast.startMp3();
+      } catch (cause) {
+        await stream.cancel();
+        throw cause;
+      }
+    }
     return stream;
   }
 

@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createDefaultScene } from "@hold-please/scene";
 import { BroadcastRegistry } from "./broadcast";
+import type { createOpusEncoder } from "./opus";
 import type { createRenderer, StreamRenderer } from "./renderer";
 
 const scene = createDefaultScene(7);
@@ -24,8 +25,10 @@ function fixture(
     maxRenders?: number;
     maxListeners?: number;
     renderer?: typeof createRenderer;
+    opusEncoder?: typeof createOpusEncoder;
   } = {},
 ) {
+  const pcm = new Float32Array(4800);
   let ms = 0;
   let frames = 0;
   let closed = 0;
@@ -45,7 +48,8 @@ function fixture(
     renderer: async (_scene, seed, start) => {
       starts.push([seed, start]);
       return {
-        render(n) {
+        render(n, tap) {
+          tap?.(pcm.subarray(0, n), pcm.subarray(0, n));
           expect(n).toBeLessThanOrEqual(4800);
           const data = new Uint8Array(Math.floor(n / 3)).fill(
             Math.floor(frames / 4800) % 256,
@@ -223,4 +227,129 @@ test("shutdown delivers the encoder tail before closing connected readers", asyn
   expect((await reader.read()).value).toEqual(Uint8Array.of(42));
   expect((await reader.read()).done).toBe(true);
   expect(f.timers.size).toBe(0);
+});
+
+const opusRequest = { ...request, format: "opus" as const };
+
+test("starts one Opus encoder on demand, shares the render and frees only the idle Opus tier", async () => {
+  let created = 0;
+  let freed = 0;
+  let packets = 0;
+  const f = fixture({
+    opusEncoder: () => {
+      created++;
+      return {
+        lookahead: 312,
+        encode() {
+          packets++;
+          return Uint8Array.of(0xfc, 0xff, 0xfe);
+        },
+        free() {
+          freed++;
+        },
+      };
+    },
+  });
+  const mp3 = (await f.registry.subscribe(request)).getReader();
+  expect(created).toBe(0);
+  const first = (await f.registry.subscribe(opusRequest)).getReader();
+  f.advance(4000);
+  expect(packets).toBe(200);
+  const late = (await f.registry.subscribe(opusRequest)).getReader();
+  expect(f.starts).toHaveLength(1);
+  expect(f.registry.listeners).toBe(3);
+  expect(f.registry.opusListeners).toBe(2);
+
+  const firstHead = Buffer.from((await first.read()).value ?? []);
+  const lateHead = Buffer.from((await late.read()).value ?? []);
+  expect(firstHead.readUInt32LE(14)).not.toBe(lateHead.readUInt32LE(14));
+  expect(lateHead.toString("ascii", 28, 36)).toBe("OpusHead");
+  expect(lateHead.readBigInt64LE(6)).toBe(0n);
+  expect(lateHead.readUInt16LE(38)).toBe(312);
+  const tags = Buffer.from((await late.read()).value ?? []);
+  expect(tags.toString("ascii", 28, 36)).toBe("OpusTags");
+  for (let i = 1; i < 40; i++) {
+    const page = Buffer.from((await late.read()).value ?? []);
+    expect(page.readBigInt64LE(6)).toBe(BigInt(i * 4800));
+    expect(page.readUInt32LE(18)).toBe(i + 1);
+    expect(page.readUInt32LE(14)).toBe(lateHead.readUInt32LE(14));
+  }
+  expect(created).toBe(1);
+  await first.cancel();
+  await late.cancel();
+  for (let i = 0; i < 50; i++) await mp3.read();
+  for (let i = 0; i < 299; i++) {
+    f.advance(100);
+    expect((await mp3.read()).done).toBe(false);
+  }
+  expect(freed).toBe(0);
+  expect(packets).toBe(200);
+  f.advance(100);
+  expect(freed).toBe(1);
+  expect(f.registry.listeners).toBe(1);
+  const reopened = await f.registry.subscribe(opusRequest);
+  expect(created).toBe(2);
+  await reopened.cancel();
+});
+
+test("closes a stalled Opus subscriber based on queued audio time even during silence", async () => {
+  const f = fixture({
+    opusEncoder: () => ({
+      lookahead: 312,
+      encode: () => Uint8Array.of(0xfc, 0xff, 0xfe),
+      free() {},
+    }),
+  });
+  const stream = await f.registry.subscribe(opusRequest);
+  f.advance(6900);
+  expect(f.registry.opusListeners).toBe(1);
+  f.advance(100);
+  expect(f.registry.opusListeners).toBe(0);
+  await expect(stream.getReader().read()).rejects.toThrow("backlog");
+});
+
+test("Opus initialization, encode and cleanup failures leave MP3 playing", async () => {
+  let starts = 0;
+  const f = fixture({
+    opusEncoder: () => {
+      if (++starts === 1) throw new Error("load");
+      return {
+        lookahead: 312,
+        encode() {
+          throw new Error("encode");
+        },
+        free() {
+          throw new Error("free");
+        },
+      };
+    },
+  });
+  const mp3 = (await f.registry.subscribe(request)).getReader();
+  await expect(f.registry.subscribe(opusRequest)).rejects.toThrow(
+    "unavailable",
+  );
+  const opus = (await f.registry.subscribe(opusRequest)).getReader();
+  f.advance(100);
+  await expect(opus.read()).rejects.toThrow("encode");
+  expect(f.registry.listeners).toBe(1);
+  expect(f.registry.renders).toBe(1);
+  for (let i = 0; i < 11; i++) expect((await mp3.read()).value?.[0]).toBe(i);
+});
+
+test("sleep closes an Opus stream with an EOS audio page", async () => {
+  const f = fixture();
+  const stream = await f.registry.subscribe({
+    ...opusRequest,
+    sleepMin: 5 / 60,
+  });
+  const reader = stream.getReader();
+  f.advance(5000);
+  let page: Uint8Array | undefined;
+  for (;;) {
+    const result = await reader.read();
+    if (result.done) break;
+    page = result.value;
+  }
+  expect(page?.[5]).toBe(4);
+  expect(f.registry.opusListeners).toBe(0);
 });
