@@ -113,7 +113,7 @@ export class ThunderVoice {
         0.5 * log2(Math.max(1e-14, this.bins[i] * (1 - crackShare)));
   }
 
-  next() {
+  next(crackGain = 1) {
     const i = this.age++;
     if (i % this.binFrames === 0 && i <= this.lastArrival) {
       const b = Math.min(401, Math.floor(i / this.binFrames));
@@ -164,7 +164,7 @@ export class ThunderVoice {
         impulse += 0.22 * this.share * t * t * this.burst;
       }
       this.crackLow += this.hp * (impulse - this.crackLow);
-      sample += CRACK_TRIM * (impulse - this.crackLow);
+      sample += crackGain * CRACK_TRIM * (impulse - this.crackLow);
     }
     this.bass += this.shelfAlpha * (sample - this.bass);
     this.last =

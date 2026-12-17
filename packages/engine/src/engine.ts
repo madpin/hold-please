@@ -6,17 +6,20 @@ import { Biquad } from "./dsp/biquad";
 import { exp2, LN2, pow } from "./dsp/math";
 import { Brown, Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
+import { defaultSpaces, EnvironmentChannel } from "./environment";
 import { EventRing } from "./events";
 import { BED_TRIM, limit, PATTER_TRIM } from "./gain-staging";
-
+import { Reverb } from "./reverb";
 import { type LightningEvent, ThunderBus } from "./thunder/bus";
 import {
   acceptStrike,
   type LightningCandidate,
   type ThunderScene,
 } from "./thunder/strike";
+import { WindBus } from "./wind";
 
 const BLOCK = 128;
+const REFERENCE_LOSS = Math.sqrt(1 + 0.2 * pow(400, 0.25));
 const DEFAULT_RAMP = 0.5;
 type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
 type TimelineChunk = { t0: number; t1: number };
@@ -24,7 +27,7 @@ type TimelineChunk = { t0: number; t1: number };
 export interface EngineOptions {
   sampleRate: number;
   seed: number;
-  solo?: Solo;
+  solo?: Solo | "wind";
   quality?: 0 | 1 | 2;
 }
 
@@ -88,23 +91,42 @@ class RainChannel {
     );
   }
 
+  private flatTone = true;
+
   updateTone(tone: number): void {
+    this.flatTone = tone === 0;
+    if (this.flatTone) {
+      this.lowTone.reset();
+      this.highTone.reset();
+      return;
+    }
     this.lowTone.configure("lowshelf", this.rate, 150, undefined, -4 * tone);
     this.highTone.configure("highshelf", this.rate, 6000, undefined, 5 * tone);
   }
 
-  next(bedGain: number, grain: number, drops: number, thunder: number): number {
+  bed = 0;
+  contact = 0;
+
+  master(sample: number) {
+    return this.flatTone
+      ? sample
+      : this.highTone.next(this.lowTone.next(sample));
+  }
+
+  next(bedGain: number, grain: number, panBed = 0): number {
     const w = white(this.bedRng);
     const bed = this.highShelf.next(
       this.lowCut.next(this.pink.next(w) + this.brown.next(w)),
     );
     const excitation = white(this.patterRng);
     const patter =
-      0.6 * this.band1.next(excitation) + 0.4 * this.band2.next(excitation);
-    const rain = this.air.next(
-      bed * bedGain + this.patterAir.next(grain * patter),
+      0.6 * this.band1.nextBandpass(excitation) +
+      0.4 * this.band2.nextBandpass(excitation);
+    this.bed = bed * bedGain;
+    this.contact = grain * excitation;
+    return this.air.next(
+      this.bed + panBed + this.patterAir.next(grain * patter),
     );
-    return this.highTone.next(this.lowTone.next(rain + drops + thunder));
   }
 }
 
@@ -135,6 +157,24 @@ export class Engine {
   private bedStep = 0;
   private sideStep = 0;
   private dirty = true;
+
+  private readonly wind: WindBus;
+  private readonly windBuffer = new Float64Array(BLOCK);
+  private readonly dryMid = new Float64Array(BLOCK);
+  private readonly drySide = new Float64Array(BLOCK);
+  private readonly ambienceSend = new Float64Array(BLOCK);
+  private readonly envMid: EnvironmentChannel;
+  private readonly envSide: EnvironmentChannel;
+  private readonly reverb: Reverb;
+  private readonly solo: EngineOptions["solo"];
+  private listener: Scene["env"]["listener"] = "open";
+  private space: Scene["env"]["space"] = "auto";
+  private targetWet = 0.5;
+  private wet = 0.5;
+  private rainSend = 0;
+  private localPatter = 0;
+  private reflectionGain = 1;
+  private thunderSend = 0.5;
 
   readonly drops: DropBus;
   readonly events = new EventRing();
@@ -176,7 +216,18 @@ export class Engine {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
-    this.drops = new DropBus(sampleRate, seed, quality, solo, this.events);
+    this.solo = solo;
+    this.wind = new WindBus(sampleRate, seed, this.events);
+    this.envMid = new EnvironmentChannel(sampleRate);
+    this.envSide = new EnvironmentChannel(sampleRate);
+    this.reverb = new Reverb(sampleRate, quality);
+    this.drops = new DropBus(
+      sampleRate,
+      seed,
+      quality,
+      solo === "wind" ? undefined : solo,
+      this.events,
+    );
     this.thunder = new ThunderBus(sampleRate, quality === 0);
     this.mid = new RainChannel(
       sampleRate,
@@ -202,6 +253,13 @@ export class Engine {
 
   setParams(patch: DeepPartial<Scene>, rampSec = DEFAULT_RAMP): void {
     this.drops.configure(patch);
+    this.wind.configure(patch);
+    this.listener = patch.env?.listener ?? this.listener;
+    this.space = patch.env?.space ?? this.space;
+    this.reverb.setSpace(
+      this.space === "auto" ? defaultSpaces[this.listener] : this.space,
+    );
+    this.targetWet = finite(patch.env?.reverb, this.targetWet);
     this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
     this.thunderScene.rain.intensity = this.targetIntensity;
     this.thunderScene.env.temperature = finite(
@@ -257,7 +315,40 @@ export class Engine {
     const tone = approach(this.tone, this.targetTone, this.controlAlpha);
     const cutoff = approach(this.cutoff, this.targetCutoff, this.cutoffAlpha);
     const initialize = this.frame === 0;
-    this.drops.block(this.frame, intensity, distance, width, this.controlAlpha);
+    const alpha = initialize ? 1 : this.controlAlpha;
+    const cutoffAlpha = initialize ? 1 : this.cutoffAlpha;
+    this.envMid.update(this.listener, alpha, cutoffAlpha);
+    this.envSide.update(this.listener, alpha, cutoffAlpha);
+    this.wet = approach(this.wet, this.targetWet, alpha);
+    // Local impacts excite the pane or cabin roof through the listener transmission filter.
+    this.localPatter = approach(
+      this.localPatter,
+      this.listener === "car" ? 2.7 : this.listener === "indoors" ? 1.4 : 0,
+      alpha,
+    );
+    // Diffuse reflections do not incur the direct bed's geometric distance loss.
+    const geometricLoss = Math.sqrt(1 + 0.2 * pow(400, distance));
+    this.reflectionGain = Math.max(1, geometricLoss / REFERENCE_LOSS);
+    this.rainSend = 0.08 + 0.5 * distance;
+    this.thunderSend = approach(
+      this.thunderSend,
+      0.25 + 0.5 * this.thunderScene.thunder.roll,
+      alpha,
+    );
+    this.reverb.block();
+    const previousGust = this.wind.gust;
+    if (!this.solo || this.solo === "wind") {
+      this.wind.block(this.frame, alpha, cutoffAlpha);
+      for (let i = 0; i < BLOCK; i++) this.windBuffer[i] = this.wind.next();
+    }
+    if (this.solo !== "wind")
+      this.drops.block(
+        this.frame,
+        intensity,
+        distance,
+        width,
+        this.controlAlpha,
+      );
     const color = initialize
       ? this.drops.mix.centroid
       : approach(this.color, this.drops.mix.centroid, this.cutoffAlpha);
@@ -268,8 +359,12 @@ export class Engine {
     }
     const level = 0.25 + 0.75 * pow(intensity, 0.7);
 
-    if (this.dirty || intensity !== this.intensity) {
-      const rate = patterRate(intensity);
+    if (
+      this.dirty ||
+      intensity !== this.intensity ||
+      this.wind.gust !== previousGust
+    ) {
+      const rate = patterRate(intensity) * (1 + 0.35 * this.wind.gust);
       const tau = 0.008 - 0.007 * intensity;
       this.grains.configure(
         rate,
@@ -286,7 +381,7 @@ export class Engine {
       this.side.updateTone(tone);
     }
 
-    const gain = (BED_TRIM * level) / Math.sqrt(1 + 0.2 * pow(400, distance));
+    const gain = (BED_TRIM * level) / geometricLoss;
     const spread = width * (1 - 0.4 * distance);
     if (initialize) {
       this.bedGain = gain;
@@ -306,6 +401,41 @@ export class Engine {
     this.tone = tone;
     this.cutoff = cutoff;
     this.dirty = false;
+    if (this.solo !== "wind") this.prepareRain();
+  }
+
+  private prepareRain(): void {
+    let bedGain = this.bedGain,
+      sideGain = this.sideGain;
+    for (let i = 0; i < BLOCK; i++) {
+      const grain = this.grains.next();
+      bedGain += this.bedStep;
+      sideGain += this.sideStep;
+      const gain = this.solo ? 0 : bedGain;
+      const patter = this.solo ? 0 : grain;
+      const mid = this.mid.next(gain, patter);
+      const side = this.side.next(
+        gain * sideGain,
+        patter * sideGain,
+        -this.mid.bed * this.wind.bedPan,
+      );
+      const exterior = this.envMid.rain(
+        mid + this.mid.contact * this.localPatter,
+      );
+      const left = this.drops.left[i],
+        right = this.drops.right[i];
+      this.dryMid[i] = exterior + (left + right) * 0.5;
+      this.drySide[i] =
+        this.envSide.rain(side + this.side.contact * this.localPatter) +
+        (left - right) * 0.5;
+      this.ambienceSend[i] =
+        (this.dryMid[i] +
+          exterior * (this.reflectionGain - 1) +
+          this.windBuffer[i]) *
+        this.rainSend;
+    }
+    this.bedGain = bedGain;
+    this.sideGain = sideGain;
   }
 
   render(left: Float32Array, right: Float32Array, frames: number): void {
@@ -322,30 +452,37 @@ export class Engine {
       if (position === 0) this.updateBlock();
       const count = Math.min(frames - offset, BLOCK - position);
       const end = offset + count;
+      if (this.solo !== "wind")
+        this.thunder.render(this.frame, position, count, this.envMid.crackGain);
       let n = position;
       while (offset < end) {
-        const grain = this.grains.next();
-        this.bedGain += this.bedStep;
-        this.sideGain += this.sideStep;
-        this.thunder.next(this.frame + offset - (end - count));
-        const l = this.drops.left[n],
-          r = this.drops.right[n++];
-        const gain = this.drops.solo ? 0 : this.bedGain,
-          patter = this.drops.solo ? 0 : grain;
-        const mid = this.mid.next(
-          gain,
-          patter,
-          (l + r) * 0.5,
-          (this.thunder.left + this.thunder.right) * 0.5,
-        );
-        const side = this.side.next(
-          gain * this.sideGain,
-          patter * this.sideGain,
-          (l - r) * 0.5,
-          (this.thunder.left - this.thunder.right) * 0.5,
-        );
-        left[offset] = limit(mid + side);
-        right[offset] = limit(mid - side);
+        if (this.solo === "wind") {
+          left[offset] = right[offset] = limit(
+            this.mid.master(this.windBuffer[n++]),
+          );
+        } else {
+          const thunderMid = this.envMid.thunder(
+            (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
+          );
+          const thunderSide = this.envSide.thunder(
+            (this.thunder.left[n] - this.thunder.right[n]) * 0.5,
+          );
+          this.reverb.next(
+            this.solo
+              ? 0
+              : this.wet *
+                  (this.ambienceSend[n] + thunderMid * this.thunderSend),
+          );
+          const mid = this.mid.master(
+            this.dryMid[n] + thunderMid + this.windBuffer[n] + this.reverb.mid,
+          );
+          const side = this.side.master(
+            this.drySide[n] + thunderSide + this.reverb.side * this.width,
+          );
+          n++;
+          left[offset] = limit(mid + side);
+          right[offset] = limit(mid - side);
+        }
         offset++;
       }
       this.frame += count;

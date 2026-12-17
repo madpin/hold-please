@@ -111,21 +111,39 @@ class Mode {
     right: Float64Array,
     xl: Float64Array,
     xr: Float64Array,
+    hits: Uint8Array,
+    count: number,
   ) {
     let l1 = this.l1,
       l2 = this.l2,
       r1 = this.r1,
       r2 = this.r2;
     const { a1, a2, b } = this;
-    for (let i = 0; i < 128; i++) {
-      const l = a1 * l1 + a2 * l2 + b * xl[i];
-      const r = a1 * r1 + a2 * r2 + b * xr[i];
-      left[i] += l;
-      right[i] += r;
-      l2 = l1;
-      l1 = l;
-      r2 = r1;
-      r1 = r;
+    if (!count && l1 === 0 && l2 === 0 && r1 === 0 && r2 === 0) return;
+    let i = 0;
+    for (let h = 0; h <= count; h++) {
+      const end = h === count ? 128 : hits[h];
+      for (; i + 1 < end; i += 2) {
+        l2 = a1 * l1 + a2 * l2;
+        r2 = a1 * r1 + a2 * r2;
+        left[i] += l2;
+        right[i] += r2;
+        l1 = a1 * l2 + a2 * l1;
+        r1 = a1 * r2 + a2 * r1;
+        left[i + 1] += l1;
+        right[i + 1] += r1;
+      }
+      while (i < end || (h < count && i === end)) {
+        const l = a1 * l1 + a2 * l2 + b * xl[i];
+        const r = a1 * r1 + a2 * r2 + b * xr[i];
+        left[i] += l;
+        right[i] += r;
+        i++;
+        l2 = l1;
+        r2 = r1;
+        l1 = l;
+        r1 = r;
+      }
     }
     this.l1 = Math.abs(l1) < 1e-30 ? 0 : l1;
     this.l2 = Math.abs(l2) < 1e-30 ? 0 : l2;
@@ -159,7 +177,8 @@ export class ModalBank {
   private flowBlocks = 0;
   private flowAlpha: number;
   private active = false;
-  private hasHits = false;
+  private readonly hitOffsets = new Uint8Array(128);
+  private hitCount = 0;
 
   constructor(
     private name: ModalSurface,
@@ -219,7 +238,14 @@ export class ModalBank {
       this.burstL[end] -= l * this.remainder;
       this.burstR[end] -= r * this.remainder;
     }
-    this.hasHits = true;
+    // Each occupied frame excites every mode in its group, including simultaneous impacts.
+    let slot = this.hitCount;
+    while (slot > 0 && this.hitOffsets[slot - 1] > offset) slot--;
+    if (!slot || this.hitOffsets[slot - 1] !== offset) {
+      this.hitOffsets.copyWithin(slot + 1, slot, this.hitCount);
+      this.hitOffsets[slot] = offset;
+      this.hitCount++;
+    }
   }
 
   render(
@@ -230,7 +256,7 @@ export class ModalBank {
     intensity: number,
   ) {
     if (weight <= 0.02) {
-      if (this.active || this.hasHits) {
+      if (this.active || this.hitCount) {
         for (let i = 0; i < this.modes.length; i++) this.modes[i].reset();
         this.clearHits();
         this.burstL.fill(0);
@@ -250,6 +276,8 @@ export class ModalBank {
         this.outputR,
         i < this.split ? this.lowL : this.highL,
         i < this.split ? this.lowR : this.highR,
+        this.hitOffsets,
+        this.hitCount,
       );
     if (this.name !== "wood")
       this.renderNoise(this.outputL, this.outputR, gain, intensity);
@@ -257,7 +285,7 @@ export class ModalBank {
       left[i] += bankOutput(this.outputL[i]);
       right[i] += bankOutput(this.outputR[i]);
     }
-    if (this.hasHits) this.clearHits();
+    if (this.hitCount) this.clearHits();
   }
 
   private clearHits() {
@@ -267,7 +295,7 @@ export class ModalBank {
       this.highL.fill(0);
       this.highR.fill(0);
     }
-    this.hasHits = false;
+    this.hitCount = 0;
   }
 
   private renderNoise(

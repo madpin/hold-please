@@ -63,6 +63,15 @@ const available = new Set([
   "thunder.roll",
   "thunder.delayMode",
   "env.temperature",
+  "wind.speed",
+  "wind.gustiness",
+  "wind.direction",
+  "wind.howl",
+  "wind.rustle",
+  "env.listener",
+  "env.space",
+  "env.reverb",
+  "director.windCoupling",
 ]);
 
 describe("parameter table", () => {

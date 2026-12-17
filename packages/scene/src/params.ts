@@ -103,28 +103,34 @@ export const PARAMS = {
     },
   },
   wind: {
-    speed: number("Speed", 0, 1, 0.2),
-    gustiness: number("Gustiness", 0, 1, 0.4),
-    direction: number("Direction", -1, 1, 0),
-    howl: number("Howl", 0, 1, 0.1),
-    rustle: number("Rustle", 0, 1, 0.3),
+    speed: { ...number("Speed", 0, 1, 0.2), available: true },
+    gustiness: { ...number("Gustiness", 0, 1, 0.4), available: true },
+    direction: { ...number("Direction", -1, 1, 0), available: true },
+    howl: { ...number("Howl", 0, 1, 0.1), available: true },
+    rustle: { ...number("Rustle", 0, 1, 0.3), available: true },
   },
   env: {
-    listener: choice(
-      "Listener",
-      ["open", "porch", "indoors", "car", "tent"],
-      "open",
-    ),
-    space: choice(
-      "Space",
-      ["auto", "field", "street", "forest", "room", "car", "none"],
-      "auto",
-    ),
+    listener: {
+      ...choice(
+        "Listener",
+        ["open", "porch", "indoors", "car", "tent"],
+        "open",
+      ),
+      available: true,
+    },
+    space: {
+      ...choice(
+        "Space",
+        ["auto", "field", "street", "forest", "room", "car", "none"],
+        "auto",
+      ),
+      available: true,
+    },
     temperature: {
       ...number("Temperature", -10, 40, 15, "°C"),
       available: true,
     },
-    reverb: number("Reverb", 0, 1, 0.5),
+    reverb: { ...number("Reverb", 0, 1, 0.5), available: true },
   },
   director: {
     evolution: choice(
@@ -140,7 +146,7 @@ export const PARAMS = {
       unit: "",
       available: false,
     } satisfies BooleanParam,
-    windCoupling: number("Wind coupling", 0, 1, 0.5),
+    windCoupling: { ...number("Wind coupling", 0, 1, 0.5), available: true },
   },
   master: {
     tone: { ...number("Tone", -1, 1, 0), available: true },

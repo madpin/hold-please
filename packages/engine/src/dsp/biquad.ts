@@ -86,6 +86,15 @@ export class Biquad {
     return y;
   }
 
+  // RBJ bandpass has b1 = 0 and b2 = -b0.
+  nextBandpass(x: number): number {
+    const input = this.b0 * x;
+    const y = input + this.z1;
+    this.z1 = this.z2 - this.a1 * y;
+    this.z2 = -input - this.a2 * y;
+    return y;
+  }
+
   reset(): void {
     this.z1 = 0;
     this.z2 = 0;

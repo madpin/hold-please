@@ -106,22 +106,21 @@ export class DropVoice {
 
   next() {
     const noise = 2 * this.rng.uniform() - 1;
+    const surface = this.surface;
     let sample =
       this.click *
-      this.strike.next(
-        this.surface === Asphalt ? this.high.next(noise) : noise,
-      );
+      this.strike.next(surface === Asphalt ? this.high.next(noise) : noise);
+    this.click *= this.clickDecay;
     if (this.tail !== 0) {
-      sample +=
-        this.tail *
-        (this.surface === Plants || this.surface === Water
-          ? sin(this.phase)
-          : this.splash.next(noise));
-      this.phase += this.step;
-      this.step += this.acceleration;
+      if (surface === Plants || surface === Water) {
+        sample += this.tail * sin(this.phase);
+        this.phase += this.step;
+        if (surface === Water) this.step += this.acceleration;
+      } else {
+        sample += this.tail * this.splash.next(noise);
+      }
       this.tail *= this.tailDecay;
     }
-    this.click *= this.clickDecay;
     this.remaining--;
     return sample;
   }
