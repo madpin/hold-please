@@ -1,0 +1,74 @@
+// Scene controls and cyclic sky colors.
+export const listeners = ["open", "porch", "indoors", "car", "tent"] as const;
+export type Listener = (typeof listeners)[number];
+export interface VisualParams {
+  intensity: number;
+  windSpeed: number;
+  windDirection: number;
+  listener: Listener;
+  timeOfDay: number;
+  glass: number;
+  blur: number;
+  cloud?: number;
+  flash?: number;
+}
+export const defaults: Required<VisualParams> = {
+  intensity: 0.5,
+  windSpeed: 0.2,
+  windDirection: 0,
+  listener: "open",
+  timeOfDay: 22,
+  glass: 0.7,
+  blur: 0.6,
+  cloud: 0.2,
+  flash: 0.8,
+};
+export const clamp = (n: number, min = 0, max = 1) =>
+  Math.max(min, Math.min(max, n));
+export function normalize(p: Partial<VisualParams>, base = defaults) {
+  const result = { ...base };
+  for (const key of Object.keys(defaults) as (keyof VisualParams)[]) {
+    if (key === "listener") {
+      if (p.listener && listeners.includes(p.listener))
+        result.listener = p.listener;
+      continue;
+    }
+    const v = p[key];
+    if (typeof v === "number" && Number.isFinite(v))
+      result[key] = clamp(
+        v,
+        key === "windDirection" ? -1 : 0,
+        key === "timeOfDay" ? 24 : 1,
+      );
+  }
+  return result;
+}
+const skies = [
+  [0, 0x0d182d, 0x526071],
+  [4, 0x272944, 0x76687c],
+  [6.5, 0x536e91, 0xffac63],
+  [9, 0x649bb0, 0xcfdbbc],
+  [13, 0x82999e, 0xc3cbc2],
+  [18, 0x402459, 0xfa7353],
+  [22, 0x081329, 0x325162],
+];
+export function daylight(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  const t = clamp(Math.min((h - 5) / 4, (20 - h) / 4));
+  return t * t * (3 - 2 * t);
+}
+export function palette(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  const i = skies.findLastIndex((k) => h >= k[0]);
+  const a = skies[i],
+    b = skies[(i + 1) % skies.length];
+  const t = (h - a[0]) / ((b[0] || 24) - a[0]);
+  const blend = t * t * (3 - 2 * t);
+  return [1, 2].flatMap((k) =>
+    [16, 8, 0].map((shift) => {
+      const from = (a[k] >> shift) & 255,
+        to = (b[k] >> shift) & 255;
+      return (from + (to - from) * blend) / 255;
+    }),
+  );
+}
