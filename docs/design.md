@@ -1226,6 +1226,8 @@ FROM oven/bun:1-alpine AS runtime
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /repo/apps/server/dist/server.js ./server.js
+COPY --from=build /repo/apps/server/node_modules/@evan/opus ./node_modules/@evan/opus
+COPY --from=build /repo/apps/server/node_modules/opusscript ./node_modules/opusscript
 COPY --from=build /repo/apps/server/migrations     ./migrations
 COPY --from=build /repo/apps/web/dist              ./public
 RUN mkdir -p /data && chown bun:bun /data

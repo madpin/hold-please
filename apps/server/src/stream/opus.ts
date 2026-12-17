@@ -8,6 +8,7 @@ export const OPUS_FRAME_SAMPLES = 960;
 const COMPLEXITY = 9;
 
 export interface OpusEncoder {
+  readonly backend?: "@evan/opus" | "opusscript";
   readonly lookahead: number;
   encode(pcm: Int16Array): Uint8Array;
   free(): void;
@@ -30,6 +31,7 @@ export function createOpusEncoder(
       encoder.bandwidth = "fullband";
       encoder.complexity = COMPLEXITY;
       return {
+        backend: "@evan/opus",
         lookahead: encoder.ctl(4027),
         encode(pcm) {
           if (!encoder) throw new Error("Encoder is closed");
@@ -70,6 +72,7 @@ function createOpusScriptEncoder(): OpusEncoder {
     encoder.encoderCTL(4008, 1105); // Fullband
     encoder.encoderCTL(4010, COMPLEXITY);
     return {
+      backend: "opusscript",
       // OpusScript exposes set CTLs only. Libopus 1.4 audio mode at 48 kHz delays by 312 samples.
       lookahead: 312,
       encode(pcm) {

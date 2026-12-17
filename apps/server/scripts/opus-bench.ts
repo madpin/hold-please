@@ -22,6 +22,8 @@ for (const name of ["@evan/opus", "opusscript"] as const) {
       : undefined,
   );
   try {
+    if (encoder.backend !== name)
+      throw new Error(`Expected ${name} but got ${encoder.backend}`);
     for (const pcm of corpus) encoder.encode(pcm);
     let bytes = 0;
     const start = performance.now();

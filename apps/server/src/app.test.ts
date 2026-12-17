@@ -679,9 +679,13 @@ test("serves Ogg Opus and honors the disabled tier setting", async () => {
   expect(stream.headers.get("X-Accel-Buffering")).toBe("no");
   expect(stream.headers.has("icy-name")).toBe(false);
   const reader = stream.body?.getReader();
-  expect(
-    Buffer.from((await reader?.read())?.value ?? []).toString("ascii", 28, 36),
-  ).toBe("OpusHead");
+  let head = Buffer.alloc(0);
+  while (head.length < 36) {
+    const chunk = await reader?.read();
+    if (!chunk || chunk.done) break;
+    head = Buffer.concat([head, chunk.value]);
+  }
+  expect(head.toString("ascii", 28, 36)).toBe("OpusHead");
   expect(await (await app.request("/healthz")).json()).toMatchObject({
     renders: 1,
     listeners: 1,
