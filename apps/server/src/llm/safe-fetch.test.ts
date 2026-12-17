@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import type { TLSSocket } from "node:tls";
 import { gzipSync } from "node:zlib";
+import { parseConfig } from "../config";
 import { callCustomEndpoint, safeFetch, validateEndpoint } from "./safe-fetch";
 import { makeTestTls } from "./test-tls";
 
@@ -30,7 +31,8 @@ afterEach(() => {
 });
 const deps = {
   ca: cert,
-  allowPrivateLlmHosts: true,
+  allowPrivateLlmHosts: parseConfig({ ALLOW_PRIVATE_LLM_HOSTS: "1" })
+    .allowPrivateLlmHosts,
   resolve: async () => [local],
 };
 test("pins the first answer and authenticates the original host", async () => {
@@ -155,4 +157,51 @@ test("rejects header injection and oversized requests before DNS", async () => {
   ])
     await expect(safeFetch(url, input, { resolve })).rejects.toThrow();
   expect(resolve).not.toHaveBeenCalled();
+});
+
+test("uses a pinned IPv6 answer for a DNS endpoint", async () => {
+  const v6 = createServer({ key, cert }, (_req, res) => {
+    res.end("IPv6");
+  });
+  try {
+    await new Promise<void>((ok, fail) => {
+      v6.once("error", fail);
+      v6.listen(0, "::1", ok);
+    });
+    const endpoint = `https://endpoint.invalid:${(v6.address() as AddressInfo).port}/`;
+    const res = await safeFetch(endpoint, init, {
+      ...deps,
+      resolve: async () => [{ address: "::1", family: 6 }],
+    });
+    expect(await res.text()).toBe("IPv6");
+  } finally {
+    v6.closeAllConnections();
+    v6.close();
+  }
+});
+test("accepts exactly 256 KiB and redacts upstream failures", async () => {
+  handle = (_req, res) => {
+    res.end(Buffer.alloc(256 * 1024));
+  };
+  expect(
+    (await (await safeFetch(url, init, deps)).arrayBuffer()).byteLength,
+  ).toBe(256 * 1024);
+  handle = (_req, res) => {
+    res.writeHead(401, { "X-Reason": init.key });
+    res.end(init.key);
+  };
+  await expect(safeFetch(url, init, deps)).rejects.toMatchObject({
+    code: "upstream",
+    message: "Endpoint unavailable",
+  });
+  await expect(
+    validateEndpoint(url, {
+      resolve: async () => {
+        throw new Error(init.key);
+      },
+    }),
+  ).rejects.toMatchObject({
+    code: "dns_failed",
+    message: "Endpoint lookup failed",
+  });
 });
