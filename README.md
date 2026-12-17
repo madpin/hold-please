@@ -32,6 +32,7 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `SECRET`                  | Generated in development                                                                         | Base64-encoded 32-byte key, required in production                                        |
 | `NODE_ENV`                | `development`                                                                                    | Set to `production` in the container                                                      |
 | `OPENROUTER_API_KEY`      | Unset                                                                                            | Optional server fallback key                                                              |
+| `LLM_FALLBACK_DAILY`      | `40`                                                                                             | Shared OpenRouter upstream requests per UTC day, including retries                        |
 | `LLM_MODELS`              | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names                                                      |
 | `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Set to 1 to allow private custom LLM hosts and addresses in trusted setups                |
 

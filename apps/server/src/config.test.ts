@@ -11,6 +11,7 @@ describe("parseConfig", () => {
 
   test("uses local defaults and a generated 32-byte secret", () => {
     const config = parseConfig({});
+    expect(config.llmFallbackDaily).toBe(40);
     expect(config.llmModels).toEqual([
       "nvidia/nemotron-3.5-super-vl:free",
       "z-ai/glm-5.3:free",
@@ -36,11 +37,13 @@ describe("parseConfig", () => {
       DATA_DIR: "/mnt/data",
       PUBLIC_URL: "https://hold-please.madpin.dev",
       SECRET: validSecret,
+      LLM_FALLBACK_DAILY: "0",
       LLM_MODELS: " one , , two, ",
       ALLOW_PRIVATE_LLM_HOSTS: "1",
       OPENROUTER_API_KEY: "test-key",
     });
     expect(config).toEqual({
+      llmFallbackDaily: 0,
       llmModels: ["one", "two"],
       openrouterApiKey: "test-key",
       allowPrivateLlmHosts: true,
@@ -75,6 +78,15 @@ describe("parseConfig", () => {
       "ALLOW_PRIVATE_LLM_HOSTS",
     );
   });
+
+  test.each(["", "-1", "3.5", "1e2", "9007199254740992"])(
+    "rejects daily quota %j",
+    (value) => {
+      expect(() => parseConfig({ LLM_FALLBACK_DAILY: value })).toThrow(
+        "LLM_FALLBACK_DAILY",
+      );
+    },
+  );
 
   test("accepts zero trusted proxies", () => {
     expect(parseConfig({ TRUST_PROXY_HOPS: "0" }).trustProxyHops).toBe(0);

@@ -66,6 +66,9 @@ export function parseConfig(env: Record<string, string | undefined>) {
   if (!llmModels.length || llmModels.some((model) => model.length > 200)) {
     throw new Error("LLM_MODELS requires model names of 1 to 200 characters");
   }
+  const daily = env.LLM_FALLBACK_DAILY ?? "40";
+  if (!/^\d+$/.test(daily) || !Number.isSafeInteger(Number(daily)))
+    throw new Error("LLM_FALLBACK_DAILY must be a non-negative integer");
   const privateHosts = env.ALLOW_PRIVATE_LLM_HOSTS ?? "0";
   if (privateHosts !== "0" && privateHosts !== "1") {
     throw new Error("ALLOW_PRIVATE_LLM_HOSTS must be 0 or 1");
@@ -74,6 +77,7 @@ export function parseConfig(env: Record<string, string | undefined>) {
   return {
     openrouterApiKey: env.OPENROUTER_API_KEY || undefined,
     llmModels,
+    llmFallbackDaily: Number(daily),
     allowPrivateLlmHosts: privateHosts === "1",
     nodeEnv,
     port,

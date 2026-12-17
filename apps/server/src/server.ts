@@ -18,10 +18,17 @@ try {
   Bun.serve({
     hostname: "0.0.0.0",
     port: config.port,
-    fetch: (request, server) =>
-      app.fetch(request, {
+    fetch: (request, server) => {
+      // A completion can use three format probes and one repair.
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/api/nl"
+      )
+        server.timeout(request, 190);
+      return app.fetch(request, {
         socketAddress: server.requestIP(request)?.address,
-      }),
+      });
+    },
   });
   console.info(`hold-please listening on port ${config.port}`);
 } catch (error) {
