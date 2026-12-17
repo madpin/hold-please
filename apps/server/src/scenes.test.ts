@@ -31,6 +31,19 @@ test("retention runs at boot and daily, preserving scenes exactly 365 days old",
   }
 });
 
+test("a failed last_seen_at touch does not fail the read", () => {
+  using db = openDatabase(":memory:");
+  db.run(
+    "INSERT INTO scenes VALUES ('12345678', 'hash', 1, '{\"v\":1}', 'Rain', 0, 0)",
+  );
+  db.run(
+    "CREATE TRIGGER block_touch BEFORE UPDATE ON scenes BEGIN SELECT RAISE(ABORT, 'database is locked'); END",
+  );
+  const store = createSceneStore(db, () => 400 * DAY);
+  expect(store.load("12345678")).toBe('{"v":1}');
+  expect(db.query("SELECT last_seen_at FROM scenes").values()).toEqual([[0]]);
+});
+
 test("retries a collision without replacing the existing scene", () => {
   using db = openDatabase(":memory:");
   db.run(

@@ -733,7 +733,7 @@ POST /api/director/timeline
                   "strokes":3, "seed":88123012 }] }
 ```
 
-Rate limiting: in-memory token bucket keyed by client IP (single process, so no shared store). Client IP is the entry `TRUST_PROXY_HOPS` from the right in `X-Forwarded-For` (Dokploy's Traefik adds one hop, so 1). A request without the header (direct to the container) uses the socket address. The buckets are pruned every minute.
+Rate limiting: in-memory token bucket keyed by client IP (single process, so no shared store). When the nearest peer (the last `X-Forwarded-For` entry, which Traefik appends, or the socket address) is in Cloudflare's published ranges, the client is a valid `CF-Connecting-IP`. Otherwise it is the entry `TRUST_PROXY_HOPS` from the right in `X-Forwarded-For` (Cloudflare then Traefik is 2; Traefik alone is 1). A request without a usable entry uses the socket address. IPv4-mapped IPv6 counts as IPv4, and IPv6 clients are keyed by their /64. Each limiter holds at most 50 000 buckets and evicts the least recently used one when full. Buckets are pruned every minute. The origin should accept only Cloudflare: a client that reaches Traefik directly chooses the `X-Forwarded-For` entry 2 from the right.
 
 ### 8.2 Static and share pages
 
@@ -1152,8 +1152,8 @@ Rendering stops when the tab is hidden and the drop simulation advances by `min(
 | CPU abuse via `/stream` | `MAX_RENDERS`, per-IP broadcast creation limit, listener cap, idle shutdown. |
 | DB growth | Scene size cap 8 KB, hash dedupe, 20 saves/h/IP, 365-day retention, 200 000 row cap. |
 | Scene-id guessing | 58⁸ ≈ 1.3·10¹⁴ ids; scenes are public by design (a link is the capability). Nothing private is stored. |
-| Headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: autoplay=(self)`. HSTS comes from Traefik or app config. |
-| Privacy | No accounts, no analytics in the POC, IPs only in memory for rate limits. Logs contain method, path, status, duration. Prompts sent to free models may be logged or trained on by the provider; the UI says so (9.5). |
+| Headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: autoplay=(self)`, and `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`) when `PUBLIC_URL` is HTTPS. |
+| Privacy | No accounts, no analytics in the POC, IPs only in memory for rate limits. Logs contain method, path, status, duration. A 429 logs the limiter, how the client was identified, and the first 8 hex digits of an HMAC of the client key under a key derived from `SECRET`, never the IP. Errors log only the error class. Prompts sent to free models may be logged or trained on by the provider; the UI says so (9.5). |
 
 ## 12. Deployment
 
@@ -1240,7 +1240,7 @@ Measured on a development laptop: `oven/bun:1-alpine` is 114 MB on disk (Bun 1.4
 | `DATA_DIR` | `/data` | SQLite file |
 | `PUBLIC_URL` | required | Public base URL, `https://hold-please.madpin.dev` in production (OAuth callback, OG tags, share and stream links, the allowed `Origin`) |
 | `SECRET` | required in production | 32-byte base64 cookie sealing key. Not stored on the volume or in backups |
-| `TRUST_PROXY_HOPS` | 1 | Hops to skip in `X-Forwarded-For` |
+| `TRUST_PROXY_HOPS` | 1 | Trusted proxies in front of the app; the client is the `X-Forwarded-For` entry this far from the right. Production (Cloudflare, Traefik) uses 2. `CF-Connecting-IP` wins when the nearest peer is Cloudflare (8.1) |
 | `MAX_RENDERS` | 2 | Concurrent live broadcasts (8.3). `0` disables streaming |
 | `MAX_LISTENERS` | 50 | Listeners per broadcast |
 | `OPENROUTER_API_KEY` | unset | Optional server fallback key; unset disables NL for users without their own connection |

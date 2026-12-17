@@ -1,6 +1,7 @@
 // Hono API, request middleware, and static web routes.
 
 import type { Database } from "bun:sqlite";
+import { createHmac, hkdfSync } from "node:crypto";
 import { join } from "node:path";
 import {
   canonicalSceneJSON,
@@ -9,12 +10,12 @@ import {
   upgradeScene,
 } from "@hold-please/scene";
 import { type Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "hono/bun";
 import { etag } from "hono/etag";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { version } from "../package.json";
+import { resolveClient } from "./client-ip";
 import { createSessionCookies, SessionTooLarge } from "./llm/cookie";
 import {
   type ExchangeFetch,
@@ -28,7 +29,7 @@ import {
 } from "./llm/safe-fetch";
 import { describeScene, sharePage } from "./metadata";
 import { createNlRoute } from "./nl/route";
-import { clientIP, createLimiter } from "./rate-limit";
+import { createLimiter } from "./rate-limit";
 import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -52,7 +53,10 @@ const connectRequest = z.strictObject({
     .refine((model) => model.trim().length > 0 && !/\p{Cc}/u.test(model)),
 });
 
-type Env = { Bindings: { socketAddress?: string } };
+type Env = {
+  Bindings: { socketAddress?: string };
+  Variables: { body: unknown };
+};
 type Options = {
   webRoot: string;
   db: Database;
@@ -80,6 +84,69 @@ function error(
   return context.json({ error: { code, message } }, status);
 }
 
+const TOO_LARGE = Symbol("too large");
+
+// Reads at most maxBytes whatever Content-Length says, so chunked bodies are capped too.
+async function readJSON(request: Request, maxBytes: number) {
+  if (Number(request.headers.get("Content-Length")) > maxBytes)
+    return TOO_LARGE;
+  if (!request.body) return undefined;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return TOO_LARGE;
+    }
+    chunks.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function jsonBody(maxBytes: number) {
+  return async (context: Context<Env>, next: () => Promise<void>) => {
+    const body = await readJSON(context.req.raw, maxBytes);
+    if (body === TOO_LARGE)
+      return error(
+        context,
+        413,
+        "body_too_large",
+        `Request body exceeds ${maxBytes / 1024} KB`,
+      );
+    context.set("body", body);
+    await next();
+  };
+}
+
+// Rejects dotfiles, backslashes and NULs after repeated percent-decoding.
+function unsafeStaticPath(pathname: string) {
+  let path = pathname;
+  for (let round = 0; ; round++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      return true;
+    }
+    if (decoded === path) break;
+    if (round === 3) return true;
+    path = decoded;
+  }
+  return (
+    path.includes("\\") ||
+    path.includes("\0") ||
+    path.split("/").some((segment) => segment.startsWith("."))
+  );
+}
+
 export function createApp({
   webRoot,
   db,
@@ -105,13 +172,29 @@ export function createApp({
   const connectLimit = createLimiter(10, 3_600_000, now);
   const exchangeLimit = createLimiter(10, 3_600_000, now);
   const readLimit = createLimiter(120, 60_000, now);
-  const ip = (context: Context<Env>) =>
-    clientIP(
-      context.req.header("X-Forwarded-For"),
+  const client = (context: Context<Env>) =>
+    resolveClient(
+      {
+        forwardedFor: context.req.header("X-Forwarded-For"),
+        cfConnectingIP: context.req.header("CF-Connecting-IP"),
+        socket: context.env?.socketAddress,
+      },
       trustProxyHops,
-      context.env?.socketAddress,
     );
+  // Rate-limit logs carry a keyed hash of the client key, never the address itself.
+  const logKey = Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(secret, "base64"),
+      "",
+      "hold-please/rate-log/v1",
+      32,
+    ),
+  );
+  const clientTag = (key: string) =>
+    createHmac("sha256", logKey).update(key).digest("hex").slice(0, 8);
   const shareUrl = (path: string) => publicUrl.href.replace(/\/+$/, "") + path;
+  const hsts = publicUrl.protocol === "https:";
 
   app.use("*", async (context, next) => {
     const start = performance.now();
@@ -120,6 +203,7 @@ export function createApp({
     context.header("X-Content-Type-Options", "nosniff");
     context.header("Referrer-Policy", "strict-origin-when-cross-origin");
     context.header("Permissions-Policy", "autoplay=(self)");
+    if (hsts) context.header("Strict-Transport-Security", "max-age=31536000");
     console.info(
       JSON.stringify({
         method: context.req.method,
@@ -129,9 +213,19 @@ export function createApp({
       }),
     );
   });
-  app.onError((_cause, context) =>
-    error(context, 500, "internal_error", "Internal server error"),
-  );
+  app.onError((cause, context) => {
+    // The message may carry request data, so only the error class is logged.
+    const name = /^\w{1,64}$/.test(cause.name) ? cause.name : "Error";
+    console.error(
+      JSON.stringify({
+        event: "error",
+        method: context.req.method,
+        path: context.req.path,
+        error: name,
+      }),
+    );
+    return error(context, 500, "internal_error", "Internal server error");
+  });
   app.use("/api/llm/*", async (context, next) => {
     context.header("Cache-Control", "no-store");
     await next();
@@ -143,9 +237,11 @@ export function createApp({
   app.use("/api/*", async (context, next) => {
     if (MUTATING.has(context.req.method)) {
       const origin = context.req.header("Origin");
+      const site = context.req.header("Sec-Fetch-Site");
       if (
         context.req.header("X-HP") !== "1" ||
-        (origin !== undefined && origin !== publicUrl.origin)
+        (origin !== undefined && origin !== publicUrl.origin) ||
+        (site !== undefined && site !== "same-origin" && site !== "none")
       ) {
         return error(
           context,
@@ -173,10 +269,19 @@ export function createApp({
     return context.json({ presets: PRESET_LIST });
   });
 
-  function limit(limiter: ReturnType<typeof createLimiter>) {
+  function limit(limiter: ReturnType<typeof createLimiter>, name: string) {
     return async (context: Context<Env>, next: () => Promise<void>) => {
-      const retry = limiter.take(ip(context));
+      const { key, source } = client(context);
+      const retry = limiter.take(key);
       if (retry > 0) {
+        console.info(
+          JSON.stringify({
+            event: "rate_limited",
+            limiter: name,
+            client: clientTag(key),
+            via: source,
+          }),
+        );
         context.header("Retry-After", String(retry));
         return error(context, 429, "rate_limited", "Too many requests");
       }
@@ -201,31 +306,25 @@ export function createApp({
     daily: llmFallbackDaily,
     key: openrouterApiKey,
   });
-  app.post("/api/nl", limit(nlLimit), (context) =>
-    nl.handle(context, ip(context)),
+  app.post("/api/nl", limit(nlLimit, "nl"), (context) =>
+    nl.handle(context, client(context).key),
   );
 
   app.post(
     "/api/scenes",
-    limit(saveLimit),
-    bodyLimit({
-      maxSize: 16 * 1024,
-      onError: (context) =>
-        error(context, 413, "body_too_large", "Request body exceeds 16 KB"),
-    }),
+    limit(saveLimit, "save"),
+    jsonBody(16 * 1024),
     async (context) => {
+      const body = context.get("body");
+      const input =
+        body && typeof body === "object"
+          ? (body as { scene?: unknown }).scene
+          : undefined;
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return error(context, 400, "invalid_scene", "Expected a scene object");
+      }
       let scene: ReturnType<typeof upgradeScene>;
       try {
-        const body = await context.req.json();
-        const input = body?.scene;
-        if (!input || typeof input !== "object" || Array.isArray(input)) {
-          return error(
-            context,
-            400,
-            "invalid_scene",
-            "Expected a scene object",
-          );
-        }
         scene = upgradeScene(input);
       } catch {
         return error(
@@ -255,7 +354,7 @@ export function createApp({
     },
   );
 
-  app.get("/api/scenes/:id", limit(readLimit), etag(), (context) => {
+  app.get("/api/scenes/:id", limit(readLimit, "read"), etag(), (context) => {
     const id = context.req.param("id");
     const json = scenes.load(id);
     if (json === null)
@@ -266,16 +365,10 @@ export function createApp({
 
   app.post(
     "/api/llm/openrouter/exchange",
-    limit(exchangeLimit),
-    bodyLimit({
-      maxSize: 1024,
-      onError: (context) =>
-        error(context, 413, "body_too_large", "Request body exceeds 1 KB"),
-    }),
+    limit(exchangeLimit, "exchange"),
+    jsonBody(1024),
     async (context) => {
-      const input = exchangeRequest.safeParse(
-        await context.req.json().catch(() => null),
-      );
+      const input = exchangeRequest.safeParse(context.get("body"));
       if (!input.success)
         return error(
           context,
@@ -313,16 +406,10 @@ export function createApp({
   );
   app.post(
     "/api/llm/connect",
-    limit(connectLimit),
-    bodyLimit({
-      maxSize: 4096,
-      onError: (context) =>
-        error(context, 413, "body_too_large", "Request body exceeds 4 KB"),
-    }),
+    limit(connectLimit, "connect"),
+    jsonBody(4096),
     async (context) => {
-      const input = connectRequest.safeParse(
-        await context.req.json().catch(() => null),
-      );
+      const input = connectRequest.safeParse(context.get("body"));
       if (!input.success)
         return error(
           context,
@@ -396,7 +483,7 @@ export function createApp({
     error(context, 404, "not_found", "API route not found"),
   );
 
-  app.use("/s/:id", limit(readLimit));
+  app.use("/s/:id", limit(readLimit, "read"));
   app.get("/s/:id", async (context) => {
     const id = context.req.param("id");
     const json = scenes.load(id);
@@ -421,6 +508,11 @@ export function createApp({
     );
   });
 
+  app.get("*", async (context, next) => {
+    if (unsafeStaticPath(new URL(context.req.url).pathname))
+      return context.notFound();
+    await next();
+  });
   app.get(
     "*",
     serveStatic({

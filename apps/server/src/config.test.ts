@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseConfig, prepareDataDir } from "./config";
+import { configWarnings, parseConfig, prepareDataDir } from "./config";
 
 describe("parseConfig", () => {
   const validSecret = Buffer.alloc(32, 1).toString("base64");
@@ -26,7 +26,25 @@ describe("parseConfig", () => {
     expect(config.publicUrl.href).toBe("http://localhost:3000/");
     expect(config.nodeEnv).toBe("development");
     expect(Buffer.from(config.secret, "base64")).toHaveLength(32);
+    expect(config.secretGenerated).toBe(true);
     expect(parseConfig({}).secret).not.toBe(config.secret);
+  });
+
+  test("warns about a generated secret and an http PUBLIC_URL in production", () => {
+    expect(configWarnings(parseConfig({}))).toEqual([
+      expect.stringContaining("SECRET is not set"),
+    ]);
+    expect(configWarnings(parseConfig({ SECRET: validSecret }))).toEqual([]);
+    const production = {
+      NODE_ENV: "production",
+      SECRET: validSecret,
+      PUBLIC_URL: "http://hold-please.example",
+    };
+    expect(configWarnings(parseConfig(production))).toEqual([
+      expect.stringContaining("PUBLIC_URL uses http:"),
+    ]);
+    const https = { ...production, PUBLIC_URL: "https://hold-please.example" };
+    expect(configWarnings(parseConfig(https))).toEqual([]);
   });
 
   test("accepts production environment values", () => {
@@ -53,6 +71,7 @@ describe("parseConfig", () => {
       dataDir: "/mnt/data",
       publicUrl: new URL("https://hold-please.madpin.dev"),
       secret: validSecret,
+      secretGenerated: false,
     });
   });
 
