@@ -72,6 +72,10 @@ const available = new Set([
   "env.space",
   "env.reverb",
   "director.windCoupling",
+  "director.evolution",
+  "director.arcMin",
+  "director.loop",
+  "rain.variability",
 ]);
 
 describe("parameter table", () => {

@@ -76,7 +76,7 @@ export const PARAMS = {
     intensity: { ...number("Intensity", 0, 1, 0.5), available: true },
     distance: { ...number("Distance", 0, 1, 0.25), available: true },
     dropSize: { ...number("Drop size", 0.5, 2, 1, "×"), available: true },
-    variability: number("Variability", 0, 1, 0.35),
+    variability: { ...number("Variability", 0, 1, 0.35), available: true },
     width: { ...number("Width", 0, 1, 0.7), available: true },
     closeness: { ...number("Closeness", 0, 1, 0.5), available: true },
   },
@@ -133,18 +133,21 @@ export const PARAMS = {
     reverb: { ...number("Reverb", 0, 1, 0.5), available: true },
   },
   director: {
-    evolution: choice(
-      "Evolution",
-      ["static", "building", "passing", "random"],
-      "random",
-    ),
-    arcMin: number("Arc length", 5, 180, 20, "min"),
+    evolution: {
+      ...choice(
+        "Evolution",
+        ["static", "building", "passing", "random"],
+        "random",
+      ),
+      available: true,
+    },
+    arcMin: { ...number("Arc length", 5, 180, 20, "min"), available: true },
     loop: {
       kind: "boolean",
       label: "Loop",
       default: true,
       unit: "",
-      available: false,
+      available: true,
     } satisfies BooleanParam,
     windCoupling: { ...number("Wind coupling", 0, 1, 0.5), available: true },
   },
