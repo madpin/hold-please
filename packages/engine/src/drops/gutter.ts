@@ -6,6 +6,7 @@ import { DropVoice } from "./voice";
 const GUTTER_TRIM = 0.155;
 
 export class Gutter {
+  static readonly capacity = 4;
   readonly lengthMeters: number;
   private readonly pipe: Float64Array;
   private readonly schedule: Rng;
@@ -32,7 +33,7 @@ export class Gutter {
     );
     this.damping = 1 - exp2((-2 * Math.PI * 3000) / (LN2 * rate));
     this.bubbles = Array.from(
-      { length: 4 },
+      { length: Gutter.capacity },
       (_, i) => new DropVoice(rate, new Rng(hash(seed, 8, 2 + i))),
     );
   }
