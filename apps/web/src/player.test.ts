@@ -49,7 +49,7 @@ test("groups contain only available leaves and react to new capabilities", () =>
   expect(groups().Rain.map((c) => c.path)).toContain("rain.intensity");
   const g = groups({
     wind: { speed: { ...PARAMS.wind.speed, available: true } },
-    env: { space: PARAMS.env.space },
+    env: { space: { ...PARAMS.env.space, available: false } },
     surfaces: { metal: { ...PARAMS.surfaces.metal, available: true } },
   });
   expect(Object.keys(g)).toEqual(["Wind", "Surfaces"]);
