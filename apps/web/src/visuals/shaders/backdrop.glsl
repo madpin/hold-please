@@ -4,7 +4,7 @@ in vec2 uv;
 out vec4 color;
 uniform vec3 zenith, horizon;
 uniform vec4 shelter;
-uniform float time, aspect, day, evening, cloud, strike;
+uniform float time, aspect, variant, day, evening, cloud, strike;
 
 float hash(vec2 p) {
   vec3 a = fract(p.xyx * vec3(.1031,.11369,.13787));
@@ -26,6 +26,7 @@ vec3 lampTint(float n) {
 }
 void main() {
   vec2 p=vec2((uv.x-.5)*aspect,uv.y);
+  p.x+=(variant-.5)*.8; p.y+=(variant-.5)*.14;
   vec2 sky=p+vec2(.12*sin(5.*p.y),.046*sin(5.*p.x+2.7*p.y)+.018*sin(12.*p.x));
   float weather=.62*noise(sky*vec2(3.2,9.)+vec2(.004*time,8.))
                 +.27*noise(sky*vec2(7.,23.))+.11*noise(sky*vec2(18.,49.));
@@ -52,12 +53,13 @@ void main() {
   twilightSky+=vec3(2.4,.91,.40)*exp(-length((p-vec2(-.15*aspect,.52))*vec2(12.,17.)))*(.3+veil);
   float solarDisc=length(p-vec2(-.15*aspect,.52));
   twilightSky+=vec3(2.2,1.15,.42)*(1.-smoothstep(.021,.034,solarDisc))*(.22+.78*veil);
+  twilightSky=mix(vec3(dot(twilightSky,vec3(.21,.72,.07))),twilightSky,.54);
   c=mix(c,twilightSky,abs(evening)*.92);
-  float street=.27;
+  float street=.26+.05*variant;
   for(int j=0;j<2;j++) {
     float layer=float(j), grid=18.-8.*layer;
     float block=floor(p.x*grid);
-    float skyline=.36+.045*layer+.075*hash(vec2(block,layer+71.))
+    float skyline=.36+.045*layer+.075*hash(vec2(block,layer+floor(variant*5.)+71.))
                  +.085*abs(p.x)+.046*sin(p.x*4.+layer);
     skyline=mix(skyline,.36+.13*noise(vec2(p.x*10.,layer))+.06*noise(vec2(p.x*29.,layer))+.024*noise(vec2(p.x*84.,layer))+.06*weather,day);
     vec3 facade=mix(vec3(.022,.038,.068),vec3(.035,.12,.064)*(1.+1.3*weather),day)
@@ -81,19 +83,19 @@ void main() {
     float lane=p.x*grid+layer*.37+day*2.7;
     vec2 seed=vec2(floor(lane),layer+32.);
     float a=hash(seed), b=hash(seed+4.8), n=hash(seed+8.3);
-    float cx=(floor(lane)+.39+.22*a-layer*.37-day*2.7)/grid;
+    float cx=(floor(lane)+.23+.54*a-layer*.37-day*2.7)/grid;
     float rise=.036+b*.065+layer*(.032+.13*min(.9,abs(cx)));
     vec2 d=p-vec2(cx,street+rise);
-    float radius=(.11+.21*b*b)/grid;
+    float radius=(.045+.32*pow(b,3.8))/grid;
     radius=min(.365/grid,radius*(1.+.17*day*layer));
     d.y-=day*(.10*layer*b+.055*sin(cx*8.));
     d.x/=1.+.26*shelter.z;
     vec2 q=abs(d)/radius;
     float aperture=mix(length(q),max(q.y,dot(q,vec2(.866,.5))),.65);
-    float disc=1.-smoothstep(.85,1.08,aperture);
+    float disc=1.-smoothstep(.60+layer*.07,1.25-layer*.05,aperture);
     float ring=exp(-abs(aperture-.85)*9.);
     vec3 tint=mix(mix(lampTint(n),n>.54 ? vec3(1.,.026,.006) : vec3(.64,.82,1.),shelter.z),mix(vec3(.28,.58,.23),vec3(1.,.95,.68),b),day);
-    float power=(.38+2.25*a*a)*(.96+.04*sin(.5*time+b*31.));
+    float power=(.38+2.25*a*a)*(.91+.09*sin((.12+.31*b)*time+b*31.)) * smoothstep(.16,.71,noise(vec2(cx*5.+variant,layer)));
     float glow=exp(-aperture*1.35);
     float reflectedX=d.x+(ripples-.5)*(.005+.022*layer);
     float reflectedY=p.y-(street-rise*.45);

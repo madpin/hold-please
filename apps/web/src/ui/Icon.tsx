@@ -1,0 +1,32 @@
+// Line icons for player controls.
+const paths = {
+  rain: "M6 3v6a2 2 0 0 1-4 0 M13 2v12a2 2 0 0 1-4 0 M20 5v10a3 3 0 0 1-6 0",
+  play: "m8 5 11 7-11 7z",
+  pause: "M8 5v14m8-14v14",
+  volume: "M3 9h4l5-4v14l-5-4H3z M16 8q5 4 0 8",
+  mute: "M3 9h4l5-4v14l-5-4H3z M16 9l5 6m0-6-5 6",
+  moon: "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z",
+  panel: "M3 5h18v14H3z M15 5v14",
+  water: "M12 2s-6 8-6 12a6 6 0 0 0 12 0c0-4-6-12-6-12z",
+  plants: "M4 20Q2 4 21 3q-1 16-14 14m-3 3L15 9",
+  asphalt: "m8 3-5 18m13-18 5 18M12 4v4m0 4v5",
+  next: "m9 5 7 7-7 7",
+  prev: "m15 5-7 7 7 7",
+};
+export function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill={name === "play" ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

@@ -1,4 +1,5 @@
 // Scene controls and cyclic sky colors.
+import type { Scene } from "@hold-please/scene";
 export const listeners = ["open", "porch", "indoors", "car", "tent"] as const;
 export type Listener = (typeof listeners)[number];
 export interface VisualParams {
@@ -9,6 +10,7 @@ export interface VisualParams {
   timeOfDay: number;
   glass: number;
   blur: number;
+  variant?: number;
   cloud?: number;
   flash?: number;
 }
@@ -20,6 +22,7 @@ export const defaults: Required<VisualParams> = {
   timeOfDay: 22,
   glass: 0.7,
   blur: 0.6,
+  variant: 0,
   cloud: 0.2,
   flash: 0.8,
 };
@@ -49,7 +52,7 @@ const skies = [
   [6.5, 0x536e91, 0xffac63],
   [9, 0x649bb0, 0xcfdbbc],
   [13, 0x82999e, 0xc3cbc2],
-  [18, 0x402459, 0xfa7353],
+  [18, 0x46566a, 0xc49b7b],
   [22, 0x081329, 0x325162],
 ];
 export function twilight(hour: number) {
@@ -77,4 +80,16 @@ export function palette(hour: number) {
       return (from + (to - from) * blend) / 255;
     }),
   );
+}
+
+export function fromScene(scene: Scene) {
+  return normalize({
+    ...scene.visual,
+    intensity: scene.rain.intensity,
+    windSpeed: scene.wind.speed,
+    windDirection: scene.wind.direction,
+    listener: scene.env.listener,
+    cloud: 0.2,
+    variant: (Math.imul(scene.seed, 2654435761) >>> 0) / 4294967296,
+  });
 }
