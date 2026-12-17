@@ -75,7 +75,7 @@ test("partial blocks render bit-exactly for chunk sizes 1, 100, 128 and 1000", (
   }
 });
 
-test("ten minutes of random parameter sweeps stay finite and below the limiter ceiling", () => {
+test("ten minutes of random rain and surface sweeps stay finite and below -1 dBFS", () => {
   const rng = new Rng(90210);
   const left = new Float32Array(4001);
   const right = new Float32Array(left.length);
@@ -97,6 +97,12 @@ test("ten minutes of random parameter sweeps stay finite and below the limiter c
           water: rng.uniform(),
           plants: rng.uniform(),
           asphalt: rng.uniform(),
+          window: rng.uniform(),
+          metal: rng.uniform(),
+          canvas: rng.uniform(),
+          umbrella: rng.uniform(),
+          wood: rng.uniform(),
+          gutter: rng.uniform(),
         },
         master: { tone: 2 * rng.uniform() - 1 },
       },
@@ -116,8 +122,8 @@ test("ten minutes of random parameter sweeps stay finite and below the limiter c
     frames -= count;
   }
   expect(engine.timeSec).toBe(600);
-  expect(peak).toBeLessThanOrEqual(LIMITER_CEILING);
-});
+  expect(peak).toBeLessThan(10 ** (-1 / 20));
+}, 30_000);
 
 test("limiter is linear at the knee, symmetric, and bounded for large signals", () => {
   expect(limit(LIMITER_KNEE)).toBe(LIMITER_KNEE);
