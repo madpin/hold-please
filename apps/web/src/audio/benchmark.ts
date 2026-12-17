@@ -8,21 +8,32 @@ export const tierFor = (speed: number) =>
 export async function benchmark(rate: number) {
   const scene = createDefaultScene(1);
   scene.rain.intensity = 1;
+  scene.rain.distance = 0;
+  scene.rain.closeness = 1;
+  scene.rain.dropSize = PARAMS.rain.dropSize.max;
+  Object.assign(scene.wind, { speed: 1, gustiness: 1, howl: 1, rustle: 1 });
+  Object.assign(scene.thunder, { rate: 12, power: 1, roll: 1 });
+  scene.env.listener = "car";
+  scene.env.space = "street";
+  scene.env.reverb = 1;
+  scene.master.tone = 0.25;
   for (const key of Object.keys(
     scene.surfaces,
   ) as (keyof typeof scene.surfaces)[])
     scene.surfaces[key] = Number(PARAMS.surfaces[key].available);
   const engine = new Engine({ sampleRate: rate, seed: 1, quality: 2 });
   scene.thunder.distance = 0.1;
+  scene.thunder.delayMode = "compressed";
   engine.setScene(scene, 0);
-  engine.triggerStrike({
-    u: 0,
-    z: 0,
-    beta: 1,
-    bearing: 0,
-    strokes: 3,
-    seed: 1,
-  });
+  for (let voice = 0; voice < 3; voice++)
+    engine.triggerStrike({
+      u: 0,
+      z: 0,
+      beta: 1,
+      bearing: voice - 1,
+      strokes: 3,
+      seed: voice + 1,
+    });
   const l = new Float32Array(128),
     r = new Float32Array(128);
   let elapsed = 0,

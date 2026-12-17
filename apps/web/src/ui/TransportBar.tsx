@@ -24,6 +24,7 @@ export function TransportBar() {
           <Tooltip.Trigger asChild>
             <button
               type="button"
+              aria-pressed={prefs.muted}
               aria-label={prefs.muted ? "Unmute" : "Mute"}
               onClick={() => prefer({ muted: !prefs.muted })}
             >
