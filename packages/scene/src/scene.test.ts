@@ -44,6 +44,11 @@ const available = new Set([
   "rain.intensity",
   "rain.distance",
   "rain.width",
+  "rain.closeness",
+  "rain.dropSize",
+  "surfaces.water",
+  "surfaces.plants",
+  "surfaces.asphalt",
   "master.tone",
 ]);
 
