@@ -706,7 +706,7 @@ All JSON, UTF-8. Errors are `{ "error": { "code": string, "message": string } }`
 | `GET /api/scenes/:id` | – | `{ id, scene }`, `ETag` | `Cache-Control: public, max-age=31536000, immutable`; 120/min |
 | `POST /api/director/timeline` | `{ dv, slice:{seed, evolution, arcMin, loop}, fromSec, durSec }` (`durSec` ≤ 600, `fromSec` ≥ 0) | `TimelineChunk`; `409 director_version` | body 1 KB, 120/min |
 | `POST /api/nl` | `{ prompt, scene? }` + the `hp_llm` cookie | `{ scene, clamped: string[], model, usage? }` | body 4 KB, prompt ≤ 500 chars, 20/h per IP |
-| `GET /api/llm/status` | – | `{ connected, provider, model?, source:"user"\|"server"\|"none" }` | |
+| `GET /api/llm/status` | – | `{ connected, provider, model?, host?, source:"user"\|"server"\|"none" }` | |
 | `POST /api/llm/openrouter/exchange` | `{ code, verifier }` | `200 {connected:true}` + `Set-Cookie: hp_llm` | 10/h per IP |
 | `POST /api/llm/connect` | `{ baseUrl, key, model }` | `200 {connected:true}` + `Set-Cookie: hp_llm`; 400 for a blocked URL | 10/h per IP |
 | `DELETE /api/llm/connect` | – | `204`, clears cookie | |
@@ -973,13 +973,13 @@ A browser-direct mode (calling a localhost Ollama from the page) is not in the P
 
 ### 9.3 Custom OpenAI-compatible endpoints
 
-`POST /api/llm/connect {baseUrl, key, model}` validates, seals and sets the cookie. The server fetches a user-controlled URL, so the checks (SSRF) run at connect time **and again on every call**:
+Send `POST /api/llm/connect` with `X-HP: 1` and JSON fields `baseUrl`, `key` and `model`. Connect validates the URL and checks DNS without sending the key upstream. Success returns `200 {connected:true}` and sets the sealed cookie. Custom status includes the hostname, without the port or path.
 
-- `https:` only.
-- Parse with `new URL()`, which normalizes decimal, octal and hex IPv4 forms (`http://2130706433`, `0x7f.1`) into dotted quads. Accept only a bracketed IPv6 literal, a normalized dotted quad, or a DNS name made of letters, digits and hyphens whose last label contains a letter. Anything else (including numeric-only hosts) is rejected.
-- Resolve the hostname (A and AAAA). **Every** returned address must be public, otherwise reject. Blocked IPv4: `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16` (cloud metadata), `172.16/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4` (multicast), `240/4`, `255.255.255.255`. Blocked IPv6: `::/128`, `::1`, IPv4-mapped `::ffff:0:0/96` (rejected outright), NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, `fc00::/7`, `fe80::/10`, `ff00::/8`, `2001:db8::/32`. `ALLOW_PRIVATE_LLM_HOSTS=1` lifts the blocks (trusted setups only).
-- **Pin to the resolved address.** After validation the request connects to the validated IP and not to the name: `node:https.request` with a `lookup` callback that returns the pinned address, while the original hostname is kept for SNI, certificate verification and the `Host` header. A rebinding DNS server therefore cannot swap the address between check and connect. Whether Bun honors a custom `lookup` is to be verified in J9b (T10); if it does not, the fallback is `fetch` to the IP with `Host` and `tls.serverName` set.
-- Port 443 or a port above 1024 only; no credentials in the URL; no redirects; 30 s timeout; response body capped at 256 KB.
+- Supply an HTTPS base URL of at most 2048 characters. Paths are allowed, fragments are dropped, and the URL must have no query or credentials. Use 443 or a port above 1024 other than 8080.
+- The original authority must contain a bracketed IPv6 literal, canonical dotted-quad IPv4, or an ASCII DNS name of at most 253 characters. DNS labels contain 1–63 letters, digits or hyphens, with no leading or trailing hyphen. The final label contains a letter. Alternate numeric IPv4 spellings, trailing dots, zone IDs, escaped hosts, backslashes, whitespace and control characters are rejected.
+- At connect time and on each call, validate every A and AAAA answer. Empty answers and lists above 64 fail closed. Localhost and names ending in `.localhost`, `.local`, `.internal`, `.lan` or `.home.arpa` are blocked, including the suffix names themselves. Blocked IPv4: `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16` (cloud metadata), `172.16/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4` (multicast), `240/4`, `255.255.255.255`. Blocked IPv6 prefixes include `::/96` (including unspecified and loopback), `::ffff:0:0/96`, `64:ff9b::/96`, `64:ff9b:1::/48`, `2002::/16`, `fc00::/7`, `fe80::/10`, `ff00::/8`, `2001:db8::/32`, `2001::/32` and `100::/64`. Trusted installations can enable these addresses and local names with `ALLOW_PRIVATE_LLM_HOSTS=1`.
+- On Bun 1.4.2, `node:https.request` connects through a custom `lookup` that supplies the validated IP. Each call opens a fresh connection with the original hostname for SNI, certificate verification and the HTTP Host header. DNS and response reading share one 30-second deadline. Requests and responses are limited to 256 KiB each. The transport rejects redirects and compressed responses.
+- Connect returns `400 blocked_url` for URL, address or lookup failures and `400 invalid_request` for invalid fields or a session too large for the cookie. Keys are printable ASCII, up to 512 characters. Model names allow up to 200 characters. Other failures are `403 forbidden` for CSRF, `413 body_too_large` above 4 KiB and `429 rate_limited` with `Retry-After` at 10 requests/hour per IP. Transport errors use fixed messages and codes `blocked_host`, `invalid_url`, `dns_failed`, `too_large`, `timeout`, `redirect` or `upstream`.
 
 ### 9.4 Prompt and output safety
 
@@ -1500,7 +1500,7 @@ Parallelism: J1 and J2 run in parallel after J0. The server track (J7a, then J9a
 8. **Q8 Stream cap policy.** With the default of 2 concurrent broadcasts, a third distinct scene cannot start lock-screen background play, and a handoff that joins someone else's broadcast of the same scene lands at that broadcast's arc position. Accept this for the POC, or raise `MAX_RENDERS` after measurement, or build episode files earlier.
 9. **Q9 Android test device.** Which mid-range Android phone is the J5 benchmark target.
 
-Closed by the design in this version: the name is hold-please and the domain `hold-please.madpin.dev`; the default LLM is a configurable list of free OpenRouter models (9.5); MP3 is the stream for every client with an optional Opus format (8.4); the remote director endpoint stays in the POC; worklet load detection is a startup benchmark plus a manual quality setting; custom-endpoint DNS pinning is designed (9.3) with only the Bun `lookup` check left (T10).
+Closed by the design in this version: the name is hold-please and the domain `hold-please.madpin.dev`; the default LLM is a configurable list of free OpenRouter models (9.5); MP3 is the stream for every client with an optional Opus format (8.4); the remote director endpoint stays in the POC; worklet load detection is a startup benchmark plus a manual quality setting; custom endpoints use pinned HTTPS connections (9.3, T10).
 
 ### 16.3 TODO list
 
@@ -1515,7 +1515,7 @@ Closed by the design in this version: the name is hold-please and the domain `ho
 | T7 | Verify App Actions eligibility for a TWA/PWA wrapper, and Media Actions eligibility for a non-partner | 8.7 |
 | T8 | Add the exact Shadertoy URL for the "Heartfelt" technique (the site returned 403 to the fetch used while writing) | 10.4, 17 |
 | T9 | Measure Linux RSS and CPU under load with live broadcasts | 12.4 |
-| T10 | Verify that Bun honors a custom `lookup` in `node:https.request`; otherwise use `fetch` to the IP with `Host` and `tls.serverName` | 9.3 |
+| T10 | Bun 1.4.2 honors pinned `lookup` in `node:https.request`. The local TLS test checks the destination, SNI, Host header, certificate identity and resolver call count. | 9.3 |
 | T11 | Confirm the Dokploy Swarm update-config field for `Order: stop-first` | 12.3 |
 | T12 | Confirm whether Dokploy volume backups copy a live volume or pause the container | 6, 16.1 |
 | T13 | Test on a real iPhone (iOS 18.4 or later) whether a live Ogg Opus `<audio>` stream keeps playing with the screen locked and shows MediaSession controls. Until then iOS uses MP3 | 8.3, 10.2, J10c |
