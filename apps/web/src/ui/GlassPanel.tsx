@@ -1,4 +1,5 @@
 // Responsive player sheet and schema-driven parameter tabs.
+import { effectiveThunderRate } from "@hold-please/engine";
 import {
   clampScene,
   formatParameterValue,
@@ -6,7 +7,8 @@ import {
 } from "@hold-please/scene";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useEffect, useRef, useState } from "react";
-import { params } from "../audio/EngineHost";
+import { params, previewStrike } from "../audio/EngineHost";
+import { previewDelayText } from "../audio/previewStrike";
 import { player, prefer } from "../state/store";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
@@ -176,7 +178,11 @@ export function GlassPanel() {
                           onChange={(e) => setValue(path, e.target.value)}
                         >
                           {param.values.map((v) => (
-                            <option key={v}>{v}</option>
+                            <option key={v} value={v}>
+                              {path === "thunder.delayMode"
+                                ? v[0].toUpperCase() + v.slice(1)
+                                : v}
+                            </option>
                           ))}
                         </select>
                       </label>
@@ -208,6 +214,17 @@ export function GlassPanel() {
                       onChange={(v) => setValue(path, v)}
                     />
                   );
+                  if (path === "thunder.rate")
+                    return (
+                      <div key={path}>
+                        {slider}
+                        <small>
+                          {scene.thunder.rate === 0
+                            ? "off"
+                            : `now about ${effectiveThunderRate(scene, 1).toFixed(1)} strikes/min`}
+                        </small>
+                      </div>
+                    );
                   return name === "Surfaces" ? (
                     <SurfaceTile key={path} name={key} active={value > 0}>
                       {slider}
@@ -216,6 +233,14 @@ export function GlassPanel() {
                     slider
                   );
                 })}
+                {name === "Thunder" && (
+                  <div>
+                    <button type="button" onClick={() => void previewStrike()}>
+                      Preview strike
+                    </button>{" "}
+                    <small>{previewDelayText(scene)}</small>
+                  </div>
+                )}
                 {name === "Advanced" && (
                   <>
                     <label>
