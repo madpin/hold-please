@@ -4,6 +4,13 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 
+function nonNegativeInteger(name: string, value: string) {
+  const number = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number))
+    throw new Error(`${name} must be a non-negative integer`);
+  return number;
+}
+
 export function parseConfig(env: Record<string, string | undefined>) {
   const nodeEnv = env.NODE_ENV ?? "development";
   if (
@@ -51,11 +58,15 @@ export function parseConfig(env: Record<string, string | undefined>) {
     throw new Error("SECRET must be a base64-encoded 32-byte key");
   }
 
-  const proxyHopsValue = env.TRUST_PROXY_HOPS ?? "1";
-  const trustProxyHops = Number(proxyHopsValue);
-  if (!/^\d+$/.test(proxyHopsValue) || !Number.isSafeInteger(trustProxyHops)) {
-    throw new Error("TRUST_PROXY_HOPS must be a non-negative integer");
-  }
+  const trustProxyHops = nonNegativeInteger(
+    "TRUST_PROXY_HOPS",
+    env.TRUST_PROXY_HOPS ?? "1",
+  );
+  const maxRenders = nonNegativeInteger("MAX_RENDERS", env.MAX_RENDERS ?? "2");
+  const maxListeners = nonNegativeInteger(
+    "MAX_LISTENERS",
+    env.MAX_LISTENERS ?? "50",
+  );
 
   const llmModels = (
     env.LLM_MODELS ??
@@ -87,6 +98,8 @@ export function parseConfig(env: Record<string, string | undefined>) {
     secret,
     secretGenerated,
     trustProxyHops,
+    maxRenders,
+    maxListeners,
   };
 }
 
