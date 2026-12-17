@@ -175,9 +175,14 @@ export function director(
   fromSec: number,
   durSec: number,
 ): TimelineChunk {
+  if (!Number.isFinite(fromSec) || !Number.isFinite(durSec) || durSec < 0) {
+    throw new RangeError("Expected a finite time window");
+  }
   const { seed } = slice;
   const t0 = quantize(fromSec, 1000);
   const t1 = quantize(fromSec + durSec, 1000);
+  if (!Number.isFinite(t1))
+    throw new RangeError("Expected a finite time window");
   const firstBin = Math.floor(t0 / BIN_SECONDS);
   const lastBin = Math.floor(t1 / BIN_SECONDS);
   const events: TimelineChunk["events"] = [];

@@ -317,3 +317,15 @@ test("300-second timeline generation fits the runtime and JSON budgets", () => {
   expect(bytes).toBeLessThan(40000);
   expect(average).toBeLessThan(10);
 });
+
+test("rejects windows that are not finite or are negative", () => {
+  const slice = sliceFor(42);
+  for (const [from, dur] of [
+    [0, Number.POSITIVE_INFINITY],
+    [Number.NaN, 10],
+    [Number.POSITIVE_INFINITY, 1],
+    [0, -1],
+  ] as const) {
+    expect(() => director(slice, from, dur)).toThrow(RangeError);
+  }
+});
