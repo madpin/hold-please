@@ -106,7 +106,7 @@ export async function safeFetch(
           }
           const status = res.statusCode ?? 0;
           if (status >= 300 && status < 400) return fail("redirect");
-          if (status < 200 || (status >= 400 && !suffix))
+          if (status < 200 || status > 599 || (status >= 400 && !suffix))
             return fail("upstream");
           if (Number(res.headers["content-length"]) > LIMIT)
             return fail("too_large");

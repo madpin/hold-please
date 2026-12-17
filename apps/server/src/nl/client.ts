@@ -158,7 +158,9 @@ export async function generate(
           : {}),
       ...(c.provider === "openrouter"
         ? {
-            models,
+            models: models.includes(c.model)
+              ? [c.model, ...models.filter((m) => m !== c.model)]
+              : models,
             ...(!models.includes(c.model) ? { model: c.model } : {}),
             provider: { require_parameters: true },
             plugins: [{ id: "response-healing" }],
@@ -202,7 +204,11 @@ export async function generate(
           ? data.model
           : c.model;
       const usage = tokenUsage(data.usage);
-      if (result.scene.name.includes(c.key) || model.includes(c.key))
+      if (
+        [raw.name, result.scene.name, model].some(
+          (v) => typeof v === "string" && v.includes(c.key),
+        )
+      )
         throw upstreamError();
       const complete =
         Object.keys(raw).length === sceneOutputSchema.required.length &&

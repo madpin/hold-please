@@ -18,13 +18,13 @@ const shared = "shared-sensitive-key",
 let time = Date.UTC(2026, 1, 1);
 const now = () => time;
 const cookies = createSessionCookies(config.secret, config.publicUrl, now);
-function cookie(model = "first", custom?: string) {
+function cookie(model = "first", custom?: string, key = personal) {
   return cookies
     .setCookie(
       cookies.sealSession({
         provider: custom ? "custom" : "openrouter",
         baseUrl: custom,
-        key: personal,
+        key,
         model,
         mode: "json_schema",
         iat: Math.floor(now() / 1000),
@@ -341,4 +341,18 @@ test("rejects credentials echoed as successful scene or model metadata", async (
     expect(await r.clone().text()).not.toContain(personal);
     await checkError(r, 502, "llm_upstream_error");
   }
+});
+test("rejects a long credential echoed as the scene name before truncation", async () => {
+  const long = `k-${"x".repeat(88)}`;
+  upstream = async () =>
+    completion(JSON.stringify({ name: long }));
+  const r = await post(undefined, cookie("first", undefined, long));
+  expect(await r.clone().text()).not.toContain("xxxxxxxxxx");
+  await checkError(r, 502, "llm_upstream_error");
+});
+test("sends a selected model from the fallback list first", async () => {
+  await post(undefined, cookie("second"));
+  const data = JSON.parse(String(calls.at(-1)?.init.body));
+  expect(data.models).toEqual(["second", "first"]);
+  expect(data.model).toBeUndefined();
 });
