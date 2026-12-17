@@ -30,6 +30,8 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `SECRET`           | Generated in development                | Base64-encoded 32-byte key, required in production                                        |
 | `NODE_ENV`         | `development`                           | Set to `production` in the container                                                      |
 
+Behind Traefik alone, keep `TRUST_PROXY_HOPS=1`. If a proxy such as Cloudflare sits in front of Traefik, use `2`; run without any proxy with `0`, otherwise clients can spoof `X-Forwarded-For` and evade rate limits.
+
 ## Container
 
 ```sh

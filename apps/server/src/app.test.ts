@@ -321,6 +321,16 @@ test("rate limits saves and reads independently per client IP and supplies Retry
   ).toBe(404);
 });
 
+test("share pages count against the scene-read quota", async () => {
+  const request = () =>
+    app.request("/s/12345678", undefined, { socketAddress: "192.0.2.4" });
+  for (let i = 0; i < 120; i++) expect((await request()).status).toBe(404);
+  const limited = await request();
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("retry-after")).toBe("1");
+  expectSecurity(limited);
+});
+
 test("share pages inject escaped title and OG metadata based on the saved scene", async () => {
   const name = '<script>alert("x")</script> & $&';
   const { url } = (await (

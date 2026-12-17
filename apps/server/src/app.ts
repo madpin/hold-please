@@ -193,6 +193,7 @@ export function createApp({
     error(context, 404, "not_found", "API route not found"),
   );
 
+  app.use("/s/:id", limit(readLimit));
   app.get("/s/:id", async (context) => {
     const id = context.req.param("id");
     const json = scenes.load(id);
