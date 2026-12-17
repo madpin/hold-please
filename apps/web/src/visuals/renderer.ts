@@ -30,22 +30,29 @@ export interface RainGlass {
 }
 function program(gl: WebGL2RenderingContext, fragment: string) {
   const prog = gl.createProgram();
+  const fail = (message: string): never => {
+    gl.deleteProgram(prog);
+    throw Error(message);
+  };
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vertex],
     [gl.FRAGMENT_SHADER, fragment],
   ] as const) {
     const shader = gl.createShader(type);
-    if (!shader) throw Error("Shader allocation failed");
+    if (!shader) return fail("Shader allocation failed");
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-      throw Error(gl.getShaderInfoLog(shader) ?? "Shader compile failed");
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      return fail(log ?? "Shader compile failed");
+    }
     gl.attachShader(prog, shader);
     gl.deleteShader(shader);
   }
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
-    throw Error(gl.getProgramInfoLog(prog) ?? "Program link failed");
+    return fail(gl.getProgramInfoLog(prog) ?? "Program link failed");
   const locations = new Map<string, WebGLUniformLocation | null>();
   return {
     prog,
@@ -115,13 +122,24 @@ export function createRainGlass(
   });
   if (!context || context.isContextLost()) return null;
   const gl = context;
-  const sky = program(gl, backdrop),
-    full = program(gl, glassSource),
-    lite = program(
-      gl,
+  const maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
+  const built: ReturnType<typeof program>[] = [];
+  const build = (fragment: string) => {
+    try {
+      const p = program(gl, fragment);
+      built.push(p);
+      return p;
+    } catch (err) {
+      for (const p of built) gl.deleteProgram(p.prog);
+      throw err;
+    }
+  };
+  const sky = build(backdrop),
+    full = build(glassSource),
+    lite = build(
       glassSource.replace("#version 300 es", "#version 300 es\n#define LITE"),
     ),
-    finish = program(gl, composite);
+    finish = build(composite);
   const background = target(gl, true),
     surface = target(gl, false);
   const clock = opts.clock ?? visualClock(),
@@ -159,7 +177,7 @@ export function createRainGlass(
       h = Math.max(1, canvas.clientHeight);
     const scale = Math.min(
       stats.tier === 2 ? Math.min(devicePixelRatio, 1.5) : 0.6,
-      2560 / Math.max(w, h),
+      Math.min(2560, maxTexture) / Math.max(w, h),
     );
     stats.resolutionScale = stats.tier ? scale : 0;
     canvas.style.opacity = stats.tier && !benchmark ? "1" : "0";
