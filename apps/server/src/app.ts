@@ -14,6 +14,12 @@ import { serveStatic } from "hono/bun";
 import { etag } from "hono/etag";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { version } from "../package.json";
+import { createSessionCookies } from "./llm/cookie";
+import {
+  type ExchangeFetch,
+  exchangeKey,
+  exchangeRequest,
+} from "./llm/exchange";
 import { describeScene, sharePage } from "./metadata";
 import { clientIP, createLimiter } from "./rate-limit";
 import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
@@ -35,6 +41,11 @@ type Options = {
   db: Database;
   publicUrl: URL;
   trustProxyHops: number;
+  secret: string;
+  llmModels: string[];
+  openrouterApiKey?: string;
+  fetch?: ExchangeFetch;
+  exchangeTimeoutMs?: number;
   now?: () => number;
 };
 
@@ -52,12 +63,19 @@ export function createApp({
   db,
   publicUrl,
   trustProxyHops,
+  secret,
+  llmModels,
+  openrouterApiKey,
+  fetch: fetcher = fetch,
+  exchangeTimeoutMs = 15000,
   now = Date.now,
 }: Options) {
   const app = new Hono<Env>();
   const scenes = createSceneStore(db, now);
   const retention = startRetention(scenes);
   const saveLimit = createLimiter(20, 3_600_000, now);
+  const cookies = createSessionCookies(secret, publicUrl, now);
+  const exchangeLimit = createLimiter(10, 3_600_000, now);
   const readLimit = createLimiter(120, 60_000, now);
   const ip = (context: Context<Env>) =>
     clientIP(
@@ -86,6 +104,10 @@ export function createApp({
   app.onError((_cause, context) =>
     error(context, 500, "internal_error", "Internal server error"),
   );
+  app.use("/api/llm/*", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    await next();
+  });
   app.use("/api/*", async (context, next) => {
     if (MUTATING.has(context.req.method)) {
       const origin = context.req.header("Origin");
@@ -189,6 +211,76 @@ export function createApp({
     return context.json({ id, scene: upgradeScene(json) });
   });
 
+  app.post(
+    "/api/llm/openrouter/exchange",
+    limit(exchangeLimit),
+    bodyLimit({
+      maxSize: 1024,
+      onError: (context) =>
+        error(context, 413, "body_too_large", "Request body exceeds 1 KB"),
+    }),
+    async (context) => {
+      const input = exchangeRequest.safeParse(
+        await context.req.json().catch(() => null),
+      );
+      if (!input.success)
+        return error(
+          context,
+          400,
+          "invalid_request",
+          "Invalid exchange request",
+        );
+      try {
+        const key = await exchangeKey(input.data, fetcher, exchangeTimeoutMs);
+        if (key === null)
+          return error(
+            context,
+            400,
+            "exchange_failed",
+            "OpenRouter rejected the exchange",
+          );
+        const value = cookies.sealSession({
+          provider: "openrouter",
+          model: llmModels[0],
+          mode: "json_schema",
+          key,
+          iat: Math.floor(now() / 1000),
+        });
+        context.header("Set-Cookie", cookies.setCookie(value));
+        return context.json({ connected: true });
+      } catch {
+        return error(
+          context,
+          502,
+          "upstream_error",
+          "OpenRouter exchange unavailable",
+        );
+      }
+    },
+  );
+  app.get("/api/llm/status", (context) => {
+    const session = cookies.openSession(context.req.header("Cookie"));
+    if (session)
+      return context.json({
+        connected: true,
+        source: "user",
+        provider: session.provider,
+        model: session.model,
+      });
+    if (openrouterApiKey)
+      return context.json({
+        connected: false,
+        source: "server",
+        provider: "openrouter",
+        model: llmModels[0],
+      });
+    return context.json({ connected: false, source: "none", provider: null });
+  });
+  app.delete("/api/llm/connect", (context) => {
+    context.header("Set-Cookie", cookies.clearCookie());
+    return context.body(null, 204);
+  });
+
   app.all("/api/*", (context) =>
     error(context, 404, "not_found", "API route not found"),
   );
@@ -243,6 +335,7 @@ export function createApp({
   return Object.assign(app, {
     stopTimers() {
       clearInterval(retention);
+      exchangeLimit.stop();
       saveLimit.stop();
       readLimit.stop();
     },

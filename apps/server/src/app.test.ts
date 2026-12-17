@@ -28,6 +28,8 @@ beforeEach(async () => {
   db = openDatabase(":memory:");
   log = spyOn(console, "info").mockImplementation(() => {});
   app = createApp({
+    secret: Buffer.alloc(32).toString("base64"),
+    llmModels: ["test"],
     webRoot,
     db,
     publicUrl: new URL(origin),
@@ -86,7 +88,12 @@ test("serves the health endpoint, the SPA and static assets with appropriate cac
     renders: 0,
   });
 
-  for (const path of ["/", "/index.html", "/example/route"]) {
+  for (const path of [
+    "/",
+    "/index.html",
+    "/example/route",
+    "/llm/callback?code=example&state=state",
+  ]) {
     const response = await app.request(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
