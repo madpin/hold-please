@@ -52,6 +52,12 @@ const skies = [
   [18, 0x402459, 0xfa7353],
   [22, 0x081329, 0x325162],
 ];
+export function twilight(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  const peak = h < 12 ? 6 : 18;
+  const t = clamp(1 - Math.abs(h - peak) / 3);
+  return (h < 12 ? -1 : 1) * t * t * (3 - 2 * t);
+}
 export function daylight(hour: number) {
   const h = ((hour % 24) + 24) % 24;
   const t = clamp(Math.min((h - 5) / 4, (20 - h) / 4));

@@ -3,7 +3,7 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D scene;
-uniform float time, aspect, density, glass, blur, wind, strike;
+uniform float time, aspect, layoutSeed, density, glass, blur, wind, strike;
 uniform vec4 hits[24];
 uniform int hitCount;
 
@@ -25,32 +25,33 @@ void bead(inout vec3 field,vec2 local) {
   field=vec3(mix(field.xy,local,t),mix(field.z,d,t)-.28*t*(1.-t));
 }
 void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wipe) {
-  vec2 cell=p*scale+seed,id=floor(cell);
+  vec2 cell=p*scale+seed+layoutSeed,id=floor(cell);
   float a=hash(id+seed), b=hash(id+6.2), c=hash(id+3.1);
   float life=fract(time*(.012+.022*b)+c);
-  float size=(.08+.22*b*b)*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
+  float size=(.047+.26*b*b*b)*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
   size*=smoothstep(a-.04,a+.04,chance)*smoothstep(0.,.04,chance)*(1.-wipe);
   if(size<.001) return;
   vec2 center=.30+.40*vec2(hash(id+11.),hash(id+14.));
   vec2 d=(fract(cell)-center)/max(.001,size);
   d.x+=.26*d.y*d.y*(c-.5);
   d.y*=1.+.13*clamp(d.x,-1.,1.)*(b-.5);
-  d.y*=.87+.28*c;
+  d.x*=1.+.32*b*b*clamp(d.y,-.55,1.);
+  d.y*=.98-.20*b*b+.13*c;
   bead(field,d);
   if(scale<16. && c>.63) bead(field,(d-vec2(.63,.48))/.57);
 }
 void main() {
   vec2 p=uv*vec2(aspect,1.);
   vec3 field=vec3(0.,0.,4.);
-  float cluster=noise(p*5.2+17.);
-  float chance=clamp(pow(density,.68)*(.10+cluster*1.4+.16*uv.y),0.,1.);
+  float cluster=noise(p*4.2+17.+layoutSeed);
+  float chance=clamp(pow(density,.68)*(smoothstep(.24,.76,cluster)*1.25+.36*pow(abs(uv.x*2.-1.),3.)),0.,1.);
   #ifdef LITE
   float columns=clamp(floor(aspect*12.),3.,12.);
   #else
   float columns=max(4.,floor(aspect*15.));
   #endif
-  float lane=(p.x+wind*(p.y-.5)*.11)*columns/aspect;
-  float id=floor(lane);
+  float lane=(p.x+wind*(p.y-.5)*.11+.004*sin(p.y*18.+layoutSeed))*columns/aspect;
+  float id=floor(lane)+layoutSeed;
   float a=hash(vec2(id,92.)), b=hash(vec2(id,8.));
   float phase=time*(.047+.066*a)+b*38.;
   float travel=fract(phase-.142*sin(phase*6.283));
@@ -65,7 +66,10 @@ void main() {
   float radius=base*(1.+.61*captured+.26*travel);
   float tail=.28+.64*b;
   float trail=running*smoothstep(-.003,.014,dy)*(1.-smoothstep(.12,tail,dy));
-  float width=radius*mix(1.,.51,smoothstep(.02,tail,dy));
+  float age=smoothstep(.012,tail,dy);
+  float breakup=.55+.45*sin(92.*p.y+id+2.*sin(p.y*31.));
+  float width=radius*mix(1.05,.14,age)*mix(1.,breakup,age);
+  trail*=1.-age*(1.-breakup);
   float wake=trail*(1.-smoothstep(.42,1.48,abs(dx)/width));
   #ifdef LITE
   pinned(field,p,21.,12.7,chance,wake);
@@ -78,27 +82,28 @@ void main() {
     vec2 drop=vec2(dx,dy/(1.48+.38*cos(phase*6.283)))/(radius*running);
     drop.x*=1.+.48*clamp(drop.y,-.35,1.);
     bead(field,drop);
-    float waiting=1.-captured;
-    bead(field,vec2(dx,p.y-(1.13-1.42*pickup))/(base*.73*max(.001,waiting*running)));
-    float grain=floor(dy*66.+b);
-    float remnant=(.0013+.0021*hash(vec2(id,grain)))*trail;
-    bead(field,vec2(dx+.002*sin(grain), (fract(dy*66.+b)-.5)/66.)/max(.0001,remnant));
+    float leaderY=1.13-1.42*(.66*pickup+.34*travel);
+    float leaderRadius=base*.82*(1.-captured)*running;
+    if(leaderRadius>.0001) bead(field,vec2(dx,(p.y-leaderY)*.84)/leaderRadius);
+    float grain=floor(p.y*66.+b);
+    float remnant=(.0013+.0021*hash(vec2(id,grain)))*running*smoothstep(0.,.04,dy)*(1.-smoothstep(.15,tail,dy));
+    bead(field,vec2(dx+.002*sin(grain), (fract(p.y*66.+b)-.5)/66.)/max(.0001,remnant));
   }
   for(int i=0;i<24;i++) {
     if(i>=hitCount) break;
     vec4 e=hits[i];
     bead(field,(uv-e.xy)*vec2(aspect,1.)/max(.0001,e.z*e.w));
   }
-  float coarse=noise(p*vec2(4.,6.)+4.);
+  float coarse=smoothstep(.19,.81,noise(p*vec2(3.,4.)+4.+layoutSeed));
   #ifdef LITE
-  float frost=glass*(.17+.28*coarse);
+  float frost=glass*(.045+.42*coarse);
   #else
-  float frost=glass*(.12+.47*coarse+.12*noise(p*96.));
+  float frost=glass*(.025+.58*coarse+.11*coarse*hash(gl_FragCoord.xy));
   #endif
   frost*=1.-wake;
-  vec3 baseColor=textureLod(scene,uv+vec2(dx*wake*.49,0.),
-      glass*mix(.45,2.1+blur*2.7+frost,1.-wake)).rgb*4.;
-  vec3 mist=vec3(.21,.26,.30)+textureLod(scene,uv,5.).rgb*2.15;
+  vec3 baseColor=textureLod(scene,uv+vec2(dx*wake*.49/aspect,0.),
+      glass*mix(.45,1.15+blur*2.2+frost,1.-wake)).rgb*4.;
+  vec3 mist=vec3(.14,.20,.27)+textureLod(scene,uv,5.).rgb*2.15;
   vec3 wet=mix(baseColor,mist,frost);
   float channel=dx/width;
   wet+=trail*(exp(-abs(channel+.84)*8.)*.057-exp(-abs(channel-.75)*5.)*.024);
@@ -109,12 +114,13 @@ void main() {
     vec2 q=field.xy;
     vec2 image=vec2(.5,.42)+(uv-vec2(.5))*.79-q*vec2(.24/aspect,.39)*(1.+.28*dot(q,q));
     vec3 lens=textureLod(scene,image,.45).rgb*4.;
-    lens.r=textureLod(scene,image-q*.005,.45).r*4.;
+    lens.r=textureLod(scene,image-q*vec2(.005/aspect,.005),.45).r*4.;
     float rim=smoothstep(-.15,.0,d);
     float glint=exp(-dot((q-vec2(-.35,.49))*vec2(6.8,11.),(q-vec2(-.35,.49))*vec2(6.8,11.)));
     float crescent=exp(-abs(length(q+vec2(0.,.07))-.80)*14.)*smoothstep(.1,.82,-q.y);
     lens=lens*(1.-rim*.77)+vec3(.84,.94,1.)*(glint*(1.6+strike)+crescent*.32);
     wet=mix(wet,lens,1.-smoothstep(-aa,aa,d));
   }
-  color=vec4(wet*.25,1.);
+  // Dither before the RGBA8 write so the shoulder cannot magnify quantization bands.
+  color=vec4(wet*.25+(hash(gl_FragCoord.xy)-.5)/255.,1.);
 }

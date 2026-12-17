@@ -2,7 +2,7 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { Flashes } from "./flash";
-import { daylight, defaults, normalize, palette } from "./params";
+import { daylight, defaults, normalize, palette, twilight } from "./params";
 import { QualityController } from "./quality";
 import { visualClock } from "./VisualClock";
 
@@ -69,4 +69,12 @@ test("daylight fades through sunrise and sunset and repeats daily", () => {
   expect(daylight(18)).toBe(0.5);
   expect(daylight(-2)).toBe(daylight(22));
   expect(daylight(31)).toBe(daylight(7));
+});
+
+test("twilight grades sunrise and sunset independently across midnight", () => {
+  expect(twilight(6)).toBe(-1);
+  expect(twilight(-6)).toBe(1);
+  expect(twilight(30)).toBe(-1);
+  expect(Math.abs(twilight(12))).toBe(0);
+  expect(twilight(19.5)).toBe(0.5);
 });
