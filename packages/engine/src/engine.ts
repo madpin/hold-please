@@ -144,8 +144,10 @@ function finite(value: number | undefined, fallback: number): number {
 
 export class Engine {
   private readonly rate: number;
-  private readonly timeline: Timeline;
+  private timeline?: Timeline;
+  private readonly seed: number;
   private readonly startSec: number;
+  private nextCandidateFrame = Infinity;
   private stormGain = 1;
   private headroom = HEADROOM;
   private baseIntensity = 0.5;
@@ -217,12 +219,15 @@ export class Engine {
       candidate,
       this.thunderScene,
       Math.max(this.frame, Math.round(tFlashSec * this.rate)),
-      this.timeline.curve("tdist", this.startSec + tFlashSec),
+      this.timeline?.curve("tdist", this.startSec + tFlashSec) ?? 1,
       this.quietWindows,
       this.startSec,
     );
   }
-  private liveIntensity(t: number, m = this.timeline.curve("intensity", t)) {
+  private liveIntensity(
+    t: number,
+    m = this.timeline?.curve("intensity", t) ?? 1,
+  ) {
     // The engine owns variability. The director supplies unit-depth wobble.
     return Math.max(
       0,
@@ -230,7 +235,8 @@ export class Engine {
         1,
         this.baseIntensity *
           m *
-          (1 + 0.4 * this.variability * this.timeline.curve("wobble", t)),
+          (1 +
+            0.4 * this.variability * (this.timeline?.curve("wobble", t) ?? 0)),
       ),
     );
   }
@@ -259,7 +265,7 @@ export class Engine {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
-    this.timeline = new Timeline(seed);
+    this.seed = seed;
     this.startSec = startSec;
     this.solo = solo;
     this.wind = new WindBus(sampleRate, seed, this.events);
@@ -353,24 +359,31 @@ export class Engine {
       this.controlAlpha,
     );
     const t = this.startSec + this.timeSec;
-    const segment = this.timeline.at(t);
-    this.headroom = segment ? DIRECTED_HEADROOM : HEADROOM;
-    const m = this.timeline.curve("intensity", t, segment);
-    this.stormGain = profileGain(m);
-    const intensity = this.liveIntensity(t, m);
-    const distanceOffset = this.timeline.curve("distance", t, segment);
-    const targetDistance = Math.max(
-      0,
-      Math.min(1, this.targetDistance + distanceOffset),
-    );
+    const timeline = this.timeline;
+    const segment = timeline?.at(t);
+    let intensity = this.baseIntensity,
+      targetDistance = this.targetDistance;
+    let targetCutoff = this.targetCutoff,
+      m = 1,
+      gust = 0.5;
+    this.headroom = HEADROOM;
+    this.stormGain = 1;
+    if (timeline && segment) {
+      this.headroom = DIRECTED_HEADROOM;
+      m = timeline.curve("intensity", t, segment);
+      gust = timeline.curve("gust", t, segment);
+      this.stormGain = profileGain(m);
+      intensity = this.liveIntensity(t, m);
+      const offset = timeline.curve("distance", t, segment);
+      if (offset !== 0) {
+        targetDistance = Math.max(0, Math.min(1, targetDistance + offset));
+        targetCutoff = distanceCutoff(targetDistance);
+      }
+    }
     const distance = approach(this.distance, targetDistance, this.controlAlpha);
     const width = approach(this.width, this.targetWidth, this.controlAlpha);
     const tone = approach(this.tone, this.targetTone, this.controlAlpha);
-    const cutoff = approach(
-      this.cutoff,
-      distanceOffset === 0 ? this.targetCutoff : distanceCutoff(targetDistance),
-      this.cutoffAlpha,
-    );
+    const cutoff = approach(this.cutoff, targetCutoff, this.cutoffAlpha);
     const initialize = this.frame === 0;
     const alpha = initialize ? 1 : this.controlAlpha;
     const cutoffAlpha = initialize ? 1 : this.cutoffAlpha;
@@ -395,14 +408,7 @@ export class Engine {
     this.reverb.block();
     const previousGust = this.wind.gust;
     if (!this.solo || this.solo === "wind") {
-      this.wind.block(
-        this.frame,
-        alpha,
-        cutoffAlpha,
-        m,
-        this.timeline.curve("gust", t, segment),
-        !!segment,
-      );
+      this.wind.block(this.frame, alpha, cutoffAlpha, m, gust, !!segment);
       for (let i = 0; i < BLOCK; i++) this.windBuffer[i] = this.wind.next();
     }
     if (this.solo !== "wind")
@@ -502,23 +508,30 @@ export class Engine {
     this.sideGain = sideGain;
   }
 
-  private dispatchCandidates(): number {
-    let candidate = this.timeline.peek();
-    while (candidate) {
-      const elapsed = candidate.t - this.startSec;
-      const frame = Math.round(elapsed * this.rate);
-      if (frame > this.frame) return frame;
-      if (candidate.type === "lightning") this.offerStrike(candidate, elapsed);
+  private updateNextCandidate(): void {
+    const candidate = this.timeline?.peek();
+    this.nextCandidateFrame = candidate
+      ? Math.round((candidate.t - this.startSec) * this.rate)
+      : Infinity;
+  }
+
+  private dispatchCandidates(): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    let candidate = timeline.peek();
+    while (candidate && this.nextCandidateFrame <= this.frame) {
+      if (candidate.type === "lightning")
+        this.offerStrike(candidate, candidate.t - this.startSec);
       else
         this.wind.offer(
           candidate,
-          frame,
-          this.timeline.curve("intensity", candidate.t),
+          this.nextCandidateFrame,
+          timeline.curve("intensity", candidate.t),
         );
-      this.timeline.advance();
-      candidate = this.timeline.peek();
+      timeline.advance();
+      this.updateNextCandidate();
+      candidate = timeline.peek();
     }
-    return Infinity;
   }
 
   render(left: Float32Array, right: Float32Array, frames: number): void {
@@ -533,23 +546,24 @@ export class Engine {
     while (offset < frames) {
       const position = this.frame % BLOCK;
       if (position === 0) this.updateBlock();
-      const next = this.dispatchCandidates();
+      if (this.nextCandidateFrame <= this.frame) this.dispatchCandidates();
       const count = Math.min(
         frames - offset,
         BLOCK - position,
-        next - this.frame,
+        this.nextCandidateFrame - this.frame,
       );
       const end = offset + count;
-      if (this.solo !== "wind")
-        this.thunder.render(this.frame, position, count, this.envMid.crackGain);
-      let n = position;
-      while (offset < end) {
-        if (this.solo === "wind") {
+      const { headroom, stormGain } = this;
+      if (this.solo === "wind") {
+        for (let i = position; offset < end; offset++, i++) {
           left[offset] = right[offset] = limit(
-            this.mid.master(this.windBuffer[n++]) * this.stormGain,
-            this.headroom,
+            this.mid.master(this.windBuffer[i]) * stormGain,
+            headroom,
           );
-        } else {
+        }
+      } else {
+        this.thunder.render(this.frame, position, count, this.envMid.crackGain);
+        for (let n = position; offset < end; offset++, n++) {
           const thunderMid = this.envMid.thunder(
             (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
           );
@@ -568,21 +582,22 @@ export class Engine {
           const side = this.side.master(
             this.drySide[n] + thunderSide + this.reverb.side * this.width,
           );
-          n++;
-          left[offset] = limit((mid + side) * this.stormGain, this.headroom);
-          right[offset] = limit((mid - side) * this.stormGain, this.headroom);
+          left[offset] = limit((mid + side) * stormGain, headroom);
+          right[offset] = limit((mid - side) * stormGain, headroom);
         }
-        offset++;
       }
       this.frame += count;
     }
   }
 
   pushTimeline(chunk: TimelineChunk): void {
+    this.timeline ??= new Timeline(this.seed);
     this.timeline.push(chunk, this.startSec + this.timeSec);
+    this.updateNextCandidate();
   }
   dropTimelineAfter(tSec: number): void {
-    this.timeline.dropAfter(tSec);
+    this.timeline?.dropAfter(tSec);
+    this.updateNextCandidate();
   }
   setQuietWindows(windows: [number, number][]): void {
     this.quietWindows = windows.map(([start, end]) => [start, end]);
