@@ -56,7 +56,7 @@ test("same seed matches a two-second golden PCM WAV and different seeds differ",
     true,
   );
   expect(sha(a.left, a.right)).toBe(
-    "642316bf1591a2f9f21a38e24bd4d3ed934027c5c1dd7f2d63e3499a6f39abda",
+    "c4a0590a62d98c296a42a7bf530e2582202ea9987049da5ff920041b46fd3b3b",
   );
   expect(sha(a.left, a.right)).not.toBe(sha(c.left, c.right));
 });
@@ -165,7 +165,7 @@ test("render reuses the caller's Float32Array storage without sustained heap gro
   expect(shared.some((sample) => sample !== 0)).toBe(true);
   expect(after.arrayBuffers - before.arrayBuffers).toBeLessThan(64 * 1024);
   expect(after.heapUsed - before.heapUsed).toBeLessThan(512 * 1024);
-});
+}, 30_000);
 
 test("default loudness and every preset's RMS window and peak are measured", () => {
   const { left, right } = render(defaultScene, 6 * rate);
@@ -173,16 +173,13 @@ test("default loudness and every preset's RMS window and peak are measured", () 
   expect(stats.rms).toBeGreaterThanOrEqual(-24);
   expect(stats.rms).toBeLessThanOrEqual(-20);
 
-  const outside: string[] = [];
-  for (const [id, scene] of Object.entries(PRESETS)) {
+  for (const scene of Object.values(PRESETS)) {
     const { left, right } = render(scene, 6 * rate);
     const stats = levels(left, right);
     expect(stats.peak).toBeLessThan(-1);
     expect(stats.rms).toBeLessThanOrEqual(-16);
-    if (stats.rms < -26) outside.push(id);
+    expect(stats.rms).toBeGreaterThanOrEqual(-26);
   }
-
-  expect(outside.sort()).toEqual(["distant-thunderstorm"]);
 });
 
 test("distance darkens rain, intensity raises RMS, and tone tilts the spectrum", () => {

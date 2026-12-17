@@ -90,7 +90,9 @@ function parseArgs([source, ...args]: string[]): RenderOptions {
       }
       case "--solo": {
         const solo =
-          value === "ground" ? value : surfaces.find((name) => name === value);
+          value === "ground" || value === "wind"
+            ? value
+            : surfaces.find((name) => name === value);
         if (!solo) throw new Error("Unknown solo surface");
         options.solo = solo;
         break;
@@ -210,7 +212,7 @@ if (import.meta.main) {
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     console.error(
-      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo surface] [--thunder km[,km] --thunder-at sec[,sec] --thunder-seed N] [--set rain.intensity=0.8 ...]",
+      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo surface|ground|wind] [--thunder km[,km] --thunder-at sec[,sec] --thunder-seed N] [--set rain.intensity=0.8 ...]",
     );
     process.exitCode = 1;
   }

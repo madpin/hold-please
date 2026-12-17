@@ -80,7 +80,7 @@ export class DropBus {
     this.marks = new Rng(hash(seed, 3, 1));
     this.canopy = new Rng(hash(seed, 3, 2));
     this.wait = this.schedule.exponential(1);
-    this.dripWait = this.canopy.exponential(1);
+    this.dripWait = quality === 2 ? this.canopy.exponential(1) : Infinity;
     this.pool = Array.from(
       { length: quality * 32 },
       (_, i) => new DropVoice(rate, new Rng(hash(seed, 4, i))),
@@ -96,6 +96,34 @@ export class DropBus {
         w = patch.surfaces?.[name];
       if (this.solo) this.mix.targets[i] = Number(this.solo === name);
       else if (w !== undefined && Number.isFinite(w)) this.mix.targets[i] = w;
+    }
+    const listener = patch.env?.listener;
+    if (listener && !this.solo) {
+      const { floors, multipliers } = this.mix;
+      floors.fill(0);
+      multipliers.fill(1);
+      switch (listener) {
+        case "porch":
+          floors[surfaces.indexOf("wood")] = floors[GutterSurface] = 0.2;
+          multipliers[surfaces.indexOf("wood")] = multipliers[GutterSurface] =
+            2;
+          break;
+        case "indoors":
+          floors[Window] = 0.5;
+          multipliers.fill(0.3);
+          multipliers[Window] = 1.6;
+          multipliers[surfaces.indexOf("metal")] = 1.2;
+          break;
+        case "car":
+          floors[Window] = 0.4;
+          multipliers[surfaces.indexOf("metal")] = 1.5;
+          break;
+        case "tent":
+          floors[surfaces.indexOf("canvas")] = 0.5;
+          multipliers.fill(0.2);
+          multipliers[surfaces.indexOf("canvas")] = 2;
+          break;
+      }
     }
     const temperature = patch.env?.temperature;
     if (temperature !== undefined && Number.isFinite(temperature))

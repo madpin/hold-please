@@ -125,3 +125,25 @@ test("distance attenuates and darkens the rendered strike; only near arrivals cr
   }
   expect(highBand[0]).toBeGreaterThan(2 * highBand[3]);
 });
+
+test("removing a close crack preserves the strike's rumble energy", () => {
+  const resolved = resolveStrike(candidate, {
+    ...scene,
+    thunder: { ...scene.thunder, distance: 0.5 },
+  });
+  const indoor = new ThunderVoice(48000);
+  const rumble = new ThunderVoice(48000);
+  indoor.prepare(resolved, 0.5, 0.6, false);
+  rumble.prepare({ ...resolved, crackShare: 0 }, 0.5, 0.6, false);
+  const scale = Math.sqrt(1 - resolved.crackShare);
+  let residual = 0;
+  let energy = 0;
+  for (let n = 0; n < 48000; n++) {
+    const expected = rumble.next() * scale;
+    const diff = indoor.next(0) - expected;
+    residual += diff * diff;
+    energy += expected * expected;
+  }
+  expect(energy).toBeGreaterThan(0);
+  expect(residual / energy).toBeLessThan(1e-10);
+});

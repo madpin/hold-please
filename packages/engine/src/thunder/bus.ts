@@ -38,8 +38,8 @@ export class ThunderBus {
   private fadeLeft = 0;
   private fadeRight = 0;
   private fade = 0;
-  left = 0;
-  right = 0;
+  readonly left = new Float64Array(128);
+  readonly right = new Float64Array(128);
   constructor(
     private readonly rate: number,
     private readonly mono: boolean,
@@ -105,26 +105,37 @@ export class ThunderBus {
       } else this.wake = Math.min(this.wake, p.flash, p.onset);
     }
   }
-  next(frame: number) {
-    if (frame === this.wake) this.dispatch(frame);
-    this.left = 0;
-    this.right = 0;
-    if (!this.activeCount && !this.fade) return;
-    for (let j = 0; j < 3; j++) {
-      const voice = this.active[j];
-      if (!voice) continue;
-      const x = voice.next();
-      this.left += x * voice.left;
-      this.right += x * voice.right;
-      if (voice.age >= voice.life) {
-        this.active[j] = null;
-        this.activeCount--;
-        this.free.push(voice);
+  render(frame: number, position: number, count: number, crackGain: number) {
+    const end = position + count;
+    this.left.fill(0, position, end);
+    this.right.fill(0, position, end);
+    while (position < end) {
+      if (frame === this.wake) this.dispatch(frame);
+      const n = Math.min(end - position, this.wake - frame);
+      if (this.activeCount) {
+        for (let j = 0; j < this.active.length; j++) {
+          const voice = this.active[j];
+          if (!voice) continue;
+          const stop = position + Math.min(n, voice.life - voice.age);
+          for (let i = position; i < stop; i++) {
+            const x = voice.next(crackGain);
+            this.left[i] += x * voice.left;
+            this.right[i] += x * voice.right;
+          }
+          if (voice.age === voice.life) {
+            this.active[j] = null;
+            this.activeCount--;
+            this.free.push(voice);
+          }
+        }
       }
-    }
-    if (this.fade) {
-      this.left += (this.fadeLeft * this.fade) / 128;
-      this.right += (this.fadeRight * this.fade--) / 128;
+      const fadeEnd = position + Math.min(n, this.fade);
+      for (let i = position; i < fadeEnd; i++) {
+        this.left[i] += (this.fadeLeft * this.fade) / 128;
+        this.right[i] += (this.fadeRight * this.fade--) / 128;
+      }
+      position += n;
+      frame += n;
     }
   }
   drain(out: EngineEvent[]) {
