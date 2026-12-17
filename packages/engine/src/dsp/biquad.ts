@@ -86,6 +86,11 @@ export class Biquad {
     return y;
   }
 
+  reset(): void {
+    this.z1 = 0;
+    this.z2 = 0;
+  }
+
   magnitude(rate: number, frequency: number): number {
     const w = (6.283185307179586 * frequency) / rate;
     const c = cos(w);
