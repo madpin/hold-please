@@ -5,7 +5,8 @@ out vec4 color;
 uniform vec3 zenith, horizon;
 uniform vec4 shelter;
 uniform bool hasBolt;
-uniform float boltX[17],foliage;
+uniform float boltX[17],forkA[5],forkB[5],foliage,city;
+uniform int forkRowA,forkRowB;
 uniform float time, aspect, variant, day, evening, cloud, strike;
 
 float hash(vec2 p) {
@@ -25,6 +26,11 @@ vec3 lampTint(float n) {
   if(n<.75) return vec3(.98,.78,.46);
   if(n<.88) return vec3(1.,.067,.024);
   return n<.96 ? vec3(.04,.82,.59) : vec3(.93,.18,.55);
+}
+float channel(float row,float a,float b,float gain) {
+  float slope=(b-a)*aspect*16./.52;
+  float dist=abs(uv.x-mix(a,b,fract(row)))*aspect*inversesqrt(1.+slope*slope);
+  return gain*(1.9*exp(-dist*1100.)+.47*exp(-dist*145.)+.12*exp(-dist*30.));
 }
 void main() {
   vec2 p=vec2((uv.x-.5)*aspect,uv.y);
@@ -91,7 +97,7 @@ void main() {
   float ripples=noise(vec2(p.x*45.,p.y*165.));
   for(int i=0;i<4;i++) {
     float layer=float(i);
-    float grid=vec4(38.,17.,7.,3.4)[i];
+    float grid=vec4(49.,21.,8.,2.8)[i];
     float lane=p.x*grid+layer*.37+day*2.7;
     vec2 seed=vec2(floor(lane),layer+32.+floor(variant*37.));
     float a=hash(seed), b=hash(seed+4.8), n=hash(seed+8.3);
@@ -99,7 +105,7 @@ void main() {
     float cx=(floor(lane)+mix(margin,1.-margin,a)-layer*.37-day*2.7)/grid;
     float rise=.036+b*.065+layer*(.032+.13*min(.9,abs(cx)));
     vec2 d=p-vec2(cx,street+rise);
-    float radius=(.045+.32*pow(b,3.8))/grid;
+    float radius=(.029+.38*pow(b,3.2))/grid;
     radius=min(.365/grid,radius*(1.+.17*day*layer));
     d.y-=woods*(.10*layer*b+.055*sin(cx*8.));
     d.x/=1.+.26*shelter.z;
@@ -111,7 +117,8 @@ void main() {
     float power=(.38+2.25*a*a)*(.91+.09*sin((.12+.31*b)*time+b*31.)) * smoothstep(.16,.71,noise(vec2(cx*5.+variant,layer)));
     power*= (1.-day)*(1.-.91*foliage)*smoothstep(.08,.4,hash(seed+9.));
     float laneEdge=smoothstep(0.,.09,min(fract(lane),1.-fract(lane)));
-    power*=laneEdge;
+    power*=laneEdge*mix(.24,1.08,city)*(1.-.52*cloud);
+    tint=mix(tint,vec3(.48,.62,.76),.44*(1.-city));
     float glow=exp(-aperture*1.35);
     float reflectedX=d.x+(ripples-.5)*(.005+.022*layer);
     float reflectedY=p.y-(street-rise*.45);
@@ -120,7 +127,7 @@ void main() {
     float bank=street+.014*sin(p.x*12.);
     c+=tint*power*.20*exp(-abs(p.y-bank)*32.-abs(d.x)/(radius+.012));
     c+=vec3(.18,.014,.10)*power*exp(-abs(aperture-1.04)*18.);
-    c+=tint*power*(disc*.65+ring*.95+glow*.12+streak*(1.-smoothstep(street-.025,street+.008,p.y)));
+    c+=tint*power*(disc*.78+ring*.45+glow*.12+streak*(1.-smoothstep(street-.025,street+.008,p.y)));
   }
   // A near streetlamp anchors the perspective and casts a broken reflection.
   vec2 lamp=vec2(-.29*aspect,.67);
@@ -159,14 +166,21 @@ void main() {
   vec3 fabric=mix(vec3(.45,.095,.044),vec3(1.55,.68,.31),weather+.21*shaft);
   fabric*=mix(.16,1.,smoothstep(tree-.014,tree+.016,p.y))*(1.-.52*canvasFold);
   c=mix(c,fabric,shelter.w);
-  c+=strike*vec3(.8,.87,1.1)*(.23+uv.y*.77);
+  c+=strike*vec3(.8,.87,1.1)*(.10+.46*uv.y+.18*cloudBank);
   if(hasBolt && uv.y>.46 && uv.y<.98){
     float t=(uv.y-.46)/.52*16.;
     int i=min(15,int(t));
-    float dx=(uv.x-mix(boltX[i],boltX[i+1],fract(t)))*aspect;
-    float slope=(boltX[i+1]-boltX[i])*aspect*16./.52;
-    float dist=abs(dx)*inversesqrt(1.+slope*slope);
-    c+=strike*vec3(.77,.85,1.)*(2.2*exp(-dist*950.)+.48*exp(-dist*130.))*smoothstep(.46,.51,uv.y);
+    float light=channel(t,boltX[i],boltX[i+1],mix(.16,1.,smoothstep(0.,15.,t)));
+    float a=float(forkRowA)-t, b=float(forkRowB)-t;
+    if(a>=0. && a<4.) {
+      int k=int(a);
+      light+=channel(a,forkA[k],forkA[k+1],.46*(1.-a*.25));
+    }
+    if(b>=0. && b<4.) {
+      int k=int(b);
+      light+=channel(b,forkB[k],forkB[k+1],.38*(1.-b*.25));
+    }
+    c+=strike*vec3(.77,.85,1.)*min(2.68,light)*smoothstep(.46,.49,uv.y);
   }
   // Reserve two stops of highlight headroom in the RGBA8 mip chain.
   color=vec4(c*.25+(hash(gl_FragCoord.xy)-.5)/255.,1.);

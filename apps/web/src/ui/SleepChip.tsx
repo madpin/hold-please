@@ -1,7 +1,9 @@
 // Sleep duration picker and remaining playback time.
+
 import { useEffect, useState } from "react";
 import { remaining } from "../audio/EngineHost";
 import { player, prefer } from "../state/store";
+import { quantity } from "../units";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
 export function SleepChip() {
@@ -27,7 +29,7 @@ export function SleepChip() {
       >
         {[0, ...Array.from({ length: 476 }, (_, i) => i + 5)].map((v) => (
           <option key={v} value={v}>
-            {v ? `${v} min` : "Off"}
+            {v ? quantity(v, "min") : "Off"}
           </option>
         ))}
       </select>

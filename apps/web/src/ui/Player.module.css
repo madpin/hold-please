@@ -13,7 +13,7 @@
   --mint: #bce4d2;
   --line: #b7d3ce35;
   --ink: #f3f5ef;
-  --muted: #d3e2dd;
+  --muted: #e2ede9;
   --dark: #142c26;
   --ease: cubic-bezier(0.2, 0.82, 0.22, 1.08);
   color: var(--ink);
@@ -36,7 +36,7 @@
   gap: 9px;
 }
 .app :focus-visible {
-  outline: 2px solid #fff4bb;
+  outline: 2px solid var(--mint);
   outline-offset: 3px;
 }
 .app h1,
@@ -97,25 +97,26 @@
 }
 .welcome {
   position: absolute;
-  bottom: clamp(36px, 9vh, 100px);
-  left: clamp(20px, 7vw, 120px);
-  border-radius: 24px;
-  padding: 28px 34px 30px 74px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(27rem, calc(100% - 36px));
+  text-align: center;
+  border-radius: 26px;
+  padding: clamp(24px, 5vh, 48px) 20px;
+  backdrop-filter: blur(40px) saturate(0.85);
   transition:
     opacity 0.32s ease,
     translate 0.32s ease,
     visibility 0.32s;
 }
 .welcome > svg {
-  position: absolute;
-  color: var(--mint);
-  width: 26px;
-  height: 26px;
-  left: 28px;
-  top: 31px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 12px;
 }
 .welcome p {
-  font-size: 14px;
+  font-size: 1.05rem;
   letter-spacing: 0.01em;
   margin-top: 8px;
   color: var(--muted);
@@ -128,7 +129,9 @@
   font-weight: 650;
 }
 .welcome button {
-  margin-top: 22px;
+  font-size: 1rem;
+  font-weight: 500;
+  margin-top: 26px;
   padding: 11px 22px 11px 18px;
   box-shadow:
     inset 0 1px #fff8,
@@ -223,10 +226,15 @@
 .caption {
   font-size: 14px;
 }
-.transport .caption {
+.caption output {
+  font-variant-numeric: tabular-nums;
+}
+.transport .caption,
+.transport .caption output {
+  color: var(--ink);
   position: static;
   clip-path: none;
-  font-size: 12px;
+  font-size: 14px;
 }
 .app .play {
   width: 39px;
@@ -256,7 +264,7 @@
   cursor: pointer;
 }
 .sleep:focus-within {
-  outline: 2px solid #fff4bb;
+  outline: 2px solid var(--mint);
 }
 .heading button {
   width: 27px;
@@ -301,36 +309,39 @@
   color: var(--muted);
 }
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
   border-block: 1px solid var(--line);
-  padding: 9px 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 9px 5px;
   gap: 4px;
-  padding-block: 9px;
   margin: 12px 0 16px;
 }
 .tabs button {
-  padding: 6px 7px;
-  font-size: 13px;
+  padding: 8px 2px;
+  font-size: 12.5px;
+  line-height: 1.2;
   border-radius: 8px;
-  flex: none;
-  color: var(--muted);
+  color: var(--ink);
+  border: 1px solid transparent;
+  text-align: center;
+  white-space: nowrap;
+}
+.tabs button[data-state="inactive"] {
+  background: #ffffff0f;
+  color: #c9dad6;
 }
 .tabs button[data-state="active"] {
   background: var(--mint);
   color: var(--dark);
-  font-weight: 650;
+  font-weight: 700;
+  box-shadow: 0 4px 14px #bce4d24d;
 }
 
 .fields {
   display: grid;
   gap: 10px;
 }
-.caption output {
-  font-variant-numeric: tabular-nums;
-}
+
 .slider {
   height: 20px;
   position: relative;
@@ -345,7 +356,7 @@
   flex: 1;
   position: relative;
   height: 4px;
-  background: #546e6e;
+  background: #90aaa6;
 }
 .range {
   position: absolute;
@@ -460,7 +471,7 @@
   clip-path: inset(50%);
 }
 .welcome h1 {
-  font-size: 27px;
+  font-size: clamp(2.5rem, 6vw, 3.5rem);
   font-weight: 400;
 }
 .welcome button svg {
@@ -474,12 +485,12 @@
 .panelScroll {
   padding: 22px;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #66877e transparent;
 }
-.tabs,
 .cards {
   mask-image: linear-gradient(
     90deg,
@@ -534,18 +545,6 @@
     left: max(18px, env(safe-area-inset-left));
     font-size: 19px;
   }
-  .welcome {
-    padding: 24px 20px 24px 59px;
-    left: max(20px, env(safe-area-inset-left));
-    right: max(20px, env(safe-area-inset-right));
-    bottom: max(28px, env(safe-area-inset-bottom));
-  }
-  .welcome > svg {
-    left: 20px;
-    top: 28px;
-    width: 23px;
-    height: 23px;
-  }
   .panel {
     --gutter: 14px;
     scroll-margin-top: max(12px, env(safe-area-inset-top));
@@ -564,7 +563,7 @@
     transition: none;
   }
   .panelScroll {
-    padding: 0 17px 18px;
+    padding: 0 17px calc(28px + env(safe-area-inset-bottom));
   }
   .panelTitle button {
     display: none;
@@ -581,7 +580,7 @@
     width: 100%;
     touch-action: none;
   }
-  .app .handle:focus-visible {
+  .app .handle:focus {
     outline: none;
   }
   .panel[data-snap="1"] .fields {
@@ -594,7 +593,7 @@
     background: #b8cfc6;
   }
   .handle:focus-visible span {
-    outline: 2px solid #fff4bb;
+    outline: 2px solid var(--mint);
     outline-offset: 4px;
   }
   .details {
@@ -637,8 +636,13 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: #000;
-  opacity: 0.2;
+  background: radial-gradient(
+    ellipse at center,
+    #07141dd9,
+    #09182448 65%,
+    #07131b66
+  );
+  opacity: 1;
 }
 .app[data-begun="true"] .shade::before {
   opacity: 0;
@@ -657,4 +661,15 @@
   .panel[data-idle="true"] {
     opacity: 1;
   }
+}
+
+.effective {
+  display: flex;
+  justify-content: space-between;
+  background: #102427;
+  border-left: 2px solid #84ad9f;
+  padding: 5px 9px;
+}
+.effective strong {
+  font-weight: 500;
 }

@@ -1,15 +1,12 @@
 // Responsive player sheet and schema-driven parameter tabs.
 import { effectiveThunderRate } from "@hold-please/engine";
-import {
-  clampScene,
-  formatParameterValue,
-  type ParameterPath,
-} from "@hold-please/scene";
+import { clampScene, type ParameterPath } from "@hold-please/scene";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useEffect, useRef, useState } from "react";
 import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
 import { player, prefer } from "../state/store";
+import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
@@ -21,6 +18,14 @@ import { TransportBar } from "./TransportBar";
 
 const controls = groups();
 controls.Advanced ??= [];
+const tabNames = Object.keys(controls);
+// Equal-width tab grid: rows of four, the last row stretched to fill.
+function tabSpan(index: number) {
+  const rows = Math.ceil(tabNames.length / 4);
+  if (rows === 1) return 12 / tabNames.length;
+  const last = tabNames.length - 4 * (rows - 1);
+  return index >= 4 * (rows - 1) ? 12 / last : 3;
+}
 
 function setValue(path: ParameterPath, value: string | number | boolean) {
   const [group, key] = path.split(".");
@@ -118,16 +123,11 @@ export function GlassPanel() {
             onValueChange={(tab) => player.setState({ tab })}
           >
             <Tabs.List aria-label="Sound controls" className={s.tabs}>
-              {Object.keys(controls).map((name) => (
+              {tabNames.map((name, index) => (
                 <Tabs.Trigger
-                  onFocus={(e) =>
-                    e.currentTarget.scrollIntoView({
-                      block: "nearest",
-                      inline: "center",
-                    })
-                  }
                   key={name}
                   value={name}
+                  style={{ gridColumn: `span ${tabSpan(index)}` }}
                 >
                   {name}
                 </Tabs.Trigger>
@@ -198,7 +198,9 @@ export function GlassPanel() {
                     const slider = (
                       <Slider
                         key={path}
-                        label={param.label}
+                        label={
+                          path === "thunder.rate" ? "Rate setting" : param.label
+                        }
                         min={param.min}
                         max={param.max}
                         step={param.integer ? 1 : 0.01}
@@ -206,7 +208,7 @@ export function GlassPanel() {
                           typeof param.default === "number" ? param.default : 0
                         }
                         value={value}
-                        text={formatParameterValue(path, value)}
+                        text={sliderValue(path, value, param.unit)}
                         vertical={name === "Surfaces"}
                         onChange={(v) => setValue(path, v)}
                       />
@@ -215,10 +217,17 @@ export function GlassPanel() {
                       return (
                         <div key={path}>
                           {slider}
-                          <small>
-                            {scene.thunder.rate === 0
-                              ? "off"
-                              : `now about ${effectiveThunderRate(scene, 1).toFixed(1)} strikes/min`}
+                          <small className={s.effective}>
+                            Effective now{" "}
+                            <strong>
+                              {scene.thunder.rate === 0
+                                ? "off"
+                                : quantity(
+                                    effectiveThunderRate(scene, 1),
+                                    "strikes/min",
+                                    1,
+                                  )}
+                            </strong>
                           </small>
                         </div>
                       );
@@ -284,7 +293,7 @@ export function GlassPanel() {
                         max={120}
                         step={1}
                         initial={30}
-                        text={`${prefs.fadeSec} s`}
+                        text={quantity(prefs.fadeSec, "s")}
                         onChange={(fadeSec) => prefer({ fadeSec })}
                       />
                     </>

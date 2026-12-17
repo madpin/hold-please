@@ -1,6 +1,8 @@
 // Forced lightning preview and its delay readout.
+
 import { hash, resolveStrike } from "@hold-please/engine";
 import type { LightningCandidate, Scene } from "@hold-please/scene";
+import { quantity } from "../units";
 
 const seed = 0x4a3462;
 export const previewCandidate = {
@@ -16,5 +18,5 @@ export const previewCandidate = {
 
 export function previewDelayText(scene: Scene) {
   const { delaySec } = resolveStrike(previewCandidate, scene);
-  return `sound arrives in ${delaySec.toFixed(1)} s`;
+  return `sound arrives in ${quantity(delaySec, "s", 1)}`;
 }

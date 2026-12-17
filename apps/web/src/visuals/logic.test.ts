@@ -1,8 +1,16 @@
 // DOM-free checks for visual controls, timing and adaptation.
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
+import { PRESETS } from "@hold-please/scene";
 import { Flashes } from "./flash";
-import { daylight, defaults, normalize, palette, twilight } from "./params";
+import {
+  daylight,
+  defaults,
+  fromScene,
+  normalize,
+  palette,
+  twilight,
+} from "./params";
 import { QualityController } from "./quality";
 import { visualClock } from "./VisualClock";
 
@@ -124,4 +132,14 @@ test("bolt geometry repeats by seed and cuts off at eight kilometers", () => {
   expect(channel(7999, 1, 0)).not.toEqual(channel(7999, 2, 0));
   expect(channel(7999, 1, -1)?.[0]).toBeCloseTo(0.1);
   expect(channel(8000, 1, 0)).toBeUndefined();
+});
+
+test("preset glass and lighting follow the scene", () => {
+  const drizzle = fromScene(PRESETS["drizzle-leaves"]);
+  const downpour = fromScene(PRESETS["tent-downpour"]);
+  const city = fromScene(PRESETS["city-street-night"]);
+  const distant = fromScene(PRESETS["distant-thunderstorm"]);
+  expect(downpour.mass).toBeGreaterThan(drizzle.mass);
+  expect(city.city).toBeGreaterThan(distant.city);
+  expect(distant.cloud).toBeGreaterThan(city.cloud);
 });

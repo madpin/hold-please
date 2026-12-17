@@ -1,7 +1,9 @@
 // Playback, mute, master volume and sleep controls.
+
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { toggle } from "../audio/EngineHost";
 import { player, prefer } from "../state/store";
+import { quantity } from "../units";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
 import { SleepChip } from "./SleepChip";
@@ -40,7 +42,7 @@ export function TransportBar() {
         label="Volume"
         value={prefs.volume}
         initial={0.85}
-        text={`${Math.round(100 * prefs.volume)}%`}
+        text={quantity(prefs.volume, "%")}
         onChange={(volume) => prefer({ volume })}
       />
       <SleepChip />
