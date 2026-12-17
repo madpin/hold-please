@@ -88,6 +88,10 @@ class RainChannel {
   }
 }
 
+function finite(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? value : fallback;
+}
+
 export class Engine {
   private readonly rate: number;
   private readonly mid: RainChannel;
@@ -140,12 +144,23 @@ export class Engine {
   }
 
   setParams(patch: DeepPartial<Scene>, rampSec = DEFAULT_RAMP): void {
-    this.targetIntensity = patch.rain?.intensity ?? this.targetIntensity;
-    this.targetDistance = patch.rain?.distance ?? this.targetDistance;
-    this.targetWidth = patch.rain?.width ?? this.targetWidth;
-    this.targetTone = patch.master?.tone ?? this.targetTone;
+    this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
+    this.targetDistance = finite(patch.rain?.distance, this.targetDistance);
+    this.targetWidth = finite(patch.rain?.width, this.targetWidth);
+    this.targetTone = finite(patch.master?.tone, this.targetTone);
     this.targetCutoff = distanceCutoff(this.targetDistance);
-    this.setRamp(rampSec);
+    if (this.frame === 0) {
+      // Nothing has played yet, so there is no sound to ramp from.
+      this.intensity = this.targetIntensity;
+      this.distance = this.targetDistance;
+      this.width = this.targetWidth;
+      this.tone = this.targetTone;
+      this.cutoff = this.targetCutoff;
+      this.dirty = true;
+    }
+    this.setRamp(
+      Number.isFinite(rampSec) ? Math.max(0, rampSec) : DEFAULT_RAMP,
+    );
   }
 
   private setRamp(seconds: number): void {

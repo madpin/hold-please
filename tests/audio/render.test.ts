@@ -230,3 +230,23 @@ test("an intensity and distance step adds no click at a block boundary", () => {
   expect(maxJump).toBeLessThan(0.2);
   expect(levels(l, l).rms).toBeGreaterThan(levels(ref, ref).rms + 5);
 });
+
+test("invalid patches are ignored and a scene set before playback has no ramp", () => {
+  const scene = {
+    ...defaultScene,
+    rain: { ...defaultScene.rain, intensity: 0.9 },
+  };
+  const snapped = new Engine({ sampleRate: rate, seed: 7 });
+  snapped.setScene(scene);
+  const reference = new Engine({ sampleRate: rate, seed: 7 });
+  reference.setScene(scene, 0);
+  const a = [new Float32Array(4096), new Float32Array(4096)];
+  const b = [new Float32Array(4096), new Float32Array(4096)];
+  snapped.render(a[0], a[1], 4096);
+  reference.render(b[0], b[1], 4096);
+  expect(a[0]).toEqual(b[0]);
+
+  snapped.setParams({ rain: { intensity: Number.NaN } }, Number.NaN);
+  snapped.render(a[0], a[1], 4096);
+  expect(a[0].every(Number.isFinite)).toBe(true);
+});
