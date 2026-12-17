@@ -73,11 +73,11 @@ function randomSeed(): number {
 export const PARAMS = {
   seed: number("Seed", 0, 0xffff_ffff, randomSeed, "", true),
   rain: {
-    intensity: number("Intensity", 0, 1, 0.5),
-    distance: number("Distance", 0, 1, 0.25),
+    intensity: { ...number("Intensity", 0, 1, 0.5), available: true },
+    distance: { ...number("Distance", 0, 1, 0.25), available: true },
     dropSize: number("Drop size", 0.5, 2, 1, "×"),
     variability: number("Variability", 0, 1, 0.35),
-    width: number("Width", 0, 1, 0.7),
+    width: { ...number("Width", 0, 1, 0.7), available: true },
     closeness: number("Closeness", 0, 1, 0.5),
   },
   surfaces: {
@@ -137,7 +137,7 @@ export const PARAMS = {
     windCoupling: number("Wind coupling", 0, 1, 0.5),
   },
   master: {
-    tone: number("Tone", -1, 1, 0),
+    tone: { ...number("Tone", -1, 1, 0), available: true },
   },
   visual: {
     timeOfDay: number("Time of day", 0, 24, 22, "h"),
