@@ -1,15 +1,12 @@
 // Responsive player sheet and schema-driven parameter tabs.
 import { effectiveThunderRate } from "@hold-please/engine";
-import {
-  clampScene,
-  formatParameterValue,
-  type ParameterPath,
-} from "@hold-please/scene";
+import { clampScene, type ParameterPath } from "@hold-please/scene";
 import * as Tabs from "@radix-ui/react-tabs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
 import { player, prefer } from "../state/store";
+import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
@@ -36,6 +33,37 @@ export function GlassPanel() {
   const [snap, setSnap] = useState(1),
     [idle, setIdle] = useState(false);
   const panel = useRef<HTMLElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = strip.current;
+    if (!list) return;
+    function edges() {
+      if (!list) return;
+      list.dataset.left = String(list.scrollLeft > 1);
+      list.dataset.right = String(
+        list.scrollLeft + list.clientWidth < list.scrollWidth - 1,
+      );
+    }
+    function reveal() {
+      const active = list?.querySelector<HTMLElement>(
+        `[data-tab="${CSS.escape(tab)}"]`,
+      );
+      if (!list || !active) return;
+      list.scrollLeft +=
+        active.getBoundingClientRect().left -
+        list.getBoundingClientRect().left -
+        (list.clientWidth - active.offsetWidth) / 2;
+      edges();
+    }
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    list.addEventListener("scroll", edges);
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", edges);
+    };
+  }, [tab]);
   useEffect(() => {
     let mounted = true;
     let timer = 0;
@@ -117,18 +145,13 @@ export function GlassPanel() {
             value={tab}
             onValueChange={(tab) => player.setState({ tab })}
           >
-            <Tabs.List aria-label="Sound controls" className={s.tabs}>
+            <Tabs.List
+              ref={strip}
+              aria-label="Sound controls"
+              className={s.tabs}
+            >
               {Object.keys(controls).map((name) => (
-                <Tabs.Trigger
-                  onFocus={(e) =>
-                    e.currentTarget.scrollIntoView({
-                      block: "nearest",
-                      inline: "center",
-                    })
-                  }
-                  key={name}
-                  value={name}
-                >
+                <Tabs.Trigger data-tab={name} key={name} value={name}>
                   {name}
                 </Tabs.Trigger>
               ))}
@@ -198,7 +221,9 @@ export function GlassPanel() {
                     const slider = (
                       <Slider
                         key={path}
-                        label={param.label}
+                        label={
+                          path === "thunder.rate" ? "Rate setting" : param.label
+                        }
                         min={param.min}
                         max={param.max}
                         step={param.integer ? 1 : 0.01}
@@ -206,7 +231,7 @@ export function GlassPanel() {
                           typeof param.default === "number" ? param.default : 0
                         }
                         value={value}
-                        text={formatParameterValue(path, value)}
+                        text={sliderValue(path, value, param.unit)}
                         vertical={name === "Surfaces"}
                         onChange={(v) => setValue(path, v)}
                       />
@@ -215,10 +240,17 @@ export function GlassPanel() {
                       return (
                         <div key={path}>
                           {slider}
-                          <small>
-                            {scene.thunder.rate === 0
-                              ? "off"
-                              : `now about ${effectiveThunderRate(scene, 1).toFixed(1)} strikes/min`}
+                          <small className={s.effective}>
+                            Effective now{" "}
+                            <strong>
+                              {scene.thunder.rate === 0
+                                ? "off"
+                                : quantity(
+                                    effectiveThunderRate(scene, 1),
+                                    "strikes/min",
+                                    1,
+                                  )}
+                            </strong>
                           </small>
                         </div>
                       );
@@ -284,7 +316,7 @@ export function GlassPanel() {
                         max={120}
                         step={1}
                         initial={30}
-                        text={`${prefs.fadeSec} s`}
+                        text={quantity(prefs.fadeSec, "s")}
                         onChange={(fadeSec) => prefer({ fadeSec })}
                       />
                     </>

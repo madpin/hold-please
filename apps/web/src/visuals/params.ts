@@ -10,6 +10,8 @@ export interface VisualParams {
   timeOfDay: number;
   glass: number;
   blur: number;
+  mass?: number;
+  city?: number;
   foliage?: number;
   variant?: number;
   cloud?: number;
@@ -23,6 +25,8 @@ export const defaults: Required<VisualParams> = {
   timeOfDay: 22,
   glass: 0.7,
   blur: 0.6,
+  mass: 0.45,
+  city: 0.5,
   foliage: 0,
   variant: 0,
   cloud: 0.2,
@@ -91,6 +95,16 @@ export function fromScene(scene: Scene) {
     windSpeed: scene.wind.speed,
     windDirection: scene.wind.direction,
     listener: scene.env.listener,
+    mass: clamp(
+      0.52 * scene.rain.intensity +
+        (0.24 * (scene.rain.dropSize - 0.5)) / 1.5 +
+        0.24 * scene.surfaces.window -
+        0.22 * scene.rain.distance,
+    ),
+    city:
+      scene.env.space === "street" || scene.env.listener === "car"
+        ? 1
+        : 0.15 + 0.65 * scene.surfaces.asphalt,
     cloud: scene.rain.distance * 0.7,
     foliage: scene.env.space === "street" ? 0 : scene.surfaces.plants,
     variant: (Math.imul(scene.seed, 2654435761) >>> 0) / 4294967296,

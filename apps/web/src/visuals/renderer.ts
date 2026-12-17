@@ -193,7 +193,8 @@ export function createRainGlass(
     canvas.height = Math.max(2, Math.round(h * scale));
     background.size(canvas.width >> 1, canvas.height >> 1);
     surface.size(canvas.width, canvas.height);
-    for (const [i, level] of levels.entries()) {
+    for (let i = 0; i < levels.length; i++) {
+      const level = levels[i];
       level.size(
         stats.tier === 2 ? Math.max(1, canvas.width >> (i + 1)) : 1,
         stats.tier === 2 ? Math.max(1, canvas.height >> (i + 1)) : 1,
@@ -202,25 +203,30 @@ export function createRainGlass(
     if (benchmark) benchmarkTarget?.size(canvas.width, canvas.height);
   }
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const blended = [
+    "glass",
+    "blur",
+    "intensity",
+    "windSpeed",
+    "windDirection",
+    "flash",
+    "cloud",
+    "foliage",
+    "mass",
+    "city",
+  ] as const;
+  const glowNames = ["glow0", "glow1", "glow2"];
   function render(dt: number, now: number) {
     const w = canvas.width,
       h = canvas.height,
       alpha = fade <= 0 ? 1 : 1 - Math.exp((-dt * 5) / fade);
-    for (const key of [
-      "glass",
-      "blur",
-      "intensity",
-      "windSpeed",
-      "windDirection",
-      "flash",
-      "cloud",
-      "foliage",
-    ] as const)
+    for (const key of blended)
       params[key] += (targetParams[key] - params[key]) * alpha;
-    colors = colors.map((c, i) => c + (goal[i] - c) * alpha);
-    shelter = shelter.map(
-      (v, i) => v + (Number(params.listener === listeners[i + 1]) - v) * alpha,
-    );
+    for (let i = 0; i < colors.length; i++)
+      colors[i] += (goal[i] - colors[i]) * alpha;
+    for (let i = 0; i < shelter.length; i++)
+      shelter[i] +=
+        (Number(params.listener === listeners[i + 1]) - shelter[i]) * alpha;
     variant += (params.variant - variant) * alpha;
     day += (goalDay - day) * alpha;
     evening += (twilight(params.timeOfDay) - evening) * alpha;
@@ -229,21 +235,26 @@ export function createRainGlass(
     gl.viewport(0, 0, w >> 1, h >> 1);
     sky.use();
     gl.uniform1i(sky.u("hasBolt"), Number(!!flashes.channel));
-    if (flashes.channel) gl.uniform1fv(sky.u("boltX[0]"), flashes.channel);
-    gl.uniform3fv(sky.u("zenith"), colors.slice(0, 3));
-    gl.uniform3fv(sky.u("horizon"), colors.slice(3));
+    if (flashes.current) {
+      const { main, branches } = flashes.current;
+      gl.uniform1fv(sky.u("boltX[0]"), main);
+      gl.uniform1fv(sky.u("forkA[0]"), branches[0].x);
+      gl.uniform1i(sky.u("forkRowA"), branches[0].row);
+      gl.uniform1i(sky.u("forkRowB"), branches[1]?.row ?? -1);
+      if (branches[1]) gl.uniform1fv(sky.u("forkB[0]"), branches[1].x);
+    }
+    gl.uniform3f(sky.u("zenith"), colors[0], colors[1], colors[2]);
+    gl.uniform3f(sky.u("horizon"), colors[3], colors[4], colors[5]);
     gl.uniform4fv(sky.u("shelter"), shelter);
-    for (const [k, v] of Object.entries({
-      time: sim,
-      aspect: w / h,
-      day,
-      evening,
-      variant,
-      foliage: params.foliage,
-      cloud: params.cloud,
-      strike: flash,
-    }))
-      gl.uniform1f(sky.u(k), v);
+    gl.uniform1f(sky.u("time"), sim);
+    gl.uniform1f(sky.u("aspect"), w / h);
+    gl.uniform1f(sky.u("day"), day);
+    gl.uniform1f(sky.u("evening"), evening);
+    gl.uniform1f(sky.u("variant"), variant);
+    gl.uniform1f(sky.u("foliage"), params.foliage);
+    gl.uniform1f(sky.u("cloud"), params.cloud);
+    gl.uniform1f(sky.u("strike"), flash);
+    gl.uniform1f(sky.u("city"), params.city);
     draw();
     gl.bindFramebuffer(gl.FRAMEBUFFER, surface.fb);
     gl.viewport(0, 0, w, h);
@@ -251,27 +262,31 @@ export function createRainGlass(
     gl.generateMipmap(gl.TEXTURE_2D);
     const glass = stats.tier === 2 ? full : lite;
     glass.use();
-    for (const [k, v] of Object.entries({
-      time: sim,
-      aspect: w / h,
-      layoutSeed: variant * 39.7,
-      density: params.intensity * params.glass,
-      glass: params.glass,
-      blur: params.blur,
-      wind: params.windDirection * params.windSpeed,
-      strike: flash,
-    }))
-      gl.uniform1f(glass.u(k), v);
+    gl.uniform1f(glass.u("time"), sim);
+    gl.uniform1f(glass.u("aspect"), w / h);
+    gl.uniform1f(glass.u("layoutSeed"), variant * 39.7);
+    gl.uniform1f(glass.u("density"), params.intensity * params.glass);
+    gl.uniform1f(glass.u("glass"), params.glass);
+    gl.uniform1f(glass.u("blur"), params.blur);
+    gl.uniform1f(glass.u("wind"), params.windDirection * params.windSpeed);
+    gl.uniform1f(glass.u("strike"), flash);
+    gl.uniform1f(glass.u("mass"), params.mass);
     while (events[0] && sim - events[0].born > 3) events.shift();
-    events.forEach((e, i) => {
-      buffer.set([e.x, e.y, e.size, clamp(3 - sim + e.born)], i * 4);
-    });
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i],
+        offset = i * 4;
+      buffer[offset] = e.x;
+      buffer[offset + 1] = e.y;
+      buffer[offset + 2] = e.size;
+      buffer[offset + 3] = clamp(3 - sim + e.born);
+    }
     gl.uniform4fv(glass.u("hits[0]"), buffer);
     gl.uniform1i(glass.u("hitCount"), events.length);
     draw();
     if (stats.tier === 2) {
       bloom.use();
-      for (const [i, level] of levels.entries()) {
+      for (let i = 0; i < levels.length; i++) {
+        const level = levels[i];
         gl.bindFramebuffer(gl.FRAMEBUFFER, level.fb);
         gl.viewport(0, 0, Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)));
         gl.bindTexture(gl.TEXTURE_2D, i ? levels[i - 1].tex : surface.tex);
@@ -288,11 +303,12 @@ export function createRainGlass(
     finish.use();
     gl.uniform1i(finish.u("bloomEnabled"), Number(stats.tier === 2));
     gl.uniform1f(finish.u("strike"), flash);
-    levels.forEach((level, i) => {
+    for (let i = 0; i < levels.length; i++) {
+      const level = levels[i];
       gl.activeTexture(gl.TEXTURE1 + i);
       gl.bindTexture(gl.TEXTURE_2D, level.tex);
-      gl.uniform1i(finish.u(`glow${i}`), i + 1);
-    });
+      gl.uniform1i(finish.u(glowNames[i]), i + 1);
+    }
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(finish.u("frame"), frame++);
     gl.uniform1f(finish.u("grain"), stats.tier === 2 ? 0.013 : 0.005);

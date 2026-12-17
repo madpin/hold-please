@@ -3,7 +3,7 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D scene;
-uniform float time, aspect, layoutSeed, density, glass, blur, wind, strike;
+uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike;
 uniform vec4 hits[24];
 uniform int hitCount;
 
@@ -30,10 +30,10 @@ void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wi
   vec2 id=floor(cell);
   float a=hash(id+seed), b=hash(id+6.2), c=hash(id+3.1);
   float life=fract(time*(.012+.022*b)+c);
-  float size=(.047+.26*b*b*b)*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
+  float size=(.035+.22*b*b+.11*mass*pow(b,6.))*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
   size*=smoothstep(a-.04,a+.04,chance)*smoothstep(0.,.04,chance)*(1.-wipe);
   if(size<.001) return;
-  vec2 center=.30+.40*vec2(hash(id+11.),hash(id+14.));
+  vec2 center=mix(vec2(size+.08),vec2(.92-size),vec2(hash(id+11.),hash(id+14.)));
   vec2 d=(fract(cell)-center)/max(.001,size);
   d.x+=.26*d.y*d.y*(c-.5);
   d.y*=1.+.13*clamp(d.x,-1.,1.)*(b-.5);
@@ -46,7 +46,7 @@ void main() {
   vec2 p=uv*vec2(aspect,1.);
   vec3 field=vec3(0.,0.,4.);
   float cluster=(.68*noise(p*3.1+17.+layoutSeed)+.32*noise(p*9.7+layoutSeed));
-  float chance=clamp(pow(density,.68)*(.62+.52*cluster+.36*pow(abs(uv.x*2.-1.),3.)),0.,1.);
+  float chance=clamp(pow(density,.68)*(.025+1.85*smoothstep(.29,.72,cluster)),0.,1.);
   #ifdef LITE
   float columns=clamp(floor(aspect*12.),3.,12.);
   #else
@@ -65,16 +65,18 @@ void main() {
   #ifdef LITE
   running*=step(0.,lane)*(1.-step(columns,lane));
   #endif
-  float base=.006+.007*b;
+  float base=.0035+.006*b+.011*mass*b*b;
   float pickup=.74-b*.56;
   float captured=smoothstep(pickup-.025,pickup+.025,travel);
   float radius=base*(1.+.61*captured+.26*travel);
-  float tail=.28+.64*b;
+  float tail=.18+.48*b+.50*mass;
   float trail=running*smoothstep(-.003,.014,dy)*(1.-smoothstep(.12,tail,dy));
   float age=smoothstep(.012,tail,dy);
   float breakup=.55+.45*sin(92.*p.y+id+2.*sin(p.y*31.));
   float width=radius*mix(1.05,.14,age)*mix(1.,breakup,age);
   trail*=1.-age*(1.-breakup);
+  float dripLength=radius*(2.+9.*mass)*b*b;
+  trail+=running*.65*smoothstep(0.,radius,-dy)*(1.-smoothstep(radius,radius+dripLength+.001,-dy));
   float wake=trail*(1.-smoothstep(.42,1.48,abs(dx)/width));
   #ifdef LITE
   pinned(field,p,21.,12.7,chance,wake);
@@ -113,7 +115,7 @@ void main() {
   vec3 mist=vec3(.14,.20,.27)+textureLod(scene,uv,5.).rgb*2.15;
   vec3 wet=mix(baseColor,mist,frost);
   float channel=dx/width;
-  wet+=trail*(exp(-abs(channel+.84)*8.)*.057-exp(-abs(channel-.75)*5.)*.024);
+  wet+=trail*(exp(-abs(channel+.84)*8.)*.105-exp(-abs(channel-.75)*5.)*.024);
   float d=field.z;
   float aa=clamp(fwidth(d)*.7,.025,.32);
   wet*=1.-.22*exp(-abs(d-.11)*5.);
