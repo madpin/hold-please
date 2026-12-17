@@ -8,6 +8,7 @@ import {
   listeners,
   normalize,
   palette,
+  twilight,
   type VisualParams,
 } from "./params";
 import { type Quality, QualityController, type Tier } from "./quality";
@@ -158,6 +159,7 @@ export function createRainGlass(
     goalDay = daylight(params.timeOfDay),
     shelter = [0, 0, 0, 0],
     day = 0,
+    evening = 0,
     fade = 0.5;
   let raf = 0,
     last: number | undefined,
@@ -198,6 +200,7 @@ export function createRainGlass(
       (v, i) => v + (Number(params.listener === listeners[i + 1]) - v) * alpha,
     );
     day += (goalDay - day) * alpha;
+    evening += (twilight(params.timeOfDay) - evening) * alpha;
     const flash = flashes.value(now, reduced) * params.flash;
     gl.bindFramebuffer(gl.FRAMEBUFFER, background.fb);
     gl.viewport(0, 0, w >> 1, h >> 1);
@@ -209,6 +212,7 @@ export function createRainGlass(
       time: sim,
       aspect: w / h,
       day,
+      evening,
       cloud: params.cloud,
       strike: flash,
     }))
@@ -223,6 +227,7 @@ export function createRainGlass(
     for (const [k, v] of Object.entries({
       time: sim,
       aspect: w / h,
+      layoutSeed: listeners.indexOf(params.listener) * 13.7,
       density: params.intensity * params.glass,
       glass: params.glass,
       blur: params.blur,

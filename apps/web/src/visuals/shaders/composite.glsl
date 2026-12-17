@@ -13,5 +13,5 @@ void main(){
  c*=mix(vec3(.91,.99,1.06),vec3(1.055,1.,.96),smoothstep(.12,1.,dot(c,vec3(.26,.64,.1))));
  c=c*(1.26*c+.25)/(c*(1.26*c+.54)+.105);
  vec2 p=gl_FragCoord.xy+mod(frame,127.);
- color=vec4(c+(hash(p)-hash(p.yx+51.32))/255.+(hash(floor(p*.7))-.5)*grain,1.);
+ color=vec4(c+(hash(p)-hash(p.yx+51.32))/255.+(hash(floor(p*.7))-.5)*grain*(1.4-dot(c,vec3(.2126,.7152,.0722))),1.);
 }
