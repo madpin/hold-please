@@ -1,0 +1,148 @@
+// Scene parameter definitions and display metadata.
+import { randomBytes } from "@noble/hashes/utils.js";
+
+type Metadata = {
+  label: string;
+  available: boolean;
+  unit: string;
+};
+
+type NumberParam = Metadata & {
+  kind: "number";
+  min: number;
+  max: number;
+  default: number | (() => number);
+  integer: boolean;
+};
+
+type ChoiceParam<Values extends readonly [string, ...string[]]> = Metadata & {
+  kind: "choice";
+  values: Values;
+  default: Values[number];
+};
+
+type BooleanParam = Metadata & {
+  kind: "boolean";
+  default: boolean;
+};
+
+export type Parameter =
+  | NumberParam
+  | ChoiceParam<readonly [string, ...string[]]>
+  | BooleanParam;
+
+function number(
+  label: string,
+  min: number,
+  max: number,
+  defaultValue: NumberParam["default"],
+  unit = "",
+  integer = false,
+): NumberParam {
+  return {
+    kind: "number",
+    label,
+    min,
+    max,
+    default: defaultValue,
+    unit,
+    integer,
+    available: false,
+  };
+}
+
+function choice<const Values extends readonly [string, ...string[]]>(
+  label: string,
+  values: Values,
+  defaultValue: NoInfer<Values[number]>,
+): ChoiceParam<Values> {
+  return {
+    kind: "choice",
+    label,
+    values,
+    default: defaultValue,
+    unit: "",
+    available: false,
+  };
+}
+
+function randomSeed(): number {
+  return new DataView(randomBytes(4).buffer).getUint32(0);
+}
+
+export const PARAMS = {
+  seed: number("Seed", 0, 0xffff_ffff, randomSeed, "", true),
+  rain: {
+    intensity: number("Intensity", 0, 1, 0.5),
+    distance: number("Distance", 0, 1, 0.25),
+    dropSize: number("Drop size", 0.5, 2, 1, "×"),
+    variability: number("Variability", 0, 1, 0.35),
+    width: number("Width", 0, 1, 0.7),
+    closeness: number("Closeness", 0, 1, 0.5),
+  },
+  surfaces: {
+    water: number("Water", 0, 1, 0.3, "weight"),
+    plants: number("Plants", 0, 1, 0.4, "weight"),
+    asphalt: number("Asphalt", 0, 1, 0.2, "weight"),
+    window: number("Window", 0, 1, 0, "weight"),
+    metal: number("Metal", 0, 1, 0, "weight"),
+    canvas: number("Canvas", 0, 1, 0, "weight"),
+    umbrella: number("Umbrella", 0, 1, 0, "weight"),
+    wood: number("Wood", 0, 1, 0, "weight"),
+    gutter: number("Gutter", 0, 1, 0, "weight"),
+  },
+  thunder: {
+    rate: number("Rate", 0, 12, 1, "strikes/min"),
+    distance: number("Distance", 0.1, 40, 3, "km"),
+    spread: number("Spread", 0, 1, 0.5),
+    power: number("Power", 0, 1, 0.6),
+    roll: number("Roll", 0, 1, 0.5),
+    delayMode: choice("Sound delay", ["realistic", "compressed"], "realistic"),
+  },
+  wind: {
+    speed: number("Speed", 0, 1, 0.2),
+    gustiness: number("Gustiness", 0, 1, 0.4),
+    direction: number("Direction", -1, 1, 0),
+    howl: number("Howl", 0, 1, 0.1),
+    rustle: number("Rustle", 0, 1, 0.3),
+  },
+  env: {
+    listener: choice(
+      "Listener",
+      ["open", "porch", "indoors", "car", "tent"],
+      "open",
+    ),
+    space: choice(
+      "Space",
+      ["auto", "field", "street", "forest", "room", "car", "none"],
+      "auto",
+    ),
+    temperature: number("Temperature", -10, 40, 15, "°C"),
+    reverb: number("Reverb", 0, 1, 0.5),
+  },
+  director: {
+    evolution: choice(
+      "Evolution",
+      ["static", "building", "passing", "random"],
+      "random",
+    ),
+    arcMin: number("Arc length", 5, 180, 20, "min"),
+    loop: {
+      kind: "boolean",
+      label: "Loop",
+      default: true,
+      unit: "",
+      available: false,
+    } satisfies BooleanParam,
+    windCoupling: number("Wind coupling", 0, 1, 0.5),
+  },
+  master: {
+    tone: number("Tone", -1, 1, 0),
+  },
+  visual: {
+    timeOfDay: number("Time of day", 0, 24, 22, "h"),
+    flash: number("Flash", 0, 1, 0.8),
+    glass: number("Glass", 0, 1, 0.7),
+    blur: number("Blur", 0, 1, 0.6),
+  },
+} as const;
