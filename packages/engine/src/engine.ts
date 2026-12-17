@@ -9,6 +9,13 @@ import { hash, Rng } from "./dsp/rng";
 import { EventRing } from "./events";
 import { BED_TRIM, limit, PATTER_TRIM } from "./gain-staging";
 
+import { type LightningEvent, ThunderBus } from "./thunder/bus";
+import {
+  acceptStrike,
+  type LightningCandidate,
+  type ThunderScene,
+} from "./thunder/strike";
+
 const BLOCK = 128;
 const DEFAULT_RAMP = 0.5;
 type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
@@ -21,10 +28,12 @@ export interface EngineOptions {
   quality?: 0 | 1 | 2;
 }
 
-export type EngineEvent = {
-  type: "lightning" | "glassHit" | "gust";
-  frame: number;
-};
+export type EngineEvent =
+  | LightningEvent
+  | {
+      type: "glassHit" | "gust";
+      frame: number;
+    };
 
 function approach(value: number, target: number, alpha: number): number {
   const difference = target - value;
@@ -82,7 +91,7 @@ class RainChannel {
     this.highTone.configure("highshelf", this.rate, 6000, undefined, 5 * tone);
   }
 
-  next(bedGain: number, grain: number, drops: number): number {
+  next(bedGain: number, grain: number, drops: number, thunder: number): number {
     const w = white(this.bedRng);
     const bed = this.highShelf.next(
       this.lowCut.next(this.pink.next(w) + this.brown.next(w)),
@@ -93,7 +102,7 @@ class RainChannel {
     const rain = this.air.next(
       bed * bedGain + this.patterAir.next(grain * patter),
     );
-    return this.highTone.next(this.lowTone.next(rain + drops));
+    return this.highTone.next(this.lowTone.next(rain + drops + thunder));
   }
 }
 
@@ -129,12 +138,44 @@ export class Engine {
   readonly events = new EventRing();
   private color = 3000;
 
+  private readonly thunder: ThunderBus;
+  private readonly thunderScene: ThunderScene = {
+    thunder: {
+      rate: 1,
+      distance: 3,
+      spread: 0.5,
+      power: 0.6,
+      roll: 0.5,
+      delayMode: "realistic",
+    },
+    env: { temperature: 15 },
+    rain: { intensity: 0.5 },
+  };
+  triggerStrike(
+    candidate: LightningCandidate,
+    tFlashSec = candidate.t ?? this.timeSec,
+  ) {
+    if (!Number.isFinite(tFlashSec)) throw new RangeError("Invalid flash time");
+    return this.thunder.trigger(
+      candidate,
+      this.thunderScene,
+      Math.max(this.frame, Math.round(tFlashSec * this.rate)),
+    );
+  }
+  offerStrike(candidate: LightningCandidate) {
+    return (
+      acceptStrike(candidate, this.thunderScene, this.intensity) &&
+      this.triggerStrike(candidate)
+    );
+  }
+
   constructor({ sampleRate, seed, quality = 2, solo }: EngineOptions) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
     this.drops = new DropBus(sampleRate, seed, quality, solo);
+    this.thunder = new ThunderBus(sampleRate, quality === 0);
     this.mid = new RainChannel(
       sampleRate,
       new Rng(hash(seed, 1, 0)),
@@ -160,6 +201,15 @@ export class Engine {
   setParams(patch: DeepPartial<Scene>, rampSec = DEFAULT_RAMP): void {
     this.drops.configure(patch);
     this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
+    this.thunderScene.rain.intensity = this.targetIntensity;
+    this.thunderScene.env.temperature = finite(
+      patch.env?.temperature,
+      this.thunderScene.env.temperature,
+    );
+    const settings = this.thunderScene.thunder;
+    for (const key of ["distance", "spread", "power", "roll", "rate"] as const)
+      settings[key] = finite(patch.thunder?.[key], settings[key]);
+    if (patch.thunder?.delayMode) settings.delayMode = patch.thunder.delayMode;
     this.targetDistance = finite(patch.rain?.distance, this.targetDistance);
     this.targetWidth = finite(patch.rain?.width, this.targetWidth);
     this.targetTone = finite(patch.master?.tone, this.targetTone);
@@ -275,15 +325,22 @@ export class Engine {
         const grain = this.grains.next();
         this.bedGain += this.bedStep;
         this.sideGain += this.sideStep;
+        this.thunder.next(this.frame + offset - (end - count));
         const l = this.drops.left[n],
           r = this.drops.right[n++];
         const gain = this.drops.solo ? 0 : this.bedGain,
           patter = this.drops.solo ? 0 : grain;
-        const mid = this.mid.next(gain, patter, (l + r) * 0.5);
+        const mid = this.mid.next(
+          gain,
+          patter,
+          (l + r) * 0.5,
+          (this.thunder.left + this.thunder.right) * 0.5,
+        );
         const side = this.side.next(
           gain * this.sideGain,
           patter * this.sideGain,
           (l - r) * 0.5,
+          (this.thunder.left - this.thunder.right) * 0.5,
         );
         left[offset] = limit(mid + side);
         right[offset] = limit(mid - side);
@@ -297,6 +354,6 @@ export class Engine {
   dropTimelineAfter(_tSec: number): void {}
   setQuietWindows(_windows: [number, number][]): void {}
   drainEvents(out: EngineEvent[]): number {
-    return this.events.drain(out);
+    return this.events.drain(out) + this.thunder.drain(out);
   }
 }
