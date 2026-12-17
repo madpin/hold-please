@@ -43,6 +43,7 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
         this.tier = data.tier;
         this.sceneOffset += this.engine.timeSec;
         this.engine = this.makeEngine();
+        this.scheduler.releaseOffers();
         this.ready = false;
       }
       if (data.type === "restart") {

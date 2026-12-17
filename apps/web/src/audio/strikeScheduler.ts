@@ -21,6 +21,11 @@ export class StrikeScheduler {
       if (start > time) this.chunks.delete(start);
   }
 
+  // A replaced engine never received the strikes offered ahead of the clock.
+  releaseOffers() {
+    this.offered.clear();
+  }
+
   advance(
     now: number,
     until: number,
