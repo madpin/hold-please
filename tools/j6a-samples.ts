@@ -127,10 +127,8 @@ const summary = [
   "| Profile | Mean m | Min m | Max m | Minute RMS, 1–10 (dBFS) | Peak (dBFS) | Strikes | Gusts | Excerpt start (s) |",
   "| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
 ];
-for (const profile of profiles) {
-  const row = renderProfile(profile);
-  summary.push(row);
-  console.info(row);
-}
-writeFileSync(join(dir, "summary.md"), `${summary.join("\n")}\n`);
+for (const profile of profiles) summary.push(renderProfile(profile));
+const report = `${summary.join("\n")}\n`;
+writeFileSync(join(dir, "summary.md"), report);
+console.info(report);
 console.info(dir);
