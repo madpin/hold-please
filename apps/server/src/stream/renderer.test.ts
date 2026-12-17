@@ -1,10 +1,11 @@
 // Stream timeline, PCM determinism and MP3 decoding checks.
 import { expect, test } from "bun:test";
+import { Engine } from "@hold-please/engine";
 import {
   director,
   directorSlice,
-  type LightningCandidate,
   PRESETS,
+  type TimelineChunk,
 } from "@hold-please/scene";
 import { DirectorEventSource, type EventSource, NoEvents } from "./events";
 import { MP3_FRAME_BYTES } from "./mp3";
@@ -18,28 +19,49 @@ import {
 const scene = { ...PRESETS["window-storm"], seed: 945 };
 const start = 296.125;
 
-test("offers the director's lightning candidates in their flash windows across chunk boundaries", () => {
+test("stream prefetch delivers the same complete chunks as local playback across boundaries", () => {
   const events = new DirectorEventSource(scene, start);
-  const candidates: LightningCandidate[] = [];
-  const chunks: number[] = [];
+  const chunks: TimelineChunk[] = [];
   for (let tick = 0; tick < 600; tick++) {
-    const t0 = start + tick / 10;
-    const t1 = start + (tick + 1) / 10;
-    events.feed(t0, t1, {
-      pushTimeline: (chunk) => chunks.push(chunk.t0),
-      offerStrike: (c) => {
-        expect(c.t).toBeGreaterThanOrEqual(t0 - start);
-        expect(c.t).toBeLessThan(t1 - start);
-        candidates.push(c);
+    events.feed(start + tick / 10, start + (tick + 1) / 10, {
+      pushTimeline: (chunk) => chunks.push(chunk),
+      offerStrike: () => {
+        throw new Error("Candidates belong to the engine");
       },
     });
   }
-  const expected = director(directorSlice(scene), start, 60)
-    .events.filter((c) => c.type === "lightning")
-    .map((c) => ({ ...c, t: c.t - start }));
-  expect(expected.length).toBeGreaterThan(0);
-  expect(candidates).toEqual(expected);
-  expect(chunks).toEqual([0, 300, 600]);
+  expect(chunks).toEqual(
+    [0, 300, 600].map((from) => director(directorSlice(scene), from, 300)),
+  );
+});
+
+test("stream PCM matches a local engine across a chunk boundary at a nonzero offset", () => {
+  const offset = 299.97;
+  const engine = new Engine({
+    sampleRate: SAMPLE_RATE,
+    seed: scene.seed,
+    startSec: offset,
+  });
+  engine.setScene(scene, 0);
+  for (const from of [0, 300])
+    engine.pushTimeline(director(directorSlice(scene), from, 300));
+  const l = new Float32Array(128),
+    r = new Float32Array(128);
+  const empty = new Uint8Array(0);
+  const renderer = new SceneRenderer(scene, offset, {
+    encode(left, right) {
+      for (let n = 0; n < left.length; n += 128) {
+        const count = Math.min(128, left.length - n);
+        engine.render(l, r, count);
+        expect(left.subarray(n, n + count)).toEqual(l.subarray(0, count));
+        expect(right.subarray(n, n + count)).toEqual(r.subarray(0, count));
+      }
+      return empty;
+    },
+    flush: () => empty,
+  });
+  renderer.render(TICK_FRAMES);
+  renderer.close();
 });
 
 test("repeated scene, seed and start produce byte-identical finite, unclipped PCM at encoder input", () => {

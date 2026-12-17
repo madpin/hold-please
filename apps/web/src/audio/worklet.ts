@@ -25,7 +25,7 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
   peakL = 0;
   peakR = 0;
   constructor(options: {
-    processorOptions: { scene: Scene; chunk: TimelineChunk; tier: 0 | 1 | 2 };
+    processorOptions: { scene: Scene; chunk?: TimelineChunk; tier: 0 | 1 | 2 };
   }) {
     super();
     const { scene, chunk, tier } = options.processorOptions;
@@ -33,25 +33,33 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
     this.tier = tier;
     this.engine = this.makeEngine();
     this.scheduler = new StrikeScheduler(this.scene.seed);
-    this.scheduler.push(chunk);
+    if (chunk) this.scheduler.push(chunk, this.engine, 0);
     this.port.onmessage = ({ data }) => {
-      if (data.type === "timeline") this.scheduler.push(data.chunk);
-      if (data.type === "dropAfter") this.scheduler.dropAfter(data.time);
+      if (data.type === "timeline")
+        this.scheduler.push(
+          data.chunk,
+          this.engine,
+          this.sceneOffset + this.engine.timeSec,
+        );
+      if (data.type === "dropAfter") {
+        this.scheduler.dropAfter(data.time);
+        this.engine.dropTimelineAfter(data.time);
+      }
       if (data.type === "previewStrike")
         this.engine.triggerStrike(previewCandidate, this.engine.timeSec);
       if (data.type === "quality" && data.tier !== this.tier) {
         this.tier = data.tier;
         this.sceneOffset += this.engine.timeSec;
         this.engine = this.makeEngine();
-        this.scheduler.releaseOffers();
+        this.scheduler.restore(this.engine);
         this.ready = false;
       }
       if (data.type === "restart") {
         this.scene = data.scene;
+        this.sceneOffset = 0;
         this.engine = this.makeEngine();
         this.scheduler = new StrikeScheduler(this.scene.seed);
-        this.scheduler.push(data.chunk);
-        this.sceneOffset = 0;
+        this.scheduler.push(data.chunk, this.engine, 0);
         this.ready = false;
       }
       if (data.type === "scene" || data.type === "params") {
@@ -66,6 +74,7 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
   makeEngine() {
     const engine = new Engine({
       sampleRate,
+      startSec: this.sceneOffset,
       seed: this.scene.seed,
       quality: this.tier,
     });
@@ -78,13 +87,6 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ type: "ready", origin: currentTime });
       this.ready = true;
     }
-    const now = this.sceneOffset + this.engine.timeSec;
-    this.scheduler.advance(now, now + 0.1, (candidate) =>
-      this.engine.offerStrike({
-        ...candidate,
-        t: candidate.t - this.sceneOffset,
-      }),
-    );
     this.engine.render(left, right, left.length);
     for (let i = 0; i < left.length; i++) {
       this.peakL = Math.max(this.peakL, Math.abs(left[i]));

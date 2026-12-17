@@ -1,5 +1,6 @@
-// Director windows for the stream. J6b supplies engine playback of curves, gusts and timeline-driven parameters.
+// Director windows for stream playback.
 import {
+  DIRECTOR_VERSION,
   type DirectorSlice,
   director,
   directorSlice,
@@ -25,42 +26,22 @@ const CHUNK_SECONDS = 300;
 
 export class DirectorEventSource implements EventSource {
   private readonly slice: DirectorSlice;
-  private current?: TimelineChunk;
-  private next?: TimelineChunk;
-  private index = 0;
+  private nextStart: number;
 
-  constructor(
-    scene: Scene,
-    private readonly startSec: number,
-  ) {
+  constructor(scene: Scene, startSec: number) {
     this.slice = directorSlice(scene);
+    this.nextStart = Math.floor(startSec / CHUNK_SECONDS) * CHUNK_SECONDS;
   }
 
   feed(t0: number, t1: number, sink: EventSink): void {
-    let from = Math.floor(t0 / CHUNK_SECONDS) * CHUNK_SECONDS;
-    while (from < t1) {
-      if (this.current?.t0 !== from) {
-        if (this.next?.t0 === from) {
-          this.current = this.next;
-        } else {
-          this.current = director(this.slice, from, CHUNK_SECONDS);
-          sink.pushTimeline(this.current);
-        }
-        this.next = director(this.slice, this.current.t1, CHUNK_SECONDS);
-        sink.pushTimeline(this.next);
-        this.index = 0;
-      }
-      const current = this.current;
-      while (this.index < current.events.length) {
-        const event = current.events[this.index];
-        if (event.t >= t1) break;
-        this.index++;
-        if (event.type === "lightning" && event.t >= t0) {
-          // The engine frame counter starts at zero even when scene playback starts at an offset.
-          sink.offerStrike({ ...event, t: event.t - this.startSec });
-        }
-      }
-      from = current.t1;
+    this.nextStart = Math.max(
+      this.nextStart,
+      Math.floor(t0 / CHUNK_SECONDS) * CHUNK_SECONDS,
+    );
+    while (this.nextStart < t1 + CHUNK_SECONDS) {
+      const chunk = director(this.slice, this.nextStart, CHUNK_SECONDS);
+      if (chunk.dv === DIRECTOR_VERSION) sink.pushTimeline(chunk);
+      this.nextStart = chunk.t1;
     }
   }
 }

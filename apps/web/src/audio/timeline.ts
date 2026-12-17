@@ -1,5 +1,6 @@
 // Local director chunks and playback-driven prefetch.
 import {
+  DIRECTOR_VERSION,
   type DirectorSlice,
   director,
   directorSlice,
@@ -37,6 +38,7 @@ export class TimelinePlayback {
 
   initialChunk() {
     const chunk = this.source.load(this.slice, 0);
+    if (chunk.dv !== DIRECTOR_VERSION) return;
     this.chunks.set(0, chunk);
     return chunk;
   }
@@ -91,6 +93,7 @@ export class TimelinePlayback {
   private load(from: number, restart = false) {
     if (this.chunks.has(from)) return;
     const chunk = this.source.load(this.slice, from);
+    if (chunk.dv !== DIRECTOR_VERSION) return;
     this.chunks.set(from, chunk);
     this.send(chunk, restart);
   }
