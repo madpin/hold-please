@@ -3,7 +3,11 @@
 import { upgradeScene } from "@hold-please/scene";
 import type { Context } from "hono";
 import type { createSceneStore } from "../scenes";
-import { BroadcastLimit, type BroadcastRegistry } from "./broadcast";
+import {
+  BroadcastLimit,
+  type BroadcastRegistry,
+  OpusUnavailable,
+} from "./broadcast";
 import { validStartTime } from "./renderer";
 
 function numberParam(raw: string | undefined) {
@@ -13,27 +17,37 @@ function numberParam(raw: string | undefined) {
     : Number.NaN;
 }
 
+function unavailable(context: Context) {
+  return context.json(
+    {
+      error: {
+        code: "format_unavailable",
+        message: "Opus streaming is unavailable",
+      },
+    },
+    406,
+  );
+}
+
 export async function streamScene(
   context: Context,
   scenes: ReturnType<typeof createSceneStore>,
   broadcasts: BroadcastRegistry,
   ip: string,
+  streamOpus: boolean,
 ) {
-  const format = context.req.query("f") ?? "mp3";
-  if (format !== "mp3") {
-    const opus = format === "opus";
+  const requestedId = context.req.param("id") ?? "";
+  const requestedFormat = context.req.query("f") ?? "mp3";
+  if (requestedFormat !== "mp3" && requestedFormat !== "opus") {
     return context.json(
       {
-        error: opus
-          ? {
-              code: "format_unavailable",
-              message: "Opus streaming is unavailable",
-            }
-          : { code: "bad_format", message: "Unknown stream format" },
+        error: { code: "bad_format", message: "Unknown stream format" },
       },
-      opus ? 406 : 400,
+      400,
     );
   }
+  const format = requestedId.endsWith(".mp3") ? "mp3" : requestedFormat;
+  if (format === "opus" && !streamOpus) return unavailable(context);
   const t = numberParam(context.req.query("t")) ?? 0;
   const seed = numberParam(context.req.query("seed"));
   const sleepMin = numberParam(context.req.query("sleepMin"));
@@ -52,7 +66,7 @@ export async function streamScene(
       400,
     );
   }
-  const id = (context.req.param("id") ?? "").replace(/\.mp3$/, "");
+  const id = requestedId.replace(/\.mp3$/, "");
   const json = scenes.load(id);
   if (json === null)
     return context.json(
@@ -60,14 +74,15 @@ export async function streamScene(
       404,
     );
   const scene = upgradeScene(json);
-  const headers = {
-    "Content-Type": "audio/mpeg",
+  const headers: Record<string, string> = {
+    "Content-Type": format === "opus" ? "audio/ogg; codecs=opus" : "audio/mpeg",
     "Cache-Control": "no-store",
     "X-Accel-Buffering": "no",
-    "icy-name": `hold-please ${scene.name.replace(/[^ -~]/gu, " ")}`
-      .slice(0, 128)
-      .trimEnd(),
   };
+  if (format === "mp3")
+    headers["icy-name"] = `hold-please ${scene.name.replace(/[^ -~]/gu, " ")}`
+      .slice(0, 128)
+      .trimEnd();
   // Hono dispatches HEAD to GET and discards the body.
   if (context.req.method === "HEAD") return context.body(null, 200, headers);
   try {
@@ -79,9 +94,11 @@ export async function streamScene(
       ip,
       signal: context.req.raw.signal,
       sleepMin,
+      format,
     });
     return context.body(body, 200, headers);
   } catch (e) {
+    if (e instanceof OpusUnavailable) return unavailable(context);
     if (!(e instanceof BroadcastLimit)) throw e;
     context.header("Retry-After", String(e.retryAfter));
     return context.json(

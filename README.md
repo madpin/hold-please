@@ -36,6 +36,7 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `LLM_MODELS`              | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names                                                    |
 | `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Set to 1 to allow private custom LLM hosts and addresses in trusted setups              |
 | `MAX_RENDERS`             | `2`                                                                                              | Concurrent stream broadcasts. Set to 0 to disable streaming                             |
+| `STREAM_OPUS`             | `1`                                                                                              | Enables the Ogg Opus stream. Set to 0 to return 406 for `?f=opus`                       |
 | `MAX_LISTENERS`           | `50`                                                                                             | Concurrent listeners per broadcast                                                      |
 
 The LLM session cookie uses `Secure` when `PUBLIC_URL` is HTTPS. Local HTTP development omits that attribute.
@@ -60,6 +61,17 @@ For an existing root-owned volume, stop the app and provision ownership once.
 docker run --rm --user 0:0 -v hp-data:/data --entrypoint chown \
   hold-please:test -R 1000:1000 /data
 ```
+
+To measure the extra CPU for Opus, use a saved scene ID and run these in two terminals.
+
+```sh
+docker stats CONTAINER
+bun apps/server/scripts/stream-tier-bench.ts BASE_URL SCENE_ID 1 1 60
+```
+
+The benchmark runs a 60-second MP3-only phase, adds one Opus listener to the same
+scene for another 60 seconds, and prints active listener counts and bytes per
+second. Compare steady CPU readings after the startup burst in each phase.
 
 ## Layout
 

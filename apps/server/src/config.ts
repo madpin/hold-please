@@ -68,6 +68,11 @@ export function parseConfig(env: Record<string, string | undefined>) {
     env.MAX_LISTENERS ?? "50",
   );
 
+  const streamOpus = env.STREAM_OPUS ?? "1";
+  if (streamOpus !== "0" && streamOpus !== "1") {
+    throw new Error("STREAM_OPUS must be 0 or 1");
+  }
+
   const llmModels = (
     env.LLM_MODELS ??
     "nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free"
@@ -100,6 +105,7 @@ export function parseConfig(env: Record<string, string | undefined>) {
     trustProxyHops,
     maxRenders,
     maxListeners,
+    streamOpus: streamOpus === "1",
   };
 }
 

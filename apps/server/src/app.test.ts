@@ -115,6 +115,7 @@ test("serves the health endpoint, the SPA and static assets with appropriate cac
     db: true,
     renders: 0,
     listeners: 0,
+    opusListeners: 0,
   });
 
   for (const path of [
@@ -612,7 +613,7 @@ test("static serving never escapes the web root or serves dotfiles", async () =>
 test("rejects unavailable formats, invalid options and missing saved scenes", async () => {
   for (const [path, status, code] of [
     ["12345678?f=ogg", 400, "bad_format"],
-    ["12345678?f=opus", 406, "format_unavailable"],
+    ["12345678?f=opus", 404, "not_found"],
     ["12345678?t=-1", 400, "bad_request"],
     ["12345678?t=Infinity", 400, "bad_request"],
     ["12345678?t=1e200", 400, "bad_request"],
@@ -645,7 +646,7 @@ test("serves shared MP3 responses, reports listener counts and enforces the rend
   const first = await app.request(`${path}?t=30.25&sleepMin=5`, {
     signal: abort.signal,
   });
-  const alias = await app.request(`${path}.mp3?t=1800&seed=9`);
+  const alias = await app.request(`${path}.mp3?f=opus&t=1800&seed=9`);
   for (const stream of [first, alias]) {
     expect(stream.status).toBe(200);
     expect(stream.headers.get("Content-Type")).toBe("audio/mpeg");
@@ -666,4 +667,36 @@ test("serves shared MP3 responses, reports listener counts and enforces the rend
   await alias.body?.cancel();
   await other.body?.cancel();
   expect(await health()).toMatchObject({ renders: 2, listeners: 0 });
+});
+
+test("serves Ogg Opus and honors the disabled tier setting", async () => {
+  const { id } = (await (await post({ seed: 9 })).json()) as { id: string };
+  const path = `/stream/${id}?f=opus`;
+  const stream = await app.request(path);
+  expect(stream.status).toBe(200);
+  expect(stream.headers.get("Content-Type")).toBe("audio/ogg; codecs=opus");
+  expect(stream.headers.get("Cache-Control")).toBe("no-store");
+  expect(stream.headers.get("X-Accel-Buffering")).toBe("no");
+  expect(stream.headers.has("icy-name")).toBe(false);
+  const reader = stream.body?.getReader();
+  expect(
+    Buffer.from((await reader?.read())?.value ?? []).toString("ascii", 28, 36),
+  ).toBe("OpusHead");
+  expect(await (await app.request("/healthz")).json()).toMatchObject({
+    renders: 1,
+    listeners: 1,
+    opusListeners: 1,
+  });
+  await reader?.cancel();
+
+  const disabled = build({ streamOpus: false });
+  try {
+    const response = await disabled.request(path);
+    expect(response.status).toBe(406);
+    expect(await response.json()).toMatchObject({
+      error: { code: "format_unavailable" },
+    });
+  } finally {
+    disabled.stopTimers();
+  }
 });

@@ -62,6 +62,7 @@ type Env = {
 type Options = {
   maxRenders?: number;
   maxListeners?: number;
+  streamOpus?: boolean;
   webRoot: string;
   db: Database;
   publicUrl: URL;
@@ -154,6 +155,7 @@ function unsafeStaticPath(pathname: string) {
 export function createApp({
   maxRenders = 2,
   maxListeners = 50,
+  streamOpus = true,
   webRoot,
   db,
   publicUrl,
@@ -272,6 +274,7 @@ export function createApp({
         db: true,
         renders: broadcasts.renders,
         listeners: broadcasts.listeners,
+        opusListeners: broadcasts.opusListeners,
       });
     } catch {
       return context.json({ ok: false, db: false }, 503);
@@ -304,7 +307,7 @@ export function createApp({
   }
 
   app.get("/stream/:id", limit(streamLimit, "stream"), (context) =>
-    streamScene(context, scenes, broadcasts, client(context).key),
+    streamScene(context, scenes, broadcasts, client(context).key, streamOpus),
   );
 
   const nlLimit = createLimiter(20, 3600000, now);
