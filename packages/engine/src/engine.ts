@@ -14,6 +14,7 @@ import {
   HEADROOM,
   limit,
   PATTER_TRIM,
+  profileGain,
 } from "./gain-staging";
 import { Reverb } from "./reverb";
 import { type LightningEvent, ThunderBus } from "./thunder/bus";
@@ -145,6 +146,7 @@ export class Engine {
   private readonly rate: number;
   private readonly timeline: Timeline;
   private readonly startSec: number;
+  private stormGain = 1;
   private headroom = HEADROOM;
   private baseIntensity = 0.5;
   private variability = 0.35;
@@ -220,9 +222,8 @@ export class Engine {
       this.startSec,
     );
   }
-  private liveIntensity(t: number) {
+  private liveIntensity(t: number, m = this.timeline.curve("intensity", t)) {
     // The engine owns variability. The director supplies unit-depth wobble.
-    const m = this.timeline.curve("intensity", t);
     return Math.max(
       0,
       Math.min(
@@ -354,7 +355,9 @@ export class Engine {
     const t = this.startSec + this.timeSec;
     const segment = this.timeline.at(t);
     this.headroom = segment ? DIRECTED_HEADROOM : HEADROOM;
-    const intensity = this.liveIntensity(t);
+    const m = this.timeline.curve("intensity", t, segment);
+    this.stormGain = profileGain(m);
+    const intensity = this.liveIntensity(t, m);
     const distanceOffset = this.timeline.curve("distance", t, segment);
     const targetDistance = Math.max(
       0,
@@ -396,7 +399,7 @@ export class Engine {
         this.frame,
         alpha,
         cutoffAlpha,
-        this.timeline.curve("intensity", t, segment),
+        m,
         this.timeline.curve("gust", t, segment),
         !!segment,
       );
@@ -543,7 +546,7 @@ export class Engine {
       while (offset < end) {
         if (this.solo === "wind") {
           left[offset] = right[offset] = limit(
-            this.mid.master(this.windBuffer[n++]),
+            this.mid.master(this.windBuffer[n++]) * this.stormGain,
             this.headroom,
           );
         } else {
@@ -566,8 +569,8 @@ export class Engine {
             this.drySide[n] + thunderSide + this.reverb.side * this.width,
           );
           n++;
-          left[offset] = limit(mid + side, this.headroom);
-          right[offset] = limit(mid - side, this.headroom);
+          left[offset] = limit((mid + side) * this.stormGain, this.headroom);
+          right[offset] = limit((mid - side) * this.stormGain, this.headroom);
         }
         offset++;
       }
