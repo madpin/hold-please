@@ -5,3 +5,52 @@ Procedural, highly configurable background sounds. The first scene is rain.
 Live at https://hold-please.madpin.dev. Design: [docs/design.md](docs/design.md).
 
 MIT licensed.
+
+## Development
+
+Use Bun 1.4.2.
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+bun run lint
+bun run typecheck
+bun test
+bun run build
+```
+
+Open the Vite dev page at http://localhost:5173. The server defaults to port 3000.
+
+| Variable     | Default                                 | Purpose                                            |
+| ------------ | --------------------------------------- | -------------------------------------------------- |
+| `PORT`       | `3000`                                  | HTTP port                                          |
+| `PUBLIC_URL` | Local server URL in development         | Public HTTP(S) base URL, required in production    |
+| `DATA_DIR`   | `/data` (`.data/` with the dev command) | Writable data directory                            |
+| `SECRET`     | Generated in development                | Base64-encoded 32-byte key, required in production |
+| `NODE_ENV`   | `development`                           | Set to `production` in the container               |
+
+## Container
+
+```sh
+docker build -t hold-please:test .
+docker run --rm -p 3000:3000 -v hp-data:/data \
+  -e PUBLIC_URL=http://localhost:3000 \
+  -e SECRET="$(openssl rand -base64 32)" hold-please:test
+```
+
+In Dokploy, set `PUBLIC_URL=https://hold-please.madpin.dev`, provide a persistent
+`SECRET`, and mount the named volume `hp-data` at `/data`. The process runs as
+UID and GID 1000. A new named volume inherits the image directory ownership.
+For an existing root-owned volume, stop the app and provision ownership once.
+
+```sh
+docker run --rm --user 0:0 -v hp-data:/data --entrypoint chown \
+  hold-please:test -R 1000:1000 /data
+```
+
+## Layout
+
+- `packages/engine` holds the audio engine entry point.
+- `packages/scene` defines scene parameters, validation, presets, and hashing.
+- `apps/web` builds the React page with Vite.
+- `apps/server` serves the built page and health endpoint with Hono.

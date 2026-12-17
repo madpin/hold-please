@@ -1,0 +1,13 @@
+{
+  "name": "@hold-please/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "sh -c 'DATA_DIR=\"${DATA_DIR-../../.data}\" exec bun --watch src/server.ts'",
+    "build": "bun build src/server.ts --target=bun --minify --outfile=dist/server.js"
+  },
+  "dependencies": {
+    "hono": "4.13.24"
+  }
+}

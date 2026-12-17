@@ -1,0 +1,24 @@
+{
+  "name": "hold-please",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "bun run --parallel --filter './apps/*' dev",
+    "lint": "biome check . && bun lint/boundaries.ts",
+    "format": "biome format --write .",
+    "typecheck": "tsc -b",
+    "test": "bun test",
+    "build": "bun run --filter @hold-please/web build && bun run --filter @hold-please/server build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/bun": "1.4.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "lib": ["ESNext"],
+    "types": ["bun"],
+    "rootDir": ".",
+    "outDir": "dist/types"
+  },
+  "include": ["src", "package.json"],
+  "references": [
+    { "path": "../../packages/engine" },
+    { "path": "../../packages/scene" }
+  ]
+}
