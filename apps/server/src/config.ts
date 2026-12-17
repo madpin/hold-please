@@ -50,7 +50,13 @@ export function parseConfig(env: Record<string, string | undefined>) {
     throw new Error("SECRET must be a base64-encoded 32-byte key");
   }
 
-  return { nodeEnv, port, publicUrl, dataDir, secret };
+  const proxyHopsValue = env.TRUST_PROXY_HOPS ?? "1";
+  const trustProxyHops = Number(proxyHopsValue);
+  if (!/^\d+$/.test(proxyHopsValue) || !Number.isSafeInteger(trustProxyHops)) {
+    throw new Error("TRUST_PROXY_HOPS must be a non-negative integer");
+  }
+
+  return { nodeEnv, port, publicUrl, dataDir, secret, trustProxyHops };
 }
 
 export async function prepareDataDir(dataDir: string): Promise<void> {

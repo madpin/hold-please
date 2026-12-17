@@ -16,6 +16,7 @@ FROM oven/bun:1.4.2-alpine@sha256:d888c0ae6c86d7866ff10c5aafdd9077b36aee6455b33d
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /repo/apps/server/dist/server.js ./server.js
+COPY --from=build /repo/apps/server/migrations ./migrations
 COPY --from=build /repo/apps/web/dist ./public
 RUN mkdir /data && chown bun:bun /data
 USER bun

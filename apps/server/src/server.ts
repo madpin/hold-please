@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { createApp } from "./app";
 import { parseConfig, prepareDataDir } from "./config";
+import { openDatabase } from "./database";
 
 try {
   const config = parseConfig(process.env);
@@ -12,8 +13,16 @@ try {
   const webRoot = (await Bun.file(join(publicRoot, "index.html")).exists())
     ? publicRoot
     : join(import.meta.dir, "../../web/dist");
-  const app = createApp(webRoot);
-  Bun.serve({ hostname: "0.0.0.0", port: config.port, fetch: app.fetch });
+  const db = openDatabase(join(config.dataDir, "hold-please.db"));
+  const app = createApp({ ...config, webRoot, db });
+  Bun.serve({
+    hostname: "0.0.0.0",
+    port: config.port,
+    fetch: (request, server) =>
+      app.fetch(request, {
+        socketAddress: server.requestIP(request)?.address,
+      }),
+  });
   console.info(`hold-please listening on port ${config.port}`);
 } catch (error) {
   console.error(
