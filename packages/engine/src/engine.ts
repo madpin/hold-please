@@ -8,7 +8,13 @@ import { Brown, Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
 import { defaultSpaces, EnvironmentChannel } from "./environment";
 import { EventRing } from "./events";
-import { BED_TRIM, limit, PATTER_TRIM } from "./gain-staging";
+import {
+  BED_TRIM,
+  DIRECTED_HEADROOM,
+  HEADROOM,
+  limit,
+  PATTER_TRIM,
+} from "./gain-staging";
 import { Reverb } from "./reverb";
 import { type LightningEvent, ThunderBus } from "./thunder/bus";
 import {
@@ -139,6 +145,7 @@ export class Engine {
   private readonly rate: number;
   private readonly timeline: Timeline;
   private readonly startSec: number;
+  private headroom = HEADROOM;
   private baseIntensity = 0.5;
   private variability = 0.35;
   private quietWindows: [number, number][] = [];
@@ -346,6 +353,7 @@ export class Engine {
     );
     const t = this.startSec + this.timeSec;
     const segment = this.timeline.at(t);
+    this.headroom = segment ? DIRECTED_HEADROOM : HEADROOM;
     const intensity = this.liveIntensity(t);
     const distanceOffset = this.timeline.curve("distance", t, segment);
     const targetDistance = Math.max(
@@ -536,6 +544,7 @@ export class Engine {
         if (this.solo === "wind") {
           left[offset] = right[offset] = limit(
             this.mid.master(this.windBuffer[n++]),
+            this.headroom,
           );
         } else {
           const thunderMid = this.envMid.thunder(
@@ -557,8 +566,8 @@ export class Engine {
             this.drySide[n] + thunderSide + this.reverb.side * this.width,
           );
           n++;
-          left[offset] = limit(mid + side);
-          right[offset] = limit(mid - side);
+          left[offset] = limit(mid + side, this.headroom);
+          right[offset] = limit(mid - side, this.headroom);
         }
         offset++;
       }

@@ -6,14 +6,17 @@ export const BED_TRIM = 0.092;
 export const PATTER_TRIM = 0.078;
 export const LIMITER_KNEE = 0.5011872336272722;
 export const LIMITER_CEILING = 0.9440608762859234;
-const HEADROOM = LIMITER_CEILING - LIMITER_KNEE;
+export const HEADROOM = LIMITER_CEILING - LIMITER_KNEE;
 
-export function limit(sample: number): number {
+// Leave margin below −1 dBFS for 16-bit quantization of directed mixes.
+export const DIRECTED_HEADROOM = 0.89 - LIMITER_KNEE;
+
+export function limit(sample: number, headroom = HEADROOM): number {
   const magnitude = Math.abs(sample);
   if (magnitude < 1e-30) return 0;
   if (magnitude <= LIMITER_KNEE) return sample;
   const limited =
-    LIMITER_KNEE + HEADROOM * tanh((magnitude - LIMITER_KNEE) / HEADROOM);
+    LIMITER_KNEE + headroom * tanh((magnitude - LIMITER_KNEE) / headroom);
   return sample < 0 ? -limited : limited;
 }
 

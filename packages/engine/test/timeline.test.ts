@@ -191,3 +191,25 @@ test("directed wind responds to the gust envelope, curve and storm coupling", ()
   expect(wind(1.5, 0, 0, 1)).toBeGreaterThan(base);
   expect(wind(1.5, 0, 0, 0)).toBe(base);
 });
+
+test("near simultaneous strikes retain a decibel of headroom in a directed mix", () => {
+  function peak(directed: boolean) {
+    const engine = new Engine({ seed, sampleRate: rate });
+    engine.setParams(
+      { thunder: { distance: 0.1, power: 1, delayMode: "compressed" } },
+      0,
+    );
+    if (directed) engine.pushTimeline(chunk(0, 6, 1));
+    for (let i = 0; i < 3; i++)
+      engine.triggerStrike({ ...flash, beta: 1, seed: flash.seed }, 0);
+    const left = new Float32Array(2 * rate),
+      right = left.slice();
+    engine.render(left, right, left.length);
+    let greatest = 0;
+    for (let i = 0; i < left.length; i++)
+      greatest = Math.max(greatest, Math.abs(left[i]), Math.abs(right[i]));
+    return greatest;
+  }
+  expect(peak(false)).toBeGreaterThan(10 ** (-1 / 20));
+  expect(peak(true)).toBeLessThan(10 ** (-1 / 20));
+});
