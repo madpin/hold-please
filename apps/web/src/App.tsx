@@ -1,6 +1,6 @@
 // Rain player, synchronized backdrop and global keyboard transport.
 import { lazy, Suspense, useEffect, useMemo } from "react";
-import { clock, toggle, visual } from "./audio/EngineHost";
+import { clock, previewStrike, toggle, visual } from "./audio/EngineHost";
 import { player, prefer } from "./state/store";
 import { GlassPanel } from "./ui/GlassPanel";
 import { Icon } from "./ui/Icon";
@@ -27,13 +27,16 @@ export function App() {
         return;
       const el = e.target as HTMLElement;
       if (
-        el.closest("input,textarea,select,[contenteditable=true],[role=slider]")
+        el.closest(
+          "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider]",
+        )
       )
         return;
       if (e.code === "Space" && !el.closest("button,a,[role=tab]")) {
         e.preventDefault();
         void toggle();
       }
+      if (e.key.toLowerCase() === "t") void previewStrike();
       if (e.key.toLowerCase() === "m")
         prefer({ muted: !player.getState().prefs.muted });
       if (e.key === "[" || e.key === "]") cycle(e.key === "[" ? -1 : 1);

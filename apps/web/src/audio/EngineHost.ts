@@ -5,6 +5,7 @@ import type { RainGlass } from "../visuals/renderer";
 import { mediaSession } from "./mediaSession";
 import { automate, hold } from "./outputGain";
 import { sleep } from "./sleep";
+import { LocalTimeline, TimelinePlayback } from "./timeline";
 import { bead, frameTime } from "./timing";
 import url from "./worklet?worker&url";
 
@@ -17,14 +18,16 @@ let origin = 0,
   start = 0,
   timer = 0,
   busy = false,
-  tierTimer = 0,
-  seedTimer = 0;
+  tierTimer = 0;
 export const visual: { current: RainGlass | null } = { current: null };
 export const clock = () =>
   ctx
     ? ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0)
     : performance.now() / 1000;
+let timeline: TimelinePlayback | undefined;
 const probe = {
+  timelineLoads: 0,
+  lastLightning: null as Extract<EngineEvent, { type: "lightning" }> | null,
   get ctxState() {
     return ctx?.state ?? "closed";
   },
@@ -86,10 +89,39 @@ export async function play() {
     if (!node) {
       await ctx.audioWorklet.addModule(url);
       const scene = player.getState().scene;
+      timeline = new TimelinePlayback(
+        scene,
+        new LocalTimeline(),
+        (chunk, restart) => {
+          probe.timelineLoads++;
+          if (!restart) {
+            node?.port.postMessage({ type: "timeline", chunk });
+            return;
+          }
+          const send = () =>
+            node?.port.postMessage({
+              type: "restart",
+              scene: { ...player.getState().scene, seed: chunk.seed },
+              chunk,
+            });
+          if (ctx?.state !== "running") return send();
+          hold(gain.gain, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.03);
+          setTimeout(() => {
+            send();
+            envelope(0.08);
+          }, 40);
+        },
+        (time) => node?.port.postMessage({ type: "dropAfter", time }),
+      );
+      const chunk = timeline.initialChunk();
+      probe.timelineLoads++;
+      const pref = player.getState().prefs.quality;
+      const tier = pref === "Auto" ? 2 : { High: 2, Medium: 1, Low: 0 }[pref];
       node = new AudioWorkletNode(ctx, "HoldPleaseProcessor", {
         numberOfInputs: 0,
         outputChannelCount: [2],
-        processorOptions: { scene },
+        processorOptions: { scene, chunk, tier },
       });
       gain = ctx.createGain();
       gain.gain.value = 0;
@@ -108,18 +140,22 @@ export async function play() {
       };
       node.port.onmessage = ({ data }) => {
         if (data.type === "ready") origin = data.origin;
-        if (data.type === "meters")
+        if (data.type === "meters") {
+          timeline?.advance(data.time, data.seed);
           document.documentElement.style.setProperty(
             "--peak",
             String(Math.min(1, 4 * Math.max(data.peakL, data.peakR))),
           );
+        }
         if (data.type === "events")
           for (const e of data.events as EngineEvent[]) {
-            if (e.type === "lightning")
+            if (e.type === "lightning") {
+              probe.lastLightning = e;
               visual.current?.flash(
                 e.energy * Math.max(0, 1 - e.distM / 40000),
                 frameTime(origin, e.frame, ctx?.sampleRate ?? 48000),
               );
+            }
             if (e.type === "glassHit") {
               const hit = bead(
                 e.frame,
@@ -129,11 +165,6 @@ export async function play() {
             }
           }
       };
-      const pref = player.getState().prefs.quality;
-      node.port.postMessage({
-        type: "quality",
-        tier: pref === "Auto" ? 2 : { High: 2, Medium: 1, Low: 0 }[pref],
-      });
       void import("./benchmark").then(async ({ benchmark, tierFor }) => {
         probe.xRealTime = await benchmark(ctx?.sampleRate ?? 48000);
         probe.benchTier = tierFor(probe.xRealTime);
@@ -167,27 +198,22 @@ export async function pause() {
   }
 }
 export const toggle = () => (player.getState().playing ? pause() : play());
+export async function previewStrike() {
+  if (!player.getState().playing) await play();
+  if (player.getState().playing)
+    node?.port.postMessage({ type: "previewStrike" });
+}
 export function params(patch: unknown) {
-  const send = () =>
-    node?.port.postMessage({
-      type: "params",
-      patch,
-      scene: player.getState().scene,
-      rampSec: 0.1,
-    });
-  // A new seed rebuilds the engine, so dip the output around the swap.
-  const reseed = typeof patch === "object" && patch !== null && "seed" in patch;
-  const live = ctx?.state === "running" ? ctx : undefined;
-  if (!live || !reseed) return send();
-  clearTimeout(seedTimer);
-  hold(gain.gain, live.currentTime);
-  gain.gain.linearRampToValueAtTime(0, live.currentTime + 0.03);
-  seedTimer = window.setTimeout(() => {
-    send();
-    envelope(0.08);
-  }, 40);
+  timeline?.update(player.getState().scene);
+  node?.port.postMessage({
+    type: "params",
+    patch,
+    scene: player.getState().scene,
+    rampSec: 0.1,
+  });
 }
 export function loadScene() {
+  timeline?.update(player.getState().scene);
   node?.port.postMessage({
     type: "scene",
     scene: player.getState().scene,
