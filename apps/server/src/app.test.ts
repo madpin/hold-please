@@ -317,10 +317,14 @@ test("guards all API mutations and returns JSON for unknown API routes without C
       expectSecurity(response);
     }
     for (const headers of [
-      { "X-HP": "1" },
-      { "X-HP": "1", "Sec-Fetch-Site": "same-origin" },
-      { "X-HP": "1", "Sec-Fetch-Site": "none" },
-      { "X-HP": "1", Origin: origin, "Sec-Fetch-Site": "same-origin" },
+      new Headers({ "X-HP": "1" }),
+      new Headers({ "X-HP": "1", "Sec-Fetch-Site": "same-origin" }),
+      new Headers({ "X-HP": "1", "Sec-Fetch-Site": "none" }),
+      new Headers({
+        "X-HP": "1",
+        Origin: origin,
+        "Sec-Fetch-Site": "same-origin",
+      }),
     ]) {
       expect(
         (await app.request("/api/future", { method, headers })).status,
@@ -477,10 +481,9 @@ test("rate-limit events log a keyed client hash and the source, never the addres
 });
 
 test("unexpected errors log only the error class and return a generic 500", async () => {
-  db.run(
-    "INSERT INTO scenes VALUES ('12345678', 'h', 1, '{}', 'Rain', 0, ?)",
-    [time / 1000],
-  );
+  db.run("INSERT INTO scenes VALUES ('12345678', 'h', 1, '{}', 'Rain', 0, ?)", [
+    time / 1000,
+  ]);
   const boom = () => {
     throw new TypeError("secret-detail");
   };
