@@ -151,6 +151,7 @@ export function createRainGlass(
     controller = new QualityController(),
     stats = controller.stats;
   let params = { ...defaults },
+    targetParams = { ...defaults },
     mode = opts.quality ?? "auto",
     autoTier: Tier = 2;
   stats.tier = mode === "auto" ? 2 : mode;
@@ -159,10 +160,12 @@ export function createRainGlass(
     goalDay = daylight(params.timeOfDay),
     shelter = [0, 0, 0, 0],
     day = 0,
+    variant = 0,
     evening = 0,
     fade = 0.5;
   let raf = 0,
     last: number | undefined,
+    lastClock: number | undefined,
     sim = 0,
     frame = 0,
     dead = false,
@@ -195,10 +198,21 @@ export function createRainGlass(
     const w = canvas.width,
       h = canvas.height,
       alpha = fade <= 0 ? 1 : 1 - Math.exp((-dt * 5) / fade);
+    for (const key of [
+      "glass",
+      "blur",
+      "intensity",
+      "windSpeed",
+      "windDirection",
+      "flash",
+      "cloud",
+    ] as const)
+      params[key] += (targetParams[key] - params[key]) * alpha;
     colors = colors.map((c, i) => c + (goal[i] - c) * alpha);
     shelter = shelter.map(
       (v, i) => v + (Number(params.listener === listeners[i + 1]) - v) * alpha,
     );
+    variant += (params.variant - variant) * alpha;
     day += (goalDay - day) * alpha;
     evening += (twilight(params.timeOfDay) - evening) * alpha;
     const flash = flashes.value(now, reduced) * params.flash;
@@ -213,6 +227,7 @@ export function createRainGlass(
       aspect: w / h,
       day,
       evening,
+      variant,
       cloud: params.cloud,
       strike: flash,
     }))
@@ -261,7 +276,10 @@ export function createRainGlass(
     const delta = last === undefined ? 0 : Math.max(0, stamp - last);
     last = stamp;
     const dt = Math.min(0.05, delta / 1000);
-    sim += dt * (reduced ? 0.5 : 1);
+    const now = clock();
+    sim +=
+      Math.min(dt, Math.max(0, now - (lastClock ?? now))) * (reduced ? 0.5 : 1);
+    lastClock = now;
     const prev = stats.tier;
     if (benchmark) {
       if (!benchFrames) benchStart = stamp;
@@ -306,7 +324,11 @@ export function createRainGlass(
     resume,
     resize,
     setParams(p, seconds = 0.5) {
-      params = normalize(p, params);
+      targetParams = normalize(p, targetParams);
+      if (seconds === 0) params = { ...targetParams };
+      params.timeOfDay = targetParams.timeOfDay;
+      params.listener = targetParams.listener;
+      params.variant = targetParams.variant;
       goal = palette(params.timeOfDay);
       goalDay = daylight(params.timeOfDay);
       fade = seconds;

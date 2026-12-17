@@ -43,8 +43,8 @@ void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wi
 void main() {
   vec2 p=uv*vec2(aspect,1.);
   vec3 field=vec3(0.,0.,4.);
-  float cluster=noise(p*4.2+17.+layoutSeed);
-  float chance=clamp(pow(density,.68)*(smoothstep(.24,.76,cluster)*1.25+.36*pow(abs(uv.x*2.-1.),3.)),0.,1.);
+  float cluster=(.68*noise(p*3.1+17.+layoutSeed)+.32*noise(p*9.7+layoutSeed));
+  float chance=clamp(pow(density,.68)*(smoothstep(.35,.68,cluster)*1.45+.36*pow(abs(uv.x*2.-1.),3.)),0.,1.);
   #ifdef LITE
   float columns=clamp(floor(aspect*12.),3.,12.);
   #else

@@ -6,8 +6,14 @@ import { createRainGlass, type RainGlass } from "./renderer";
 import "./stage.css";
 export const Stage = forwardRef<
   RainGlass,
-  { params: Partial<VisualParams>; quality?: Quality }
->(function Stage({ params, quality = "auto" }, ref) {
+  {
+    params: Partial<VisualParams>;
+    quality?: Quality;
+    clock?: () => number;
+    seconds?: number;
+    calm?: boolean;
+  }
+>(function Stage({ params, quality = "auto", clock, seconds, calm }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null),
     engine = useRef<RainGlass | null>(null),
     options = useRef({ quality, params });
@@ -54,6 +60,8 @@ export const Stage = forwardRef<
     try {
       engine.current = createRainGlass(node, {
         quality: options.current.quality,
+        clock,
+        reducedMotion: calm || undefined,
       });
     } catch (err) {
       console.error(err);
@@ -74,8 +82,11 @@ export const Stage = forwardRef<
       engine.current?.destroy();
       engine.current = null;
     };
-  }, [enabled]);
-  useEffect(() => engine.current?.setParams(params), [params]);
+  }, [enabled, clock, calm]);
+  useEffect(
+    () => engine.current?.setParams(params, seconds),
+    [params, seconds],
+  );
   useEffect(() => engine.current?.setQuality(quality), [quality]);
   const c = palette(params.timeOfDay ?? defaults.timeOfDay).map((v) =>
     Math.round(v * 255),
