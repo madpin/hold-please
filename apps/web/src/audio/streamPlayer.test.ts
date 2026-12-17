@@ -305,4 +305,6 @@ test("fades against the original sleep deadline and pauses without reconnecting"
   expect(audio.paused).toBe(true);
   expect(audio.urls).toHaveLength(1);
   expect(playbackState).toBe("paused");
+  actions.play();
+  expect(localCalls.at(-1)).toEqual(["resume", 32.7, true]);
 });

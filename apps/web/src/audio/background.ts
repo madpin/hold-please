@@ -207,7 +207,7 @@ export class BackgroundOutput {
   play = () => {
     if (this.connecting || player.getState().playing) return;
     if (this.remaining() <= 0) {
-      void this.returnLocal(false);
+      void this.returnLocal(true, "", Infinity);
       return;
     }
     this.connect(false);
