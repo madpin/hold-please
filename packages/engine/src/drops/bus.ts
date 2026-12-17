@@ -1,0 +1,193 @@
+// Fixed-capacity close-drop scheduling, wetness and stereo mix.
+import type { Scene } from "../../../scene/src/index";
+import { exp2, LN2 } from "../dsp/math";
+import { hash, Rng } from "../dsp/rng";
+import {
+  Asphalt,
+  arrivalRate,
+  diameter,
+  Ground,
+  lambda,
+  Plants,
+  type Solo,
+  SurfaceMix,
+  surfaces,
+} from "./physics";
+import { DropVoice } from "./voice";
+
+type Patch = {
+  rain?: Partial<Scene["rain"]>;
+  surfaces?: Partial<Scene["surfaces"]>;
+  wind?: Partial<Scene["wind"]>;
+};
+
+export function canopyStep(w: number, hits: number, seconds: number) {
+  const fill = hits / 400,
+    k = fill + 1 / 30;
+  return w + (fill / k - w) * (1 - exp2((-seconds * k) / LN2));
+}
+
+export class DropBus {
+  readonly mix = new SurfaceMix();
+  readonly left = new Float64Array(128);
+  readonly right = new Float64Array(128);
+  private readonly pool: DropVoice[];
+  private readonly schedule: Rng;
+  private readonly marks: Rng;
+  private readonly canopy: Rng;
+  private wait: number;
+  private dripWait: number;
+  private readonly delayed = new Float64Array(32);
+  private readonly diameters = new Float64Array(32);
+  private readonly depths = new Uint8Array(32);
+  private queued = 0;
+  private parentDiameter = 0;
+  private parentDepth = 0;
+  private live = 0;
+  primaryCount = 0;
+  peakVoices = 0;
+  wet = 0;
+  leafWet = 0;
+  private hadAsphalt = false;
+  private size = 1;
+  private close = 0.5;
+  private wind = 0;
+  private targetSize = 1;
+  private targetClose = 0.5;
+  private targetWind = 0;
+
+  constructor(
+    private rate: number,
+    seed: number,
+    quality: number,
+    readonly solo?: Solo,
+  ) {
+    this.schedule = new Rng(hash(seed, 3, 0));
+    this.marks = new Rng(hash(seed, 3, 1));
+    this.canopy = new Rng(hash(seed, 3, 2));
+    this.wait = this.schedule.exponential(1);
+    this.dripWait = this.canopy.exponential(1);
+    this.pool = Array.from(
+      { length: quality * 32 },
+      (_, i) => new DropVoice(rate, new Rng(hash(seed, 4, i))),
+    );
+    this.configure({});
+  }
+
+  configure(patch: Patch) {
+    for (let i = 0; i < surfaces.length; i++) {
+      const name = surfaces[i],
+        w = patch.surfaces?.[name];
+      if (this.solo) this.mix.targets[i] = Number(this.solo === name);
+      else if (w !== undefined && Number.isFinite(w)) this.mix.targets[i] = w;
+    }
+    const size = patch.rain?.dropSize,
+      close = patch.rain?.closeness,
+      wind = patch.wind?.direction;
+    if (size !== undefined && Number.isFinite(size)) this.targetSize = size;
+    if (close !== undefined && Number.isFinite(close)) this.targetClose = close;
+    if (wind !== undefined && Number.isFinite(wind)) this.targetWind = wind;
+  }
+
+  private spawn(surface: number, d: number, depth: number, width: number) {
+    if (this.live === this.pool.length) return;
+    if (surface === Plants && depth < 2) {
+      this.parentDiameter = d;
+      this.parentDepth = depth;
+    }
+    const pan =
+      width *
+      Math.max(-1, Math.min(1, 2 * this.marks.uniform() - 1 + this.wind));
+    this.pool[this.live++].start(
+      surface,
+      d,
+      surface === Ground ? 1 : this.mix.weights[surface] / this.mix.norm,
+      pan,
+      this.wet,
+    );
+    this.peakVoices = Math.max(this.peakVoices, this.live);
+  }
+
+  block(
+    frame: number,
+    i: number,
+    distance: number,
+    width: number,
+    alpha: number,
+  ) {
+    if (frame === 0) alpha = 1;
+    this.mix.update(alpha);
+    this.size += alpha * (this.targetSize - this.size);
+    this.close += alpha * (this.targetClose - this.close);
+    this.wind += alpha * (this.targetWind - this.wind);
+    if (this.pool.length === 0) return;
+    const target = Math.min(1, 2 * i);
+    if (frame === 0 || (!this.hadAsphalt && this.mix.targets[Asphalt] > 0))
+      this.wet = 0.7 * target;
+    else
+      this.wet +=
+        (target - this.wet) *
+        (1 - exp2(-128 / (this.rate * LN2 * (target > this.wet ? 60 : 300))));
+    this.hadAsphalt = this.mix.targets[Asphalt] > 0;
+    const rate = arrivalRate(i, this.close, distance);
+    const leafRate =
+      this.mix.total < 0.02
+        ? 0
+        : (rate * this.mix.weights[Plants]) / this.mix.total;
+    this.leafWet = canopyStep(this.leafWet, leafRate, 128 / this.rate);
+    this.dripWait -= (0.3 * this.leafWet * 128) / this.rate;
+    if (this.dripWait <= 0) {
+      this.dripWait += this.canopy.exponential(1);
+      if (this.parentDiameter && this.queued < this.delayed.length) {
+        const q = this.queued++;
+        this.delayed[q] =
+          frame + Math.round((0.05 + 0.75 * this.canopy.uniform()) * this.rate);
+        this.diameters[q] =
+          this.parentDiameter * (1.5 + 0.5 * this.canopy.uniform());
+        this.depths[q] = this.parentDepth + 1;
+        this.parentDiameter = 0;
+      }
+    }
+    const slope = lambda(i, this.size);
+    for (let n = 0; n < 128; n++) {
+      for (let q = this.queued - 1; q >= 0; q--) {
+        if (this.delayed[q] > frame + n) continue;
+        const leaf = this.canopy.uniform() < 0.5;
+        this.spawn(
+          leaf ? Plants : Ground,
+          this.diameters[q],
+          this.depths[q],
+          width,
+        );
+        this.delayed[q] = this.delayed[--this.queued];
+        this.diameters[q] = this.diameters[this.queued];
+        this.depths[q] = this.depths[this.queued];
+      }
+      this.wait -= rate / this.rate;
+      while (this.wait <= 0) {
+        this.wait += this.schedule.exponential(1);
+        this.primaryCount++;
+        this.spawn(
+          this.mix.pick(this.marks.uniform()),
+          diameter(slope, this.marks.uniform()),
+          0,
+          width,
+        );
+      }
+      let l = 0,
+        r = 0;
+      for (let j = this.live - 1; j >= 0; j--) {
+        const voice = this.pool[j],
+          sample = voice.next();
+        l += sample * voice.left;
+        r += sample * voice.right;
+        if (!voice.remaining) {
+          this.pool[j] = this.pool[--this.live];
+          this.pool[this.live] = voice;
+        }
+      }
+      this.left[n] = l;
+      this.right[n] = r;
+    }
+  }
+}

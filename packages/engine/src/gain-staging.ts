@@ -1,8 +1,9 @@
 // Rain reference gains and the master soft limiter.
 import { tanh } from "./dsp/math";
 
-export const BED_TRIM = 0.069;
-export const PATTER_TRIM = 0.058;
+export const DROP_TRIM = 0.35;
+export const BED_TRIM = 0.092;
+export const PATTER_TRIM = 0.078;
 export const LIMITER_KNEE = 0.5011872336272722;
 export const LIMITER_CEILING = 0.9440608762859234;
 const HEADROOM = LIMITER_CEILING - LIMITER_KNEE;

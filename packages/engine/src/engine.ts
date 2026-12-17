@@ -1,9 +1,12 @@
 // Fixed-block stereo rain rendering and scene controls.
 import type { Scene } from "../../scene/src/index";
+import { DropBus } from "./drops/bus";
+import type { Solo } from "./drops/physics";
 import { Biquad } from "./dsp/biquad";
 import { exp2, LN2, pow } from "./dsp/math";
 import { Brown, Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
+import { EventRing } from "./events";
 import { BED_TRIM, limit, PATTER_TRIM } from "./gain-staging";
 
 const BLOCK = 128;
@@ -14,6 +17,7 @@ type TimelineChunk = { t0: number; t1: number };
 export interface EngineOptions {
   sampleRate: number;
   seed: number;
+  solo?: Solo;
   quality?: 0 | 1 | 2;
 }
 
@@ -58,6 +62,11 @@ class RainChannel {
     this.band2.configure("bandpass", rate, 6300, 0.9);
   }
 
+  color(fc: number) {
+    this.band1.configure("bandpass", this.rate, fc, 0.9);
+    this.band2.configure("bandpass", this.rate, Math.min(12000, 2.1 * fc), 0.9);
+  }
+
   updateCutoff(cutoff: number): void {
     this.air.configure("lowpass", this.rate, cutoff);
     // The bright patter needs stronger distance filtering as the bed recedes.
@@ -73,7 +82,7 @@ class RainChannel {
     this.highTone.configure("highshelf", this.rate, 6000, undefined, 5 * tone);
   }
 
-  next(bedGain: number, grain: number): number {
+  next(bedGain: number, grain: number, drops: number): number {
     const w = white(this.bedRng);
     const bed = this.highShelf.next(
       this.lowCut.next(this.pink.next(w) + this.brown.next(w)),
@@ -84,7 +93,7 @@ class RainChannel {
     const rain = this.air.next(
       bed * bedGain + this.patterAir.next(grain * patter),
     );
-    return this.highTone.next(this.lowTone.next(rain));
+    return this.highTone.next(this.lowTone.next(rain + drops));
   }
 }
 
@@ -116,11 +125,16 @@ export class Engine {
   private sideStep = 0;
   private dirty = true;
 
-  constructor({ sampleRate, seed }: EngineOptions) {
+  readonly drops: DropBus;
+  readonly events = new EventRing();
+  private color = 3000;
+
+  constructor({ sampleRate, seed, quality = 2, solo }: EngineOptions) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
+    this.drops = new DropBus(sampleRate, seed, quality, solo);
     this.mid = new RainChannel(
       sampleRate,
       new Rng(hash(seed, 1, 0)),
@@ -144,6 +158,7 @@ export class Engine {
   }
 
   setParams(patch: DeepPartial<Scene>, rampSec = DEFAULT_RAMP): void {
+    this.drops.configure(patch);
     this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
     this.targetDistance = finite(patch.rain?.distance, this.targetDistance);
     this.targetWidth = finite(patch.rain?.width, this.targetWidth);
@@ -190,6 +205,15 @@ export class Engine {
     const tone = approach(this.tone, this.targetTone, this.controlAlpha);
     const cutoff = approach(this.cutoff, this.targetCutoff, this.cutoffAlpha);
     const initialize = this.frame === 0;
+    this.drops.block(this.frame, intensity, distance, width, this.controlAlpha);
+    const color = initialize
+      ? this.drops.mix.centroid
+      : approach(this.color, this.drops.mix.centroid, this.cutoffAlpha);
+    if (initialize || color !== this.color) {
+      this.color = color;
+      this.mid.color(color);
+      this.side.color(color);
+    }
     const level = 0.25 + 0.75 * pow(intensity, 0.7);
 
     if (this.dirty || intensity !== this.intensity) {
@@ -246,12 +270,21 @@ export class Engine {
       if (position === 0) this.updateBlock();
       const count = Math.min(frames - offset, BLOCK - position);
       const end = offset + count;
+      let n = position;
       while (offset < end) {
         const grain = this.grains.next();
         this.bedGain += this.bedStep;
         this.sideGain += this.sideStep;
-        const mid = this.mid.next(this.bedGain, grain);
-        const side = this.side.next(this.bedGain, grain) * this.sideGain;
+        const l = this.drops.left[n],
+          r = this.drops.right[n++];
+        const gain = this.drops.solo ? 0 : this.bedGain,
+          patter = this.drops.solo ? 0 : grain;
+        const mid = this.mid.next(gain, patter, (l + r) * 0.5);
+        const side = this.side.next(
+          gain * this.sideGain,
+          patter * this.sideGain,
+          (l - r) * 0.5,
+        );
         left[offset] = limit(mid + side);
         right[offset] = limit(mid - side);
         offset++;
@@ -263,7 +296,7 @@ export class Engine {
   pushTimeline(_chunk: TimelineChunk): void {}
   dropTimelineAfter(_tSec: number): void {}
   setQuietWindows(_windows: [number, number][]): void {}
-  drainEvents(_out: EngineEvent[]): number {
-    return 0;
+  drainEvents(out: EngineEvent[]): number {
+    return this.events.drain(out);
   }
 }

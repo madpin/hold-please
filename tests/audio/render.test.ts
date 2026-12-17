@@ -51,7 +51,7 @@ test("same seed matches a two-second golden PCM WAV and different seeds differ",
     true,
   );
   expect(sha(a.left, a.right)).toBe(
-    "387f07440451874cc9f3e1c6e3c5f975ad1d9ba0e689338ec2d30f6445236664",
+    "642316bf1591a2f9f21a38e24bd4d3ed934027c5c1dd7f2d63e3499a6f39abda",
   );
   expect(sha(a.left, a.right)).not.toBe(sha(c.left, c.right));
 });
@@ -85,6 +85,13 @@ test("ten minutes of random parameter sweeps stay finite and below the limiter c
           intensity: rng.uniform(),
           distance: rng.uniform(),
           width: rng.uniform(),
+          closeness: rng.uniform(),
+          dropSize: 0.5 + 1.5 * rng.uniform(),
+        },
+        surfaces: {
+          water: rng.uniform(),
+          plants: rng.uniform(),
+          asphalt: rng.uniform(),
         },
         master: { tone: 2 * rng.uniform() - 1 },
       },
@@ -126,6 +133,7 @@ test("render reuses the caller's Float32Array storage without sustained heap gro
   const before = process.memoryUsage();
   for (let i = 0; i < 30000; i++) engine.render(left, right, 128);
   const after = process.memoryUsage();
+  expect(engine.drops.primaryCount).toBeGreaterThan(0);
   expect(left.buffer).toBe(storage);
   expect(right.buffer).toBe(storage);
   expect(left[0]).toBe(shared[0]);
@@ -150,11 +158,7 @@ test("default loudness and every preset's RMS window and peak are measured", () 
     if (stats.rms < -26) outside.push(id);
   }
 
-  expect(outside.sort()).toEqual([
-    "distant-thunderstorm",
-    "drizzle-leaves",
-    "forest-after-rain",
-  ]);
+  expect(outside.sort()).toEqual(["distant-thunderstorm"]);
 });
 
 test("distance darkens rain, intensity raises RMS, and tone tilts the spectrum", () => {
@@ -227,7 +231,8 @@ test("an intensity and distance step adds no click at a block boundary", () => {
   let maxJump = Math.abs(l[0] - last);
   for (let i = 1; i < l.length; i++)
     maxJump = Math.max(maxJump, Math.abs(l[i] - l[i - 1]));
-  expect(maxJump).toBeLessThan(0.2);
+  // The absolute bound on rain noise tracks the calibrated bus level.
+  expect(maxJump).toBeLessThan(0.267);
   expect(levels(l, l).rms).toBeGreaterThan(levels(ref, ref).rms + 5);
 });
 
@@ -249,4 +254,25 @@ test("invalid patches are ignored and a scene set before playback has no ramp", 
   snapped.setParams({ rain: { intensity: Number.NaN } }, Number.NaN);
   snapped.render(a[0], a[1], 4096);
   expect(a[0].every(Number.isFinite)).toBe(true);
+});
+
+test("surface weight edits preserve the impact tail across the block boundary", () => {
+  const ref = new Engine({ sampleRate: rate, seed: 1 }),
+    edited = new Engine({ sampleRate: rate, seed: 1 });
+  const l = new Float32Array(32768),
+    r = l.slice();
+  for (const engine of [ref, edited]) {
+    engine.setParams({
+      rain: { intensity: 1, closeness: 1, distance: 0 },
+      surfaces: { plants: 1, asphalt: 0, water: 0 },
+    });
+    engine.render(l, r, l.length);
+  }
+  edited.setParams({ surfaces: { plants: 0, asphalt: 1 } });
+  edited.render(l, r, 128);
+  const a = l[0];
+  ref.render(l, r, 128);
+  expect(Math.abs(l[0] - a)).toBeLessThan(0.001);
+  expect(edited.drops.mix.centroid).toBeGreaterThan(3500);
+  expect(edited.drops.mix.centroid).toBeLessThan(3650);
 });
