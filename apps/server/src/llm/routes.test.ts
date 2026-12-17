@@ -403,3 +403,42 @@ test("custom connect enforces CSRF, origin and per-IP limits", async () => {
       .status,
   ).toBe(200);
 });
+
+test("connect keeps blocked addresses out of errors, makes no HTTP call, and caps cookie size", async () => {
+  const send = mock(upstream);
+  upstream = send;
+  const blocked = await connect({ ...custom, baseUrl: "https://blocked.test" });
+  const text = await blocked.text();
+  expect(blocked.status).toBe(400);
+  for (const leak of ["127.0.0.1", "blocked.test", "8.8.8.8"])
+    expect(text).not.toContain(leak);
+  const long = await connect({
+    baseUrl: `https://model.test/${"a".repeat(2000)}`,
+    model: "\u20ac".repeat(200),
+    key: "k".repeat(512),
+  });
+  const cookies = long.headers.getSetCookie();
+  if (long.status === 200) expect(cookies[0].length).toBeLessThanOrEqual(4096);
+  else {
+    expect(long.status).toBe(400);
+    expect(cookies).toEqual([]);
+  }
+  const chunks = [
+    new TextEncoder().encode(
+      JSON.stringify({ ...custom, key: "x".repeat(5000) }),
+    ),
+  ];
+  const streamed = await app.request("/api/llm/connect", {
+    method: "POST",
+    headers: { "X-HP": "1" },
+    body: new ReadableStream({
+      start(c) {
+        c.enqueue(chunks[0]);
+        c.close();
+      },
+    }),
+    duplex: "half",
+  } as RequestInit);
+  expect(streamed.status).toBe(413);
+  expect(send).not.toHaveBeenCalled();
+});
