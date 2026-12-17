@@ -198,8 +198,9 @@ export class ModalBank {
       (impact(d) / 16.5) *
       gain *
       (0.8 + 0.4 * this.marks.uniform());
-    const l = amp * Math.sqrt((1 - pan) / 2),
-      r = amp * Math.sqrt((1 + pan) / 2);
+    const p = Math.max(-1, Math.min(1, pan));
+    const l = amp * Math.sqrt((1 - p) / 2),
+      r = amp * Math.sqrt((1 + p) / 2);
     const grouped = this.split !== this.modes.length;
     const low = grouped ? 0.4 + 0.6 * this.marks.uniform() : 1;
     this.lowL[offset] += l * low;

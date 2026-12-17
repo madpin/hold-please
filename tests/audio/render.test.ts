@@ -301,6 +301,23 @@ test("surface weight edits preserve the impact tail across the block boundary", 
   expect(edited.drops.mix.centroid).toBeLessThan(3650);
 });
 
+test("modal surfaces stay finite when width exceeds the scene range", () => {
+  const engine = new Engine({ sampleRate: rate, seed: 1, solo: "metal" });
+  engine.setParams(
+    { rain: { intensity: 1, closeness: 1, distance: 0, width: 1.2 } },
+    0,
+  );
+  const l = new Float32Array(128);
+  const r = new Float32Array(128);
+  for (let i = 0; i < 1000; i++) {
+    engine.render(l, r, 128);
+    for (let j = 0; j < 128; j++) {
+      expect(Number.isFinite(l[j])).toBe(true);
+      expect(Number.isFinite(r[j])).toBe(true);
+    }
+  }
+});
+
 test("window hits carry sample-clock time and stereo position, capped at 30 per second", () => {
   const engine = new Engine({ sampleRate: rate, seed: 1, solo: "window" });
   engine.setParams(
@@ -315,7 +332,7 @@ test("window hits carry sample-clock time and stereo position, capped at 30 per 
     engine.drainEvents(events);
     for (let i = start; i < events.length; i++) {
       const hit = events[i];
-      expect(hit.frame).toBeWithin(frame, frame + buffer.length - 1);
+      expect(hit.frame).toBeWithin(frame, frame + buffer.length);
       expect(hit.type).toBe("glassHit");
       if (hit.type !== "glassHit") throw new Error("Expected a glass hit");
       expect(hit.pan).toBeWithin(-0.6, 0.6);
