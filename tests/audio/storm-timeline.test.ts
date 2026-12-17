@@ -1,13 +1,13 @@
 // Timeline playback, live thinning and compatibility with undirected audio.
 import { expect, test } from "bun:test";
+import { Engine, type EngineEvent } from "../../packages/engine/src";
+import { resolveStrike } from "../../packages/engine/src/thunder/strike";
+import { Timeline } from "../../packages/engine/src/timeline";
 import {
   createDefaultScene,
   DIRECTOR_VERSION,
   type TimelineChunk,
-} from "../../scene/src";
-import { Engine, type EngineEvent } from "../src";
-import { resolveStrike } from "../src/thunder/strike";
-import { Timeline } from "../src/timeline";
+} from "../../packages/scene/src";
 
 const rate = 24000;
 const seed = 818;
