@@ -344,8 +344,7 @@ test("rejects credentials echoed as successful scene or model metadata", async (
 });
 test("rejects a long credential echoed as the scene name before truncation", async () => {
   const long = `k-${"x".repeat(88)}`;
-  upstream = async () =>
-    completion(JSON.stringify({ name: long }));
+  upstream = async () => completion(JSON.stringify({ name: long }));
   const r = await post(undefined, cookie("first", undefined, long));
   expect(await r.clone().text()).not.toContain("xxxxxxxxxx");
   await checkError(r, 502, "llm_upstream_error");
