@@ -49,7 +49,8 @@ export async function validateEndpoint(
         throw new EndpointError("dns_failed");
       addressFamily(answer.address, deps.allowPrivateLlmHosts);
     }
-    return { url, ...answers[0] };
+    const { address, family } = answers[0];
+    return { url, address, family };
   } catch (e) {
     if (e instanceof EndpointError) throw e;
     throw new EndpointError("dns_failed");
@@ -58,18 +59,19 @@ export async function validateEndpoint(
   }
 }
 
+export function validEndpointKey(key: string) {
+  return (
+    key.trim().length > 0 && key.length <= 512 && !/[^\x20-\x7e]/.test(key)
+  );
+}
+
 export async function safeFetch(
   input: string,
   init: { key: string; body: string },
   deps: EndpointDeps = {},
-  suffix = "" as "" | "/chat/completions",
+  suffix: "" | "/chat/completions" = "",
 ): Promise<Response> {
-  if (
-    !init.key.length ||
-    init.key.length > 512 ||
-    /[^\x20-\x7e]/.test(init.key)
-  )
-    throw new EndpointError("upstream");
+  if (!validEndpointKey(init.key)) throw new EndpointError("upstream");
   if (Buffer.byteLength(init.body) > LIMIT)
     throw new EndpointError("too_large");
   const signal = AbortSignal.timeout(deps.timeoutMs ?? 30000);

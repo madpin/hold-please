@@ -9,7 +9,8 @@ import {
 import { z } from "zod";
 
 const MAX_AGE = 30 * 86400;
-const MAX_VALUE = 2048;
+const MAX_VALUE = 4000;
+export class SessionTooLarge extends Error {}
 const AAD = Buffer.from("hp_llm.v1");
 const session = z
   .strictObject({
@@ -66,7 +67,7 @@ export function createSessionCookies(
         cipher.getAuthTag(),
       ]).toString("base64url");
       if (!validValue(value))
-        throw new Error("LLM session exceeds cookie limit");
+        throw new SessionTooLarge("LLM session exceeds cookie limit");
       return value;
     },
     openSession(cookieHeader?: string | null) {

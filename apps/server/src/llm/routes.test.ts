@@ -27,6 +27,10 @@ function setup(fallback?: string) {
     webRoot: ".",
     now: () => 1700000000000,
     fetch: (url, init) => upstream(url, init),
+    resolveEndpoint: async (hostname) =>
+      hostname === "blocked.test"
+        ? [{ address: "127.0.0.1", family: 4 }]
+        : [{ address: "8.8.8.8", family: 4 }],
     exchangeTimeoutMs: 50,
   });
 }
@@ -115,7 +119,7 @@ test("status treats invalid cookies as absent and prefers user credentials", asy
   ).toMatchObject({ source: "user" });
 });
 
-test("status exposes only provider and model from a custom session", async () => {
+test("status includes the hostname of a custom session", async () => {
   const jar = createSessionCookies(config.secret, config.publicUrl);
   const value = jar.sealSession({
     provider: "custom",
@@ -132,6 +136,7 @@ test("status exposes only provider and model from a custom session", async () =>
     source: "user",
     provider: "custom",
     model: "private-model",
+    host: "private.example",
   });
 });
 
@@ -296,4 +301,105 @@ test("exchange and status keep secrets out of response bodies and logs", async (
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
+});
+
+const custom = {
+  baseUrl: "https://MODEL.test:8443/private/v1/#drop",
+  model: "model",
+  key,
+};
+function connect(
+  body: unknown = custom,
+  headers: Record<string, string> = { "X-HP": "1" },
+) {
+  return app.request("/api/llm/connect", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+test("custom connect seals the normalized session and redacts keys and paths", async () => {
+  const log = spyOn(console, "info").mockImplementation(() => {});
+  try {
+    const res = await connect();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ connected: true });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const header = res.headers.getSetCookie()[0];
+    expect(header).toEndWith(
+      "; HttpOnly; Secure; SameSite=Lax; Path=/api; Max-Age=2592000",
+    );
+    const cookie = header.split(";")[0];
+    expect(
+      createSessionCookies(
+        config.secret,
+        config.publicUrl,
+        () => 1700000000000,
+      ).openSession(cookie),
+    ).toEqual({
+      ...custom,
+      baseUrl: "https://model.test:8443/private/v1",
+      provider: "custom",
+      mode: "json_schema",
+      iat: 1700000000,
+    });
+    const status = await app.request(statusPath, { headers: { cookie } });
+    expect(await status.json()).toEqual({
+      connected: true,
+      source: "user",
+      provider: "custom",
+      model: "model",
+      host: "model.test",
+    });
+    const failed = await connect({
+      ...custom,
+      baseUrl: `https://${key}@model.test`,
+    });
+    expect(await failed.json()).toEqual({
+      error: {
+        code: "blocked_url",
+        message: "Endpoint URL is unavailable or blocked",
+      },
+    });
+    const logout = await app.request("/api/llm/connect", {
+      method: "DELETE",
+      headers: { cookie, "X-HP": "1" },
+    });
+    expect(logout.headers.getSetCookie()[0]).toContain("Max-Age=0");
+    const logs = JSON.stringify(log.mock.calls);
+    for (const secret of [key, "/private/v1", cookie])
+      expect(logs).not.toContain(secret);
+  } finally {
+    log.mockRestore();
+  }
+});
+test.each([
+  [{ ...custom, baseUrl: "https://blocked.test" }, 400, "blocked_url"],
+  [{ ...custom, baseUrl: "https://[::1]" }, 400, "blocked_url"],
+  [{ ...custom, baseUrl: 1 }, 400, "invalid_request"],
+  [{ ...custom, key: "x\r\ny" }, 400, "invalid_request"],
+  [{ ...custom, key: "x".repeat(513) }, 400, "invalid_request"],
+  [{ ...custom, model: "" }, 400, "invalid_request"],
+  [{ ...custom, model: "x".repeat(201) }, 400, "invalid_request"],
+  [{ ...custom, key: "x".repeat(4096) }, 413, "body_too_large"],
+] as const)("validates connect input %#", async (body, status, code) => {
+  const res = await connect(body);
+  expect(res.status).toBe(status);
+  expect(await res.json()).toMatchObject({ error: { code } });
+  expect(res.headers.getSetCookie()).toEqual([]);
+});
+test("custom connect enforces CSRF, origin and per-IP limits", async () => {
+  expect((await connect(custom, {})).status).toBe(403);
+  expect(
+    (await connect(custom, { "X-HP": "1", Origin: "https://foreign.test" }))
+      .status,
+  ).toBe(403);
+  for (let i = 0; i < 10; i++) expect((await connect()).status).toBe(200);
+  const limited = await connect();
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("retry-after")).toBe("360");
+  expect(
+    (await connect(custom, { "X-HP": "1", "X-Forwarded-For": "1.1.1.1" }))
+      .status,
+  ).toBe(200);
 });

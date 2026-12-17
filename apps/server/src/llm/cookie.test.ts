@@ -48,7 +48,7 @@ test("rejects altered nonce, ciphertext, tag and malformed encodings", () => {
     value.slice(0, -8),
     value.slice(0, 12),
     `${value}=`,
-    "a".repeat(2049),
+    "a".repeat(4001),
   ])
     expect(cookies.openSession(`hp_llm=${bad}`)).toBeNull();
 });
