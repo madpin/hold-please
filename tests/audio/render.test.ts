@@ -320,3 +320,40 @@ test("window hits carry sample-clock time and stereo position, capped at 30 per 
   }
   expect(events.length).toBeGreaterThan(30);
 });
+
+test("all-surface audio and visual events agree across render chunk sizes", () => {
+  function run(chunk: number) {
+    const engine = new Engine({ sampleRate: rate, seed: 33 });
+    engine.setParams(
+      {
+        surfaces: {
+          water: 1,
+          plants: 1,
+          asphalt: 1,
+          window: 1,
+          metal: 1,
+          canvas: 1,
+          umbrella: 1,
+          wood: 1,
+          gutter: 1,
+        },
+        rain: { intensity: 1, closeness: 1, distance: 0 },
+      },
+      0,
+    );
+    engine.triggerStrike(
+      { u: 0, z: 0, beta: 1, bearing: 0, strokes: 1, seed: 12 },
+      0.1,
+    );
+    const l = new Float32Array(2 * rate),
+      r = l.slice();
+    const events: EngineEvent[] = [];
+    for (let n = 0; n < l.length; n += chunk) {
+      const count = Math.min(chunk, l.length - n);
+      engine.render(l.subarray(n, n + count), r.subarray(n, n + count), count);
+      engine.drainEvents(events);
+    }
+    return { sha: sha(l, r), events: events.sort((a, b) => a.frame - b.frame) };
+  }
+  expect(run(2 * rate)).toEqual(run(93));
+});
