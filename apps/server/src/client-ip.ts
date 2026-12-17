@@ -7,7 +7,14 @@ type Parsed = { v6: boolean; value: bigint };
 type Range = Parsed & { bits: number };
 export type ClientSource = "cloudflare" | "forwarded" | "socket" | "unknown";
 
+function parseV4(text: string) {
+  return text
+    .split(".")
+    .reduce((value, octet) => (value << 8n) | BigInt(Number(octet)), 0n);
+}
+
 function parseIP(text: string | undefined): Parsed | null {
+  // isIP accepts zone ids such as fe80::1%eth0; they never name a remote client.
   if (!text || text.includes("%") || !isIP(text)) return null;
   if (!text.includes(":")) return { v6: false, value: parseV4(text) };
   let address = text;
@@ -15,7 +22,9 @@ function parseIP(text: string | undefined): Parsed | null {
   if (dot !== -1) {
     const split = address.lastIndexOf(":");
     const v4 = parseV4(address.slice(split + 1));
-    address = `${address.slice(0, split + 1)}${(v4 >> 16n).toString(16)}:${(v4 & 0xffffn).toString(16)}`;
+    const high = (v4 >> 16n).toString(16);
+    const low = (v4 & 0xffffn).toString(16);
+    address = `${address.slice(0, split + 1)}${high}:${low}`;
   }
   const [head = "", tail, extra] = address.split("::");
   if (extra !== undefined) return null;
@@ -23,18 +32,16 @@ function parseIP(text: string | undefined): Parsed | null {
   const right = tail ? tail.split(":") : [];
   const missing = 8 - left.length - right.length;
   if (tail === undefined ? missing !== 0 : missing < 1) return null;
-  const groups = [...left, ...Array(tail === undefined ? 0 : missing).fill("0"), ...right];
+  const fill = Array<string>(tail === undefined ? 0 : missing).fill("0");
   let value = 0n;
-  for (const group of groups) value = (value << 16n) | BigInt(`0x${group}`);
+  for (const group of [...left, ...fill, ...right]) {
+    value = (value << 16n) | BigInt(`0x${group}`);
+  }
   // ::ffff:a.b.c.d is the same client as a.b.c.d.
-  if (value >> 32n === 0xffffn) return { v6: false, value: value & 0xffffffffn };
+  if (value >> 32n === 0xffffn) {
+    return { v6: false, value: value & 0xffffffffn };
+  }
   return { v6: true, value };
-}
-
-function parseV4(text: string) {
-  return text
-    .split(".")
-    .reduce((value, octet) => (value << 8n) | BigInt(Number(octet)), 0n);
 }
 
 const ranges: Range[] = CLOUDFLARE_RANGES.map((cidr) => {
@@ -62,10 +69,10 @@ function rateKey(address: Parsed) {
       .map((shift) => (address.value >> shift) & 0xffn)
       .join(".");
   }
-  const prefix = address.value >> 64n;
-  return `${[48n, 32n, 16n, 0n]
-    .map((shift) => ((prefix >> shift) & 0xffffn).toString(16))
-    .join(":")}::/64`;
+  const groups = [112n, 96n, 80n, 64n].map((shift) =>
+    ((address.value >> shift) & 0xffffn).toString(16),
+  );
+  return `${groups.join(":")}::/64`;
 }
 
 export type ClientRequest = {
@@ -85,7 +92,7 @@ export function resolveClient(
   hops: number,
 ): { key: string; source: ClientSource } {
   const forwarded = hops > 0 ? forwardedFor?.split(",") : undefined;
-  const peer = forwarded?.at(-1)?.trim() ?? socket;
+  const peer = forwarded?.at(-1)?.trim() || socket;
   if (isCloudflareAddress(peer)) {
     const address = parseIP(cfConnectingIP?.trim());
     if (address) return { key: rateKey(address), source: "cloudflare" };
@@ -94,5 +101,7 @@ export function resolveClient(
   if (hop) return { key: rateKey(hop), source: "forwarded" };
   const direct = parseIP(socket);
   if (direct) return { key: rateKey(direct), source: "socket" };
-  return { key: socket ?? "unknown", source: socket ? "socket" : "unknown" };
+  return socket
+    ? { key: socket, source: "socket" }
+    : { key: "unknown", source: "unknown" };
 }

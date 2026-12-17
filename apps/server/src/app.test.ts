@@ -20,14 +20,10 @@ let app: ReturnType<typeof createApp>;
 let webRoot: string;
 let time: number;
 let log: ReturnType<typeof spyOn<typeof console, "info">>;
+let errorLog: ReturnType<typeof spyOn<typeof console, "error">>;
 
-beforeEach(async () => {
-  time = 400 * DAY;
-  webRoot = await mkdtemp(join(tmpdir(), "hold-please-static-"));
-  await writeFile(join(webRoot, "index.html"), html);
-  db = openDatabase(":memory:");
-  log = spyOn(console, "info").mockImplementation(() => {});
-  app = createApp({
+function build(overrides: Partial<Parameters<typeof createApp>[0]> = {}) {
+  return createApp({
     secret: Buffer.alloc(32).toString("base64"),
     llmModels: ["test"],
     webRoot,
@@ -35,15 +31,44 @@ beforeEach(async () => {
     publicUrl: new URL(origin),
     trustProxyHops: 1,
     now: () => time,
+    ...overrides,
   });
+}
+
+beforeEach(async () => {
+  time = 400 * DAY;
+  webRoot = await mkdtemp(join(tmpdir(), "hold-please-static-"));
+  await writeFile(join(webRoot, "index.html"), html);
+  db = openDatabase(":memory:");
+  log = spyOn(console, "info").mockImplementation(() => {});
+  errorLog = spyOn(console, "error").mockImplementation(() => {});
+  app = build();
 });
 
 afterEach(async () => {
   app.stopTimers();
   db.close();
   log.mockRestore();
+  errorLog.mockRestore();
   await rm(webRoot, { recursive: true, force: true });
 });
+
+function records(spy: { mock: { calls: unknown[][] } }) {
+  return spy.mock.calls.map(
+    (call) => JSON.parse(String(call[0])) as Record<string, unknown>,
+  );
+}
+
+function chunked(text: string) {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += 1000)
+        controller.enqueue(bytes.subarray(i, i + 1000));
+      controller.close();
+    },
+  });
+}
 
 function post(
   scene: unknown,
@@ -63,6 +88,9 @@ function expectSecurity(response: Response) {
     "strict-origin-when-cross-origin",
   );
   expect(response.headers.get("permissions-policy")).toBe("autoplay=(self)");
+  expect(response.headers.get("strict-transport-security")).toBe(
+    "max-age=31536000",
+  );
   expect(
     [...response.headers.keys()].some((name) =>
       name.startsWith("access-control-allow-"),
@@ -273,15 +301,31 @@ test("guards all API mutations and returns JSON for unknown API routes without C
       new Headers(),
       new Headers({ "X-HP": "1", Origin: "https://foreign.example" }),
       new Headers({ "X-HP": "1", Origin: "" }),
+      new Headers({ "X-HP": "1", Origin: "null" }),
+      new Headers({ "X-HP": "1", "Sec-Fetch-Site": "cross-site" }),
+      new Headers({ "X-HP": "1", "Sec-Fetch-Site": "same-site" }),
+      new Headers({ "X-HP": "1", Origin: origin, "Sec-Fetch-Site": "x" }),
     ]) {
       const response = await app.request("/api/future", { method, headers });
       expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        error: {
+          code: "forbidden",
+          message: "Request failed the same-origin check",
+        },
+      });
       expectSecurity(response);
     }
-    expect(
-      (await app.request("/api/future", { method, headers: { "X-HP": "1" } }))
-        .status,
-    ).toBe(404);
+    for (const headers of [
+      { "X-HP": "1" },
+      { "X-HP": "1", "Sec-Fetch-Site": "same-origin" },
+      { "X-HP": "1", "Sec-Fetch-Site": "none" },
+      { "X-HP": "1", Origin: origin, "Sec-Fetch-Site": "same-origin" },
+    ]) {
+      expect(
+        (await app.request("/api/future", { method, headers })).status,
+      ).toBe(404);
+    }
   }
   for (const path of ["/api", "/api/unknown"]) {
     const response = await app.request(path, {
@@ -393,4 +437,170 @@ test("request logs contain only method, path, status, and duration", async () =>
     status: 404,
     duration: expect.any(Number),
   });
+});
+
+test("rate-limit events log a keyed client hash and the source, never the address", async () => {
+  const read = () =>
+    app.request("/api/scenes/12345678?key=query-secret", undefined, {
+      socketAddress: "192.0.2.3",
+    });
+  for (let i = 0; i < 120; i++) await read();
+  expect((await read()).status).toBe(429);
+  const cloudflare = {
+    "X-HP": "1",
+    "X-Forwarded-For": "162.158.1.1",
+    "CF-Connecting-IP": "203.0.113.5",
+  };
+  for (let i = 0; i < 20; i++) await post({ seed: 1 }, cloudflare);
+  expect((await post({ seed: 1 }, cloudflare)).status).toBe(429);
+  const events = records(log).filter(
+    (record) => record.event === "rate_limited",
+  );
+  expect(events).toEqual([
+    {
+      event: "rate_limited",
+      limiter: "read",
+      client: expect.stringMatching(/^[0-9a-f]{8}$/),
+      via: "socket",
+    },
+    {
+      event: "rate_limited",
+      limiter: "save",
+      client: expect.stringMatching(/^[0-9a-f]{8}$/),
+      via: "cloudflare",
+    },
+  ]);
+  expect(events[0]?.client).not.toBe(events[1]?.client);
+  const logs = JSON.stringify(log.mock.calls);
+  for (const secret of ["192.0.2.3", "203.0.113.5", "162.158", "query-secret"])
+    expect(logs).not.toContain(secret);
+});
+
+test("unexpected errors log only the error class and return a generic 500", async () => {
+  db.run(
+    "INSERT INTO scenes VALUES ('12345678', 'h', 1, '{}', 'Rain', 0, ?)",
+    [time / 1000],
+  );
+  const boom = () => {
+    throw new TypeError("secret-detail");
+  };
+  const upgrade = spyOn(scenePackage, "upgradeScene").mockImplementation(boom);
+  try {
+    const response = await app.request("/api/scenes/12345678?q=query-secret");
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: { code: "internal_error", message: "Internal server error" },
+    });
+    expectSecurity(response);
+    expect(records(errorLog)).toEqual([
+      {
+        event: "error",
+        method: "GET",
+        path: "/api/scenes/12345678",
+        error: "TypeError",
+      },
+    ]);
+    const logs = JSON.stringify(errorLog.mock.calls);
+    expect(logs).not.toContain("secret-detail");
+    expect(logs).not.toContain("query-secret");
+  } finally {
+    upgrade.mockRestore();
+  }
+});
+
+test("sends HSTS only when PUBLIC_URL is https", async () => {
+  const plain = build({ publicUrl: new URL("http://localhost:3000") });
+  try {
+    for (const path of ["/healthz", "/", "/api/unknown"]) {
+      expect(
+        (await app.request(path)).headers.get("strict-transport-security"),
+      ).toBe("max-age=31536000");
+      expect(
+        (await plain.request(path)).headers.get("strict-transport-security"),
+      ).toBeNull();
+    }
+  } finally {
+    plain.stopTimers();
+  }
+});
+
+test("caps chunked bodies without Content-Length with 413 on every JSON route", async () => {
+  const send = (path: string, text: string) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "X-HP": "1" },
+      body: chunked(text),
+      duplex: "half",
+    } as RequestInit);
+  const probe = new Request(origin, {
+    method: "POST",
+    body: chunked("{}"),
+    duplex: "half",
+  } as RequestInit);
+  expect(probe.headers.has("content-length")).toBe(false);
+  for (const [path, size] of [
+    ["/api/scenes", 16 * 1024],
+    ["/api/llm/openrouter/exchange", 1024],
+    ["/api/llm/connect", 4096],
+  ] as const) {
+    const body = JSON.stringify({ pad: "x".repeat(size) });
+    const response = await send(path, body);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+      error: { code: "body_too_large" },
+    });
+    expectSecurity(response);
+  }
+  const scene = JSON.stringify({ scene: { seed: 3 } });
+  expect((await send("/api/scenes", scene)).status).toBe(201);
+  expect((await send("/api/scenes", "{not json")).status).toBe(400);
+});
+
+test("static serving never escapes the web root or serves dotfiles", async () => {
+  const base = await mkdtemp(join(tmpdir(), "hold-please-traversal-"));
+  const root = join(base, "web");
+  await mkdir(join(root, "assets"), { recursive: true });
+  await Promise.all([
+    writeFile(join(base, "secret.txt"), "TOP-SECRET"),
+    writeFile(join(root, "index.html"), html),
+    writeFile(join(root, ".env"), "DOT-SECRET"),
+    writeFile(join(root, "assets", ".hidden"), "DOT-SECRET"),
+  ]);
+  const isolated = build({ webRoot: root });
+  try {
+    for (const path of [
+      "/../secret.txt",
+      "/%2e%2e/secret.txt",
+      "/%2e%2e%2fsecret.txt",
+      "/..%2fsecret.txt",
+      "/..%5csecret.txt",
+      "/%5c..%5csecret.txt",
+      "/assets/..%2f..%2fsecret.txt",
+      "/assets/%2e%2e/%2e%2e/secret.txt",
+      "/..%252fsecret.txt",
+      "/%252e%252e/secret.txt",
+      "/x/..%00/secret.txt",
+    ]) {
+      const response = await isolated.request(path);
+      const text = await response.text();
+      expect(text).not.toContain("TOP-SECRET");
+      if (response.status === 200) expect(text).toBe(html);
+      else expect(response.status).toBe(404);
+    }
+    for (const path of [
+      "/.env",
+      "/%2eenv",
+      "/%252eenv",
+      "/assets/.hidden",
+      "/assets/%2ehidden",
+    ]) {
+      const response = await isolated.request(path);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain("DOT-SECRET");
+    }
+    expect(await (await isolated.request("/index.html")).text()).toBe(html);
+  } finally {
+    isolated.stopTimers();
+    await rm(base, { recursive: true, force: true });
+  }
 });

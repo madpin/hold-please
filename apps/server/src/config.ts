@@ -40,6 +40,7 @@ export function parseConfig(env: Record<string, string | undefined>) {
     throw new Error("PUBLIC_URL must be an absolute HTTP or HTTPS base URL");
   }
 
+  const secretGenerated = env.SECRET === undefined;
   const secret =
     env.SECRET ??
     (nodeEnv === "production" ? "" : randomBytes(32).toString("base64"));
@@ -84,8 +85,22 @@ export function parseConfig(env: Record<string, string | undefined>) {
     publicUrl,
     dataDir,
     secret,
+    secretGenerated,
     trustProxyHops,
   };
+}
+
+export function configWarnings(config: ReturnType<typeof parseConfig>) {
+  const warnings: string[] = [];
+  if (config.secretGenerated)
+    warnings.push(
+      "SECRET is not set; using an ephemeral secret, so LLM sessions end on restart",
+    );
+  if (config.nodeEnv === "production" && config.publicUrl.protocol === "http:")
+    warnings.push(
+      "PUBLIC_URL uses http: in production; the hp_llm cookie is sent without Secure",
+    );
+  return warnings;
 }
 
 export async function prepareDataDir(dataDir: string): Promise<void> {

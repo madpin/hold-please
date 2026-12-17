@@ -64,7 +64,13 @@ export function createSceneStore(db: Database, now: () => number) {
       const row = byId.get(id);
       if (!row) return null;
       const time = seconds();
-      if (row.last_seen_at <= time - DAY) touch.run(time, id, time - DAY);
+      if (row.last_seen_at <= time - DAY) {
+        try {
+          touch.run(time, id, time - DAY);
+        } catch {
+          // Best effort: a locked database must not fail the read; a later read retries.
+        }
+      }
       return row.scene_json;
     },
     prune() {

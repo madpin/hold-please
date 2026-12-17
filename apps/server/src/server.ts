@@ -2,11 +2,12 @@
 
 import { join } from "node:path";
 import { createApp } from "./app";
-import { parseConfig, prepareDataDir } from "./config";
+import { configWarnings, parseConfig, prepareDataDir } from "./config";
 import { openDatabase } from "./database";
 
 try {
   const config = parseConfig(process.env);
+  for (const warning of configWarnings(config)) console.warn(warning);
   await prepareDataDir(config.dataDir);
 
   const publicRoot = join(import.meta.dir, "public");
@@ -18,6 +19,9 @@ try {
   Bun.serve({
     hostname: "0.0.0.0",
     port: config.port,
+    // Bun's default is 128 MB; the largest route accepts 16 KB.
+    maxRequestBodySize: 32 * 1024,
+    idleTimeout: 255,
     fetch: (request, server) => {
       // A completion can use three format probes and one repair.
       if (
