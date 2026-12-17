@@ -1,6 +1,17 @@
 // Public scene package exports.
 export { getPreset, PRESETS, type PresetId } from "../presets";
 export { canonicalSceneJSON, hashScene } from "./canonical";
+export {
+  DIRECTOR_VERSION,
+  type DirectorSlice,
+  director,
+  directorSlice,
+  directorSliceHash,
+  type GustCandidate,
+  type LightningCandidate,
+  noise1d,
+  type TimelineChunk,
+} from "./director";
 export { formatParameterValue, type ParameterPath } from "./display";
 export {
   clampScene,

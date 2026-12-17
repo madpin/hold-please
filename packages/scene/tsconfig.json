@@ -4,9 +4,16 @@
     "composite": true,
     "declaration": true,
     "emitDeclarationOnly": true,
-    "rootDir": ".",
+    "rootDir": "..",
     "outDir": "dist",
     "types": ["bun"]
   },
-  "include": ["src", "presets"]
+  "include": [
+    "src",
+    "presets",
+    "../engine/src/dsp/math.ts",
+    "../engine/src/dsp/rng.ts",
+    "../engine/src/thunder/plan.ts",
+    "../engine/src/thunder/strike.ts"
+  ]
 }
