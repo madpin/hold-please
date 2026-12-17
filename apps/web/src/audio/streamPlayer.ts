@@ -148,6 +148,7 @@ export class StreamPlayer {
     let checking = false;
     let timeout: ReturnType<typeof setTimeout>;
     let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    let stalledAt = 0;
     const fail = (message: string) => {
       const position = this.position;
       this.stop();
@@ -176,7 +177,14 @@ export class StreamPlayer {
     };
     const stall = () => {
       if (!started || stallTimer) return;
+      stalledAt = this.audio.currentTime;
       stallTimer = setTimeout(drop, STREAM_TIMEOUT);
+    };
+    const progress = () => {
+      if (stallTimer && this.audio.currentTime > stalledAt) {
+        clearTimeout(stallTimer);
+        stallTimer = undefined;
+      }
     };
     const error = async () => {
       if (checking) return;
@@ -201,6 +209,7 @@ export class StreamPlayer {
       ended: drop,
       waiting: stall,
       stalled: stall,
+      timeupdate: progress,
       error,
     };
     for (const [type, listener] of Object.entries(events))

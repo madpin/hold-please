@@ -238,6 +238,18 @@ test("reconnects once, then resumes local playback at the last stream position",
   expect(localCalls.at(-1)).toEqual(["resume", 38.7, true]);
 });
 
+test("keeps a buffered stream playing when media time advances after a stall", async () => {
+  await output.toggle();
+  emit("playing");
+  mock.timers.tick(650);
+  emit("stalled");
+  audio.currentTime = 1;
+  emit("timeupdate");
+  mock.timers.tick(8000);
+  expect(audio.urls).toHaveLength(1);
+  expect(output.active).toBe(true);
+});
+
 test("routes system play, pause and stop through the active output", async () => {
   await output.toggle();
   emit("playing");
