@@ -1,11 +1,11 @@
 // Stateless storm timelines and candidate events.
 // Relative imports reuse the engine's DSP source without referencing its TS project.
-import { exp2, LN2 } from "../../engine/src/dsp/math";
+import { exp2, LN2, sin } from "../../engine/src/dsp/math";
 import { hash, Rng } from "../../engine/src/dsp/rng";
 import { sha256Hex } from "./canonical";
 import type { Scene } from "./model";
 
-export const DIRECTOR_VERSION = 1;
+export const DIRECTOR_VERSION = 2;
 
 export type DirectorSlice = { seed: number } & Pick<
   Scene["director"],
@@ -153,21 +153,64 @@ function* gustCandidates(seed: number, bin: number): Generator<GustCandidate> {
   }
 }
 
+function stormProfile(slice: DirectorSlice, t: number): [number, number] {
+  const { seed, evolution, loop } = slice;
+  const arc = slice.arcMin * 60;
+  switch (evolution) {
+    case "static":
+      return [1, 1];
+    case "building": {
+      const u = Math.max(0, Math.min(1, t / arc));
+      return [0.35 + 0.65 * u * u * (3 - 2 * u), 1.6 - 0.6 * u];
+    }
+    case "passing": {
+      const period = 1.4 * arc;
+      const n = Math.floor(t / period);
+      const u = (t - n * period) / arc;
+      if ((!loop && n !== 0) || u > 1) return [0.3, 1.6];
+      const peak = 0.9 * (0.75 + 0.5 * (hash(seed, 0x7065616b, n) / 2 ** 32));
+      const wave = sin(Math.PI * u);
+      return [0.3 + peak * wave * wave, 1.6 - 1.2 * wave];
+    }
+    case "random": {
+      let m = exp2((0.35 * noise1d(seed, t / 90)) / LN2);
+      const bin = Math.floor(t / BIN_SECONDS);
+      // A late start and 120 s duration can carry a cell into the second following bin.
+      for (let b = bin - 2; b <= bin; b++) {
+        const cell = hash(seed, 0x63656c6c, b);
+        if (cell >= 2 ** 29) continue;
+        const rng = new Rng(cell);
+        const start = BIN_SECONDS * (b + rng.uniform());
+        const duration = 60 + 60 * rng.uniform();
+        const u = (t - start) / duration;
+        if (u > 0 && u < 1) m += 0.5 * sin(Math.PI * u) ** 2;
+      }
+      m = Math.max(0.3, Math.min(1.6, m));
+      return [m, Math.max(0.4, Math.min(1.6, 1.2 - 0.4 * (m - 1)))];
+    }
+  }
+}
+
+function* gridTimes(t0: number, t1: number, step: number) {
+  for (
+    let t = Math.ceil((t0 - step) / step) * step;
+    t <= t1 + step;
+    t += step
+  ) {
+    yield t || 0;
+  }
+}
+
 function sampleCurve(
   t0: number,
   t1: number,
   step: number,
   sample: (t: number) => number,
 ): Curve {
-  const points: Curve = [];
-  for (
-    let t = Math.ceil((t0 - step) / step) * step;
-    t <= t1 + step;
-    t += step
-  ) {
-    points.push([t || 0, quantize(sample(t), 1000)]);
-  }
-  return points;
+  return Array.from(gridTimes(t0, t1, step), (t) => [
+    t,
+    quantize(sample(t), 1000),
+  ]);
 }
 
 export function director(
@@ -199,6 +242,15 @@ export function director(
     }
   }
   events.sort((a, b) => a.t - b.t);
+  const tdist: Curve = [];
+  const distance: Curve = [];
+  const intensity: Curve = [];
+  for (const t of gridTimes(t0, t1, 3)) {
+    const [m, thunderDistance] = stormProfile(slice, t);
+    tdist.push([t, quantize(thunderDistance, 1000)]);
+    distance.push([t, quantize(0.3 * (1 - m), 1000)]);
+    intensity.push([t, quantize(m, 1000)]);
+  }
   return {
     v: 1,
     dv: DIRECTOR_VERSION,
@@ -207,6 +259,9 @@ export function director(
     t0,
     t1,
     curves: {
+      intensity,
+      tdist,
+      distance,
       wobble: sampleCurve(t0, t1, 2, (t) =>
         Math.max(
           -1,

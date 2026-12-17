@@ -13,7 +13,7 @@ export class ThunderVoice {
   life = 0;
   age = 0;
   last = 0;
-  private rng = new Rng(0);
+  private readonly rng = new Rng(0);
   private readonly bins = new Float64Array(403);
   private readonly starts = new Uint32Array(192);
   private readonly amplitudes = new Float64Array(192);
@@ -70,7 +70,7 @@ export class ThunderVoice {
     this.left = Math.sqrt(1 - (mono ? 0 : pan));
     this.right = Math.sqrt(1 + (mono ? 0 : pan));
     this.life = Math.ceil((plan.duration + 3) * rate);
-    this.rng = new Rng(flashSeed);
+    this.rng.reset(flashSeed);
     this.binFrames = Math.max(1, Math.round(rate / 10));
     this.lastArrival = Math.min(
       this.life - 1,

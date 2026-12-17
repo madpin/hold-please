@@ -1,8 +1,12 @@
 // Sample-clock thunder playback, pending flashes and lightning notifications.
+// Quiet windows and voice lifetimes are half-open scene-time intervals. Sound starts
+// at the rounded first arrival and ends after the plan duration plus its 3 s tail.
+import { Rng } from "../dsp/rng";
 import type { EngineEvent } from "../engine";
 import {
   type LightningCandidate,
   resolveStrike,
+  strikeResult,
   type ThunderScene,
 } from "./strike";
 import { ThunderVoice } from "./voice";
@@ -20,17 +24,39 @@ type LightningEvent = {
 
 export type { LightningEvent };
 
+function lightningEvent(): LightningEvent {
+  return {
+    type: "lightning",
+    frame: 0,
+    distM: 0,
+    energy: 0,
+    bearing: 0,
+    strokes: 0,
+    flashSeed: 0,
+    delaySec: 0,
+  };
+}
 type Pending = {
   flash: number;
   onset: number;
   event: LightningEvent;
-  voice: ThunderVoice;
+  voice: ThunderVoice | null;
 };
 export class ThunderBus {
-  private readonly pending = Array<Pending | null>(16).fill(null);
+  private readonly pending = Array.from(
+    { length: 16 },
+    (): Pending => ({
+      flash: Infinity,
+      onset: Infinity,
+      event: lightningEvent(),
+      voice: null,
+    }),
+  );
   private readonly active = Array<ThunderVoice | null>(3).fill(null);
-  private readonly events = Array<LightningEvent | null>(32).fill(null);
+  private readonly events = Array.from({ length: 32 }, lightningEvent);
   private readonly free: ThunderVoice[];
+  private readonly rng = new Rng(0);
+  private readonly strike: ReturnType<typeof strikeResult>;
   private read = 0;
   private write = 0;
   private wake = Infinity;
@@ -45,31 +71,54 @@ export class ThunderBus {
     private readonly mono: boolean,
   ) {
     this.free = Array.from({ length: 19 }, () => new ThunderVoice(rate));
+    this.strike = strikeResult(this.free[0].plan);
   }
-  trigger(candidate: LightningCandidate, scene: ThunderScene, frame: number) {
-    const index = this.pending.indexOf(null);
-    if (index < 0) return false;
+  trigger(
+    candidate: LightningCandidate,
+    scene: ThunderScene,
+    frame: number,
+    tdist: number,
+    windows: [number, number][],
+    startSec: number,
+  ) {
+    let index = 0;
+    while (index < this.pending.length && this.pending[index].voice) index++;
+    if (index === this.pending.length) return false;
     const voice = this.free.pop();
     if (!voice) return false;
-    const strike = resolveStrike(candidate, scene, 1, voice.plan);
+    const strike = resolveStrike(
+      candidate,
+      scene,
+      tdist,
+      voice.plan,
+      this.strike,
+      this.rng,
+    );
+    const onset = frame + Math.round(strike.delaySec * this.rate);
+    const arrival = startSec + onset / this.rate;
+    const end =
+      startSec +
+      (onset + Math.ceil((voice.plan.duration + 3) * this.rate)) / this.rate;
+    for (let i = 0; i < windows.length; i++) {
+      const w = windows[i];
+      if (w[0] < w[1] && arrival < w[1] && w[0] < end) {
+        this.free.push(voice);
+        return false;
+      }
+    }
     voice.prepare(strike, scene.thunder.roll, scene.thunder.power, this.mono);
-    const { distM, energy, bearing, strokes, flashSeed, delaySec } = strike;
-    const event: LightningEvent = {
-      type: "lightning",
-      frame,
-      distM,
-      energy,
-      bearing,
-      strokes,
-      flashSeed,
-      delaySec,
-    };
-    this.pending[index] = {
-      flash: frame,
-      onset: frame + Math.round(delaySec * this.rate),
-      event,
-      voice,
-    };
+    const pending = this.pending[index];
+    pending.voice = voice;
+    pending.flash = frame;
+    pending.onset = onset;
+    const event = pending.event;
+    event.frame = frame;
+    event.distM = strike.distM;
+    event.energy = strike.energy;
+    event.bearing = strike.bearing;
+    event.strokes = strike.strokes;
+    event.flashSeed = strike.flashSeed;
+    event.delaySec = strike.delaySec;
     this.wake = Math.min(frame, this.wake);
     return true;
   }
@@ -77,9 +126,12 @@ export class ThunderBus {
     this.wake = Infinity;
     for (let i = 0; i < this.pending.length; i++) {
       const p = this.pending[i];
-      if (!p) continue;
+      if (!p.voice) continue;
       if (p.flash === frame) {
-        this.events[this.write++ % 32] = p.event;
+        const slot = this.write++ % this.events.length;
+        const spare = this.events[slot];
+        this.events[slot] = p.event;
+        p.event = spare;
         this.read = Math.max(this.read, this.write - 32);
         p.flash = Infinity;
       }
@@ -101,7 +153,7 @@ export class ThunderBus {
           }
         } else this.activeCount++;
         this.active[slot] = p.voice;
-        this.pending[i] = null;
+        p.voice = null;
       } else this.wake = Math.min(this.wake, p.flash, p.onset);
     }
   }
@@ -143,11 +195,8 @@ export class ThunderBus {
     while (this.read < this.write) {
       const i = this.read++ % 32;
       const e = this.events[i];
-      if (e) {
-        out.push(e);
-        n++;
-      }
-      this.events[i] = null;
+      out.push({ ...e });
+      n++;
     }
     return n;
   }

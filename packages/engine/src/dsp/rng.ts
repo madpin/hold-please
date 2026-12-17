@@ -18,12 +18,16 @@ export function hash(
 }
 
 export class Rng {
-  private a: number;
-  private b: number;
-  private c: number;
-  private d: number;
+  private a = 0;
+  private b = 0;
+  private c = 0;
+  private d = 0;
 
   constructor(seed: number) {
+    this.reset(seed);
+  }
+
+  reset(seed: number) {
     this.a = mix(seed + 0x9e3779b9);
     this.b = mix(seed + 2 * 0x9e3779b9);
     this.c = mix(seed + 3 * 0x9e3779b9);

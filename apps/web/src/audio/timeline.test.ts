@@ -13,7 +13,6 @@ import {
   director,
   directorSlice,
   directorSliceHash,
-  type LightningCandidate,
   type TimelineChunk,
 } from "@hold-please/scene";
 import { previewCandidate, previewDelayText } from "./previewStrike";
@@ -23,41 +22,34 @@ import { LocalTimeline, TimelinePlayback } from "./timeline";
 const flashes = (chunk: TimelineChunk) =>
   chunk.events.filter((event) => event.type === "lightning");
 
-test("same seed offers the same ordered candidates exactly once across chunk boundaries", () => {
+test("quality changes restore compatible chunks in arrival order", () => {
   const slice = directorSlice(createDefaultScene(42));
-  const source = new LocalTimeline();
-  const a = source.load(slice, 0);
-  const b = source.load(slice, 300);
-  const ab = director(slice, 0, 600);
-  function schedule(...chunks: TimelineChunk[]) {
-    const scheduler = new StrikeScheduler(slice.seed);
-    for (const chunk of chunks) scheduler.push(chunk);
-    const offered: LightningCandidate[] = [];
-    for (let ms = 0; ms < 600_000; ms += 50) {
-      if (ms === 300_000 && chunks.includes(b)) scheduler.push(b);
-      scheduler.advance(ms / 1000, (ms + 100) / 1000, (c) => offered.push(c));
-    }
-    return offered;
-  }
-  expect(schedule(b, a)).toEqual(flashes(ab));
-  expect(schedule(source.load(slice, 0), source.load(slice, 300))).toEqual(
-    schedule(ab),
-  );
-  expect(
-    schedule({ ...ab, dv: ab.dv + 1 }, { ...ab, seed: slice.seed + 1 }),
-  ).toEqual([]);
+  const scheduler = new StrikeScheduler(slice.seed);
+  const a = director(slice, 0, 300);
+  const b = director(slice, 300, 300);
+  const received: TimelineChunk[] = [];
+  const sink = { pushTimeline: (chunk: TimelineChunk) => received.push(chunk) };
+  for (const chunk of [a, b, { ...a, dv: a.dv + 1 }, { ...a, seed: 1 }])
+    scheduler.push(chunk, sink, 0);
+  expect(received).toEqual([a, b]);
+  scheduler.dropAfter(299);
+  scheduler.restore(sink);
+  expect(received).toEqual([a, b, a]);
 });
 
-test("forward jumps skip past candidates and a restart starts a fresh schedule", () => {
+test("playback discards incompatible initial and prefetched chunks", () => {
   const scene = createDefaultScene(42);
-  const chunk = new LocalTimeline().load(directorSlice(scene), 0);
-  for (const now of [10, 0]) {
-    const scheduler = new StrikeScheduler(scene.seed);
-    scheduler.push(chunk);
-    const offered: LightningCandidate[] = [];
-    scheduler.advance(now, 300, (c) => offered.push(c));
-    expect(offered).toEqual(flashes(chunk).filter((c) => c.t >= now));
-  }
+  const chunk = director(directorSlice(scene), 0, 300);
+  const sent: TimelineChunk[] = [];
+  const playback = new TimelinePlayback(
+    scene,
+    { load: () => ({ ...chunk, dv: chunk.dv - 1 }) },
+    (c) => sent.push(c),
+    () => {},
+  );
+  expect(playback.initialChunk()).toBeUndefined();
+  playback.advance(250, scene.seed);
+  expect(sent).toEqual([]);
 });
 
 test("only slice edits debounce and replace prefetched chunks beyond the cutoff", () => {
@@ -86,7 +78,10 @@ test("only slice edits debounce and replace prefetched chunks beyond the cutoff"
       ...scene,
       thunder: { ...scene.thunder, rate: 0, delayMode: "compressed" },
     });
-    timeline.update({ ...scene, rain: { ...scene.rain, intensity: 1 } });
+    timeline.update({
+      ...scene,
+      rain: { ...scene.rain, intensity: 1, variability: 0.9 },
+    });
     mock.timers.tick(1000);
     expect(load).toHaveBeenCalledTimes(2);
     expect(drops).toEqual([]);
@@ -173,9 +168,9 @@ test("a scheduled lightning event precedes rendered thunder by the resolved dela
     });
     scene.surfaces.window = 0;
     engine.setScene(scene, 0);
-    const scheduler = new StrikeScheduler(scene.seed);
-    scheduler.push({
+    engine.pushTimeline({
       ...director(directorSlice(scene), 0, 300),
+      curves: {},
       events: [candidate],
     });
     const left = new Float32Array(128);
@@ -185,7 +180,6 @@ test("a scheduled lightning event precedes rendered thunder by the resolved dela
     const { delaySec } = resolveStrike(candidate, scene);
     while (engine.timeSec < candidate.t + delaySec + 0.05 && onset === -1) {
       const now = engine.timeSec;
-      scheduler.advance(now, now + 0.1, (c) => engine.offerStrike(c));
       engine.render(left, right, left.length);
       engine.drainEvents(events);
       const i = left.findIndex((x) => Math.abs(x) > 1e-8);

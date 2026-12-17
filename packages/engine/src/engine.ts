@@ -1,5 +1,5 @@
 // Fixed-block stereo rain rendering and scene controls.
-import type { Scene } from "../../scene/src/index";
+import type { Scene, TimelineChunk } from "../../scene/src/index";
 import { DropBus } from "./drops/bus";
 import type { Solo } from "./drops/physics";
 import { Biquad } from "./dsp/biquad";
@@ -8,7 +8,14 @@ import { Brown, Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
 import { defaultSpaces, EnvironmentChannel } from "./environment";
 import { EventRing } from "./events";
-import { BED_TRIM, limit, PATTER_TRIM } from "./gain-staging";
+import {
+  BED_TRIM,
+  DIRECTED_HEADROOM,
+  HEADROOM,
+  limit,
+  PATTER_TRIM,
+  profileGain,
+} from "./gain-staging";
 import { Reverb } from "./reverb";
 import { type LightningEvent, ThunderBus } from "./thunder/bus";
 import {
@@ -16,16 +23,17 @@ import {
   type LightningCandidate,
   type ThunderScene,
 } from "./thunder/strike";
+import { Timeline } from "./timeline";
 import { WindBus } from "./wind";
 
 const BLOCK = 128;
 const REFERENCE_LOSS = Math.sqrt(1 + 0.2 * pow(400, 0.25));
 const DEFAULT_RAMP = 0.5;
 type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
-type TimelineChunk = { t0: number; t1: number };
 
 export interface EngineOptions {
   sampleRate: number;
+  startSec?: number;
   seed: number;
   solo?: Solo | "wind";
   quality?: 0 | 1 | 2;
@@ -136,6 +144,15 @@ function finite(value: number | undefined, fallback: number): number {
 
 export class Engine {
   private readonly rate: number;
+  private timeline?: Timeline;
+  private readonly seed: number;
+  private readonly startSec: number;
+  private nextCandidateFrame = Infinity;
+  private stormGain = 1;
+  private headroom = HEADROOM;
+  private baseIntensity = 0.5;
+  private variability = 0.35;
+  private quietWindows: [number, number][] = [];
   private readonly mid: RainChannel;
   private readonly side: RainChannel;
   private readonly grains: ShotNoise;
@@ -202,20 +219,54 @@ export class Engine {
       candidate,
       this.thunderScene,
       Math.max(this.frame, Math.round(tFlashSec * this.rate)),
+      this.timeline?.curve("tdist", this.startSec + tFlashSec) ?? 1,
+      this.quietWindows,
+      this.startSec,
     );
   }
-  offerStrike(candidate: LightningCandidate) {
-    return (
-      acceptStrike(candidate, this.thunderScene, this.intensity) &&
-      this.triggerStrike(candidate)
+  private liveIntensity(
+    t: number,
+    m = this.timeline?.curve("intensity", t) ?? 1,
+  ) {
+    // The engine owns variability. The director supplies unit-depth wobble.
+    return Math.max(
+      0,
+      Math.min(
+        1,
+        this.baseIntensity *
+          m *
+          (1 +
+            0.4 * this.variability * (this.timeline?.curve("wobble", t) ?? 0)),
+      ),
     );
   }
 
-  constructor({ sampleRate, seed, quality = 2, solo }: EngineOptions) {
+  offerStrike(
+    candidate: LightningCandidate,
+    flashSec = candidate.t ?? this.timeSec,
+  ) {
+    return (
+      acceptStrike(
+        candidate,
+        this.thunderScene,
+        this.liveIntensity(this.startSec + flashSec),
+      ) && this.triggerStrike(candidate, flashSec)
+    );
+  }
+
+  constructor({
+    sampleRate,
+    seed,
+    startSec = 0,
+    quality = 2,
+    solo,
+  }: EngineOptions) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
+    this.seed = seed;
+    this.startSec = startSec;
     this.solo = solo;
     this.wind = new WindBus(sampleRate, seed, this.events);
     this.envMid = new EnvironmentChannel(sampleRate);
@@ -260,6 +311,7 @@ export class Engine {
       this.space === "auto" ? defaultSpaces[this.listener] : this.space,
     );
     this.targetWet = finite(patch.env?.reverb, this.targetWet);
+    this.variability = finite(patch.rain?.variability, this.variability);
     this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
     this.thunderScene.rain.intensity = this.targetIntensity;
     this.thunderScene.env.temperature = finite(
@@ -276,7 +328,7 @@ export class Engine {
     this.targetCutoff = distanceCutoff(this.targetDistance);
     if (this.frame === 0) {
       // Nothing has played yet, so there is no sound to ramp from.
-      this.intensity = this.targetIntensity;
+      this.baseIntensity = this.intensity = this.targetIntensity;
       this.distance = this.targetDistance;
       this.width = this.targetWidth;
       this.tone = this.targetTone;
@@ -301,19 +353,37 @@ export class Engine {
   }
 
   private updateBlock(): void {
-    const intensity = approach(
-      this.intensity,
+    this.baseIntensity = approach(
+      this.baseIntensity,
       this.targetIntensity,
       this.controlAlpha,
     );
-    const distance = approach(
-      this.distance,
-      this.targetDistance,
-      this.controlAlpha,
-    );
+    const t = this.startSec + this.timeSec;
+    const timeline = this.timeline;
+    const segment = timeline?.at(t);
+    let intensity = this.baseIntensity,
+      targetDistance = this.targetDistance;
+    let targetCutoff = this.targetCutoff,
+      m = 1,
+      gust = 0.5;
+    this.headroom = HEADROOM;
+    this.stormGain = 1;
+    if (timeline && segment) {
+      this.headroom = DIRECTED_HEADROOM;
+      m = timeline.curve("intensity", t, segment);
+      gust = timeline.curve("gust", t, segment);
+      this.stormGain = profileGain(m);
+      intensity = this.liveIntensity(t, m);
+      const offset = timeline.curve("distance", t, segment);
+      if (offset !== 0) {
+        targetDistance = Math.max(0, Math.min(1, targetDistance + offset));
+        targetCutoff = distanceCutoff(targetDistance);
+      }
+    }
+    const distance = approach(this.distance, targetDistance, this.controlAlpha);
     const width = approach(this.width, this.targetWidth, this.controlAlpha);
     const tone = approach(this.tone, this.targetTone, this.controlAlpha);
-    const cutoff = approach(this.cutoff, this.targetCutoff, this.cutoffAlpha);
+    const cutoff = approach(this.cutoff, targetCutoff, this.cutoffAlpha);
     const initialize = this.frame === 0;
     const alpha = initialize ? 1 : this.controlAlpha;
     const cutoffAlpha = initialize ? 1 : this.cutoffAlpha;
@@ -338,7 +408,7 @@ export class Engine {
     this.reverb.block();
     const previousGust = this.wind.gust;
     if (!this.solo || this.solo === "wind") {
-      this.wind.block(this.frame, alpha, cutoffAlpha);
+      this.wind.block(this.frame, alpha, cutoffAlpha, m, gust, !!segment);
       for (let i = 0; i < BLOCK; i++) this.windBuffer[i] = this.wind.next();
     }
     if (this.solo !== "wind")
@@ -438,6 +508,32 @@ export class Engine {
     this.sideGain = sideGain;
   }
 
+  private updateNextCandidate(): void {
+    const candidate = this.timeline?.peek();
+    this.nextCandidateFrame = candidate
+      ? Math.round((candidate.t - this.startSec) * this.rate)
+      : Infinity;
+  }
+
+  private dispatchCandidates(): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    let candidate = timeline.peek();
+    while (candidate && this.nextCandidateFrame <= this.frame) {
+      if (candidate.type === "lightning")
+        this.offerStrike(candidate, candidate.t - this.startSec);
+      else
+        this.wind.offer(
+          candidate,
+          this.nextCandidateFrame,
+          timeline.curve("intensity", candidate.t),
+        );
+      timeline.advance();
+      this.updateNextCandidate();
+      candidate = timeline.peek();
+    }
+  }
+
   render(left: Float32Array, right: Float32Array, frames: number): void {
     if (
       !Number.isInteger(frames) ||
@@ -450,17 +546,24 @@ export class Engine {
     while (offset < frames) {
       const position = this.frame % BLOCK;
       if (position === 0) this.updateBlock();
-      const count = Math.min(frames - offset, BLOCK - position);
+      if (this.nextCandidateFrame <= this.frame) this.dispatchCandidates();
+      const count = Math.min(
+        frames - offset,
+        BLOCK - position,
+        this.nextCandidateFrame - this.frame,
+      );
       const end = offset + count;
-      if (this.solo !== "wind")
-        this.thunder.render(this.frame, position, count, this.envMid.crackGain);
-      let n = position;
-      while (offset < end) {
-        if (this.solo === "wind") {
+      const { headroom, stormGain } = this;
+      if (this.solo === "wind") {
+        for (let i = position; offset < end; offset++, i++) {
           left[offset] = right[offset] = limit(
-            this.mid.master(this.windBuffer[n++]),
+            this.mid.master(this.windBuffer[i]) * stormGain,
+            headroom,
           );
-        } else {
+        }
+      } else {
+        this.thunder.render(this.frame, position, count, this.envMid.crackGain);
+        for (let n = position; offset < end; offset++, n++) {
           const thunderMid = this.envMid.thunder(
             (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
           );
@@ -479,19 +582,26 @@ export class Engine {
           const side = this.side.master(
             this.drySide[n] + thunderSide + this.reverb.side * this.width,
           );
-          n++;
-          left[offset] = limit(mid + side);
-          right[offset] = limit(mid - side);
+          left[offset] = limit((mid + side) * stormGain, headroom);
+          right[offset] = limit((mid - side) * stormGain, headroom);
         }
-        offset++;
       }
       this.frame += count;
     }
   }
 
-  pushTimeline(_chunk: TimelineChunk): void {}
-  dropTimelineAfter(_tSec: number): void {}
-  setQuietWindows(_windows: [number, number][]): void {}
+  pushTimeline(chunk: TimelineChunk): void {
+    this.timeline ??= new Timeline(this.seed);
+    this.timeline.push(chunk, this.startSec + this.timeSec);
+    this.updateNextCandidate();
+  }
+  dropTimelineAfter(tSec: number): void {
+    this.timeline?.dropAfter(tSec);
+    this.updateNextCandidate();
+  }
+  setQuietWindows(windows: [number, number][]): void {
+    this.quietWindows = windows.map(([start, end]) => [start, end]);
+  }
   drainEvents(out: EngineEvent[]): number {
     return this.events.drain(out, this.frame) + this.thunder.drain(out);
   }

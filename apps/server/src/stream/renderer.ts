@@ -35,8 +35,12 @@ export class SceneRenderer implements StreamRenderer {
     private events: EventSource = new DirectorEventSource(scene, startSec),
   ) {
     if (!validStartTime(startSec)) throw new RangeError("Invalid scene time");
-    this.engine = new Engine({ sampleRate: SAMPLE_RATE, seed: scene.seed });
-    this.engine.setScene(scene);
+    this.engine = new Engine({
+      sampleRate: SAMPLE_RATE,
+      seed: scene.seed,
+      startSec,
+    });
+    this.engine.setScene(scene, 0);
   }
 
   startMp3() {

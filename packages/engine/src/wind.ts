@@ -1,5 +1,5 @@
 // Wind noise, resonances, leaf rustle and gust envelopes.
-import type { Scene } from "../../scene/src/index";
+import type { GustCandidate, Scene } from "../../scene/src/index";
 import { Biquad } from "./dsp/biquad";
 import { Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
@@ -84,12 +84,34 @@ export class WindBus {
     this.coupling = setting(patch.director?.windCoupling, this.coupling);
   }
 
+  offer(candidate: GustCandidate, frame: number, m: number) {
+    if (candidate.u < clamp(0.6 * this.gustiness * m)) {
+      this.envelope(
+        frame,
+        candidate.amp,
+        candidate.rise * this.rate,
+        candidate.fall * this.rate,
+      );
+    }
+  }
+
+  private envelope(frame: number, amp: number, rise: number, fall: number) {
+    if (this.active === this.envelopes.length) return;
+    const envelope = this.envelopes[this.active++];
+    envelope.start = frame;
+    envelope.amp = amp;
+    envelope.rise = rise;
+    envelope.fall = fall;
+    this.events.emit("gust", frame);
+  }
+
   block(
     frame: number,
     controlAlpha: number,
     cutoffAlpha: number,
     m = 1,
     gustCurve = 0.5,
+    directed = false,
   ): void {
     while (this.nextCandidate <= frame) {
       const accepted =
@@ -97,14 +119,7 @@ export class WindBus {
       const amp = 0.3 + 0.7 * this.candidates.uniform();
       const rise = this.rate * (1 + 2 * this.candidates.uniform());
       const fall = this.rate * (2 + 4 * this.candidates.uniform());
-      if (accepted && this.active < this.envelopes.length) {
-        const envelope = this.envelopes[this.active++];
-        envelope.start = frame;
-        envelope.amp = amp;
-        envelope.rise = rise;
-        envelope.fall = fall;
-        this.events.emit("gust", frame);
-      }
+      if (!directed && accepted) this.envelope(frame, amp, rise, fall);
       this.nextCandidate += Math.max(
         1,
         this.candidates.exponential(12 * this.rate),
@@ -114,6 +129,7 @@ export class WindBus {
     for (let i = this.active - 1; i >= 0; i--) {
       const envelope = this.envelopes[i];
       const age = frame - envelope.start;
+      if (age < 0) continue;
       const shape = Math.min(
         age / envelope.rise,
         1 - (age - envelope.rise) / envelope.fall,
