@@ -7,6 +7,7 @@ import {
 } from "../packages/engine/src/index";
 import {
   clampScene,
+  createDefaultScene,
   getPreset,
   PARAMS,
   type Parameter,
@@ -16,6 +17,7 @@ import { centroid, levels } from "./audio-analysis";
 
 type RenderOptions = {
   source: string;
+  solo?: EngineOptions["solo"];
   seconds: number;
   rate: number;
   seed?: number;
@@ -70,6 +72,16 @@ function parseArgs([source, ...args]: string[]): RenderOptions {
         options.quality = quality;
         break;
       }
+      case "--solo":
+        if (
+          value !== "ground" &&
+          value !== "water" &&
+          value !== "plants" &&
+          value !== "asphalt"
+        )
+          throw new Error("Unknown solo surface");
+        options.solo = value;
+        break;
       case "--out":
         options.out = value;
         break;
@@ -93,7 +105,10 @@ function parseArgs([source, ...args]: string[]): RenderOptions {
 }
 
 function render(options: RenderOptions): void {
-  const preset = getPreset(options.source);
+  const preset =
+    options.source === "default"
+      ? createDefaultScene(options.seed ?? 1)
+      : getPreset(options.source);
   let input: unknown = preset;
   if (!preset) {
     input = JSON.parse(readFileSync(options.source, "utf8"));
@@ -136,6 +151,7 @@ function render(options: RenderOptions): void {
     sampleRate: options.rate,
     seed: options.seed ?? normalized.seed,
     quality: options.quality,
+    solo: options.solo,
   });
   engine.setScene(normalized, 0);
   const frames = Math.round(options.seconds * options.rate);
@@ -158,7 +174,7 @@ if (import.meta.main) {
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     console.error(
-      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--set rain.intensity=0.8 ...]",
+      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo water|plants|asphalt|ground] [--set rain.intensity=0.8 ...]",
     );
     process.exitCode = 1;
   }
