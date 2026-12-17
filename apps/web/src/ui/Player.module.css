@@ -256,7 +256,7 @@
   scrollbar-width: thin;
   scrollbar-color: #74998c66 transparent;
 }
-.app .cards button {
+.cards button {
   scroll-snap-align: start;
   flex: 0 0 157px;
   text-align: left;
