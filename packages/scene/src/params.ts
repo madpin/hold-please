@@ -93,11 +93,14 @@ export const PARAMS = {
   },
   thunder: {
     rate: number("Rate", 0, 12, 1, "strikes/min"),
-    distance: number("Distance", 0.1, 40, 3, "km"),
-    spread: number("Spread", 0, 1, 0.5),
-    power: number("Power", 0, 1, 0.6),
-    roll: number("Roll", 0, 1, 0.5),
-    delayMode: choice("Sound delay", ["realistic", "compressed"], "realistic"),
+    distance: { ...number("Distance", 0.1, 40, 3, "km"), available: true },
+    spread: { ...number("Spread", 0, 1, 0.5), available: true },
+    power: { ...number("Power", 0, 1, 0.6), available: true },
+    roll: { ...number("Roll", 0, 1, 0.5), available: true },
+    delayMode: {
+      ...choice("Sound delay", ["realistic", "compressed"], "realistic"),
+      available: true,
+    },
   },
   wind: {
     speed: number("Speed", 0, 1, 0.2),
@@ -117,7 +120,10 @@ export const PARAMS = {
       ["auto", "field", "street", "forest", "room", "car", "none"],
       "auto",
     ),
-    temperature: number("Temperature", -10, 40, 15, "°C"),
+    temperature: {
+      ...number("Temperature", -10, 40, 15, "°C"),
+      available: true,
+    },
     reverb: number("Reverb", 0, 1, 0.5),
   },
   director: {
