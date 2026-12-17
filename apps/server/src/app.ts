@@ -27,6 +27,7 @@ import {
   validEndpointKey,
 } from "./llm/safe-fetch";
 import { describeScene, sharePage } from "./metadata";
+import { createNlRoute } from "./nl/route";
 import { clientIP, createLimiter } from "./rate-limit";
 import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
 
@@ -63,6 +64,9 @@ type Options = {
   fetch?: ExchangeFetch;
   allowPrivateLlmHosts?: boolean;
   resolveEndpoint?: EndpointDeps["resolve"];
+  nlTimeoutMs?: number;
+  llmFallbackDaily?: number;
+  endpointCa?: string;
   exchangeTimeoutMs?: number;
   now?: () => number;
 };
@@ -87,6 +91,9 @@ export function createApp({
   fetch: fetcher = fetch,
   allowPrivateLlmHosts = false,
   resolveEndpoint,
+  nlTimeoutMs,
+  llmFallbackDaily = 40,
+  endpointCa,
   exchangeTimeoutMs = 15000,
   now = Date.now,
 }: Options) {
@@ -126,6 +133,10 @@ export function createApp({
     error(context, 500, "internal_error", "Internal server error"),
   );
   app.use("/api/llm/*", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    await next();
+  });
+  app.use("/api/nl", async (context, next) => {
     context.header("Cache-Control", "no-store");
     await next();
   });
@@ -172,6 +183,27 @@ export function createApp({
       await next();
     };
   }
+
+  const nlLimit = createLimiter(20, 3600000, now);
+  const nl = createNlRoute({
+    db,
+    now,
+    cookies,
+    models: llmModels,
+    origin: publicUrl.origin,
+    fetcher,
+    endpoint: {
+      allowPrivateLlmHosts,
+      resolve: resolveEndpoint,
+      ca: endpointCa,
+    },
+    timeoutMs: nlTimeoutMs,
+    daily: llmFallbackDaily,
+    key: openrouterApiKey,
+  });
+  app.post("/api/nl", limit(nlLimit), (context) =>
+    nl.handle(context, ip(context)),
+  );
 
   app.post(
     "/api/scenes",
@@ -414,6 +446,8 @@ export function createApp({
   return Object.assign(app, {
     stopTimers() {
       clearInterval(retention);
+      nl.stop();
+      nlLimit.stop();
       connectLimit.stop();
       exchangeLimit.stop();
       saveLimit.stop();

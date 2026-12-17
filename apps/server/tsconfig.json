@@ -8,7 +8,7 @@
     "rootDir": ".",
     "outDir": "dist/types"
   },
-  "include": ["src", "package.json"],
+  "include": ["src", "scripts", "package.json"],
   "references": [
     { "path": "../../packages/engine" },
     { "path": "../../packages/scene" }

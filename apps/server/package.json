@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "nl-eval": "bun scripts/nl-eval.ts",
     "dev": "sh -c 'DATA_DIR=\"${DATA_DIR-../../.data}\" exec bun --watch src/server.ts'",
     "build": "bun build src/server.ts --target=bun --minify --outfile=dist/server.js"
   },

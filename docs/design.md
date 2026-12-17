@@ -705,7 +705,7 @@ All JSON, UTF-8. Errors are `{ "error": { "code": string, "message": string } }`
 | `POST /api/scenes` | `{ scene }` (≤ 8 KB) | `201 {id, url:"/s/k3F9xQ2m", shareUrl:"https://hold-please.madpin.dev/s/k3F9xQ2m", created:true}`; `200` with `created:false` for an existing hash | body 16 KB, 20/h per IP |
 | `GET /api/scenes/:id` | – | `{ id, scene }`, `ETag` | `Cache-Control: public, max-age=31536000, immutable`; 120/min |
 | `POST /api/director/timeline` | `{ dv, slice:{seed, evolution, arcMin, loop}, fromSec, durSec }` (`durSec` ≤ 600, `fromSec` ≥ 0) | `TimelineChunk`; `409 director_version` | body 1 KB, 120/min |
-| `POST /api/nl` | `{ prompt, scene? }` + the `hp_llm` cookie | `{ scene, clamped: string[], model, usage? }` | body 4 KB, prompt ≤ 500 chars, 20/h per IP |
+| `POST /api/nl` | `{ prompt, base? }` (alias `scene`) + the `hp_llm` cookie | `{ scene, source, model, clamped: string[], usage? }` | body 4 KB, prompt ≤ 500 chars, 20/h per IP |
 | `GET /api/llm/status` | – | `{ connected, provider, model?, host?, source:"user"\|"server"\|"none" }` | |
 | `POST /api/llm/openrouter/exchange` | `{ code, verifier }` | `200 {connected:true}` + `Set-Cookie: hp_llm` | 10/h per IP |
 | `POST /api/llm/connect` | `{ baseUrl, key, model }` | `200 {connected:true}` + `Set-Cookie: hp_llm`; 400 for a blocked URL | 10/h per IP |
@@ -960,6 +960,8 @@ The server calls `POST https://openrouter.ai/api/v1/chat/completions` with `Auth
 - The server merges the answer onto the defaults, clamps every number to its range, strips unknown keys, and sets `v` and a fresh `seed`.
 - Capability ladder, per connection: (1) `response_format: {type:"json_schema", json_schema:{name:"scene", strict:true, schema}}`, and for OpenRouter `provider: {require_parameters: true}` so requests route only to endpoints that support it ([structured outputs](https://openrouter.ai/docs/features/structured-outputs)); (2) if the endpoint rejects `response_format` with a 400, `response_format: {type:"json_object"}` with the schema described in the system prompt; (3) if that is rejected too, prompt-only. In modes 2 and 3 the reply goes through a tolerant parser: strip code fences, take the first balanced `{…}` (string-aware brace matching), `JSON.parse`. The mode that worked is sealed back into the cookie (kept in memory for the server fallback key) so later calls skip the probing. On OpenRouter every rung also sends the model list, reasoning setting, token limit and healing plugin of 9.5.
 
+The route uses `Cache-Control: no-store`. Input errors use `invalid_request` (400) or `body_too_large` (413). A missing connection or rejected user key returns 401. Upstream payment, rate-limit and timeout errors return 402, 429 and 504. Missing endpoints and other upstream failures return 502. Exhausting the shared daily budget returns `429 fallback_quota_exhausted` with the seconds until UTC midnight.
+
 ### 9.2 Key handling
 
 The OpenRouter docs say to store the key encrypted server-side or in a keychain and never to persist it in `localStorage`, `sessionStorage`, IndexedDB or cookies readable by JavaScript. The design needs no accounts and stores no keys on the server, so the key lives in a **sealed `HttpOnly` cookie**:
@@ -1028,7 +1030,7 @@ The list comes from OpenRouter's model list of 2026-12-17 (17 zero-priced models
 
 **Churn.** The free text models with structured output in the snapshot were all created between 2026-08 and 2026-12, so ids can disappear within weeks. The list is configuration, tried in order. OpenRouter also publishes `~…-latest:free` aliases (for example `~z-ai/glm-latest:free`, currently GLM-5.3). Keeping the list current is open question Q4.
 
-**Eval.** J9c runs about 20 prompts through the real zod schema (`strict: true`, `require_parameters: true`) against every model in the list. The list is ordered by schema-valid rate, then by p50 latency, and the result is recorded in this section. TODO: results table after J9c.
+**Eval.** J9c runs about 20 prompts through the real zod schema (`strict: true`, `require_parameters: true`) against every model in the list. The list is ordered by schema-valid rate, then by p50 latency, and the result is recorded in this section. Model results pending a key (script: `apps/server/scripts/nl-eval.ts`).
 
 
 ## 10. Frontend

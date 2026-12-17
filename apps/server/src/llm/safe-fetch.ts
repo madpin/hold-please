@@ -106,7 +106,8 @@ export async function safeFetch(
           }
           const status = res.statusCode ?? 0;
           if (status >= 300 && status < 400) return fail("redirect");
-          if (status < 200 || status >= 300) return fail("upstream");
+          if (status < 200 || status > 599 || (status >= 400 && !suffix))
+            return fail("upstream");
           if (Number(res.headers["content-length"]) > LIMIT)
             return fail("too_large");
           // Refuse unsolicited encodings before any decompression can expand them.
@@ -130,7 +131,12 @@ export async function safeFetch(
             resolve(
               new Response(
                 status === 204 || status === 205 ? null : Buffer.concat(chunks),
-                { status },
+                {
+                  status,
+                  headers: res.headers["retry-after"]
+                    ? { "Retry-After": res.headers["retry-after"] }
+                    : {},
+                },
               ),
             ),
           );
