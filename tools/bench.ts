@@ -1,4 +1,5 @@
 // Render throughput for default, worst-case and thunder scenes at both target sample rates.
+import { DropBus } from "../packages/engine/src/drops/bus";
 import { Engine, resolveStrike } from "../packages/engine/src/index";
 import { createDefaultScene } from "../packages/scene/src/index";
 
@@ -7,39 +8,76 @@ const seconds = 60;
 const left = new Float32Array(block);
 const right = new Float32Array(block);
 const scene = createDefaultScene(1);
-for (const scenario of ["default", "worst"]) {
-  if (scenario === "worst") {
+for (const scenario of ["default", "all surfaces"]) {
+  if (scenario === "all surfaces") {
     Object.assign(scene.rain, {
       intensity: 1,
       closeness: 1,
       distance: 0,
       dropSize: 0.5,
     });
-    Object.assign(scene.surfaces, { water: 1, plants: 1, asphalt: 1 });
+    for (const name of Object.keys(
+      scene.surfaces,
+    ) as (keyof typeof scene.surfaces)[])
+      scene.surfaces[name] = 1;
   }
 
   for (const sampleRate of [44100, 48000]) {
     const engine = new Engine({ sampleRate, seed: scene.seed });
     engine.setScene(scene, 0);
     for (let i = 0; i < 2048; i++) engine.render(left, right, block);
-    const total = seconds * sampleRate;
-    const cpuStart = process.cpuUsage();
+    const blocks = Math.ceil((seconds * sampleRate) / block);
     const start = performance.now();
-    for (let remaining = total; remaining > 0; remaining -= block) {
-      engine.render(left, right, Math.min(block, remaining));
-    }
+    for (let i = 0; i < blocks; i++) engine.render(left, right, block);
     const ms = performance.now() - start;
-    const cpu = process.cpuUsage(cpuStart);
-    const cpuPercent = (cpu.user + cpu.system) / (seconds * 10000);
-    const msPerBlock = (ms * block) / total;
-    const localBudgetMs = (1000 * block) / sampleRate;
+    const budget = (1000 * block) / sampleRate;
+    const speed = (blocks * budget) / ms;
+
+    // Sample thread CPU separately so timer overhead does not inflate throughput.
+    let cpuSum = 0;
+    let cpuWorst = 0;
+    for (let i = 0; i < blocks; i++) {
+      const before = process.threadCpuUsage();
+      engine.render(left, right, block);
+      const cpu = process.threadCpuUsage(before);
+      const cpuMs = (cpu.user + cpu.system) / 1000;
+      cpuSum += cpuMs;
+      cpuWorst = Math.max(cpuWorst, cpuMs);
+    }
+    const cpuMean = cpuSum / blocks;
     console.log(
-      `${scenario} | ${sampleRate} Hz | ${((1000 * seconds) / ms).toFixed(1)}x real time | ${msPerBlock.toFixed(4)} ms/block | ${((100 * msPerBlock) / localBudgetMs).toFixed(2)}% of native block | CPU ${cpuPercent.toFixed(2)}%`,
+      `${scenario} | ${sampleRate} Hz | ${speed.toFixed(1)}x real time | thread CPU mean ${cpuMean.toFixed(4)} ms/block (${((100 * cpuMean) / budget).toFixed(2)}%) | worst ${cpuWorst.toFixed(4)} ms/block (${((100 * cpuWorst) / budget).toFixed(2)}%)`,
     );
-    if (scenario === "default" && (seconds * 1000) / ms < 40)
-      process.exitCode = 1;
+    if (speed < (scenario === "default" ? 40 : 30)) process.exitCode = 1;
   }
 }
+
+// Compare the largest bank including scheduling, without the bed or master.
+const densityTrials = [[], []] as [number[], number[]];
+const trialBlocks = 7500;
+for (let run = 0; run < 6; run++) {
+  for (const setting of [run % 2, 1 - (run % 2)]) {
+    const intensity = setting === 0 ? 0.2 : 1;
+    const drops = new DropBus(48000, 1, 2, "metal");
+    drops.configure({ rain: { closeness: 1 } });
+    const cpuStart = process.threadCpuUsage();
+    for (let b = 0; b < trialBlocks; b++)
+      drops.block(b * block, intensity, 0, 0.7, 1);
+    const cpu = process.threadCpuUsage(cpuStart);
+    if (run > 0)
+      densityTrials[setting].push(
+        (cpu.user + cpu.system) / (1000 * trialBlocks),
+      );
+  }
+}
+const [sparse, dense] = densityTrials.map(
+  (times) => times.sort((a, b) => a - b)[2],
+);
+const delta = (dense / sparse - 1) * 100;
+console.log(
+  `metal bank + scheduler | 48000 Hz | intensity 0.2: ${sparse.toFixed(4)} ms/block | 1.0: ${dense.toFixed(4)} ms/block | ${delta.toFixed(1)}% CPU difference (median of 5 trials)`,
+);
+if (Math.abs(delta) > 15) process.exitCode = 1;
 
 for (const sampleRate of [44100, 48000]) {
   const engine = new Engine({ sampleRate, seed: 1 });
