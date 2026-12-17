@@ -13,6 +13,8 @@
     "lint": "biome check . && bun lint/boundaries.ts",
     "format": "biome format --write .",
     "typecheck": "tsc -b",
+    "render": "bun tools/render.ts",
+    "bench": "bun tools/bench.ts",
     "test": "bun test",
     "build": "bun run --filter @hold-please/web build && bun run --filter @hold-please/server build"
   },

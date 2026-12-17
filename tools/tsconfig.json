@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["bun"]
+  },
+  "include": ["*.ts", "../tests/audio/*.ts", "../packages/engine/test/*.ts"],
+  "references": [
+    { "path": "../packages/engine" },
+    { "path": "../packages/scene" }
+  ]
+}
