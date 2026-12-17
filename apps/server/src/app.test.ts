@@ -114,6 +114,7 @@ test("serves the health endpoint, the SPA and static assets with appropriate cac
     version,
     db: true,
     renders: 0,
+    listeners: 0,
   });
 
   for (const path of [
@@ -606,4 +607,63 @@ test("static serving never escapes the web root or serves dotfiles", async () =>
     isolated.stopTimers();
     await rm(base, { recursive: true, force: true });
   }
+});
+
+test("rejects unavailable formats, invalid options and missing saved scenes", async () => {
+  for (const [path, status, code] of [
+    ["12345678?f=ogg", 400, "bad_format"],
+    ["12345678?f=opus", 406, "format_unavailable"],
+    ["12345678?t=-1", 400, "bad_request"],
+    ["12345678?t=Infinity", 400, "bad_request"],
+    ["12345678?t=1e200", 400, "bad_request"],
+    ["12345678?seed=4294967296", 400, "bad_request"],
+    ["12345678?sleepMin=4", 400, "bad_request"],
+    ["12345678?sleepMin=481", 400, "bad_request"],
+    ["bad.mp3", 404, "not_found"],
+    ["12345678", 404, "not_found"],
+  ] as const) {
+    const result = await app.request(`/stream/${path}`);
+    expect(result.status).toBe(status);
+    expect(await result.json()).toMatchObject({ error: { code } });
+  }
+  const limited = await app.request("/stream/12345678");
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("Retry-After")).toBe("6");
+});
+
+test("serves shared MP3 responses, reports listener counts and enforces the render cap", async () => {
+  const { id } = (await (
+    await post({ seed: 9, name: "Räin\r\nCity" })
+  ).json()) as { id: string };
+  const path = `/stream/${id}`;
+  const health = async () => (await app.request("/healthz")).json();
+  const head = await app.request(path, { method: "HEAD" });
+  expect(head.status).toBe(200);
+  expect(await health()).toMatchObject({ renders: 0, listeners: 0 });
+
+  const abort = new AbortController();
+  const first = await app.request(`${path}?t=30.25&sleepMin=5`, {
+    signal: abort.signal,
+  });
+  const alias = await app.request(`${path}.mp3?t=1800&seed=9`);
+  for (const stream of [first, alias]) {
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get("Content-Type")).toBe("audio/mpeg");
+    expect(stream.headers.get("Cache-Control")).toBe("no-store");
+    expect(stream.headers.get("X-Accel-Buffering")).toBe("no");
+    expect(stream.headers.get("icy-name")).toBe("hold-please R inCity");
+    expect(stream.headers.has("Content-Length")).toBe(false);
+    expectSecurity(stream);
+  }
+  expect(await health()).toMatchObject({ renders: 1, listeners: 2 });
+  const other = await app.request(`${path}?f=mp3&seed=10`);
+  expect(other.status).toBe(200);
+  const full = await app.request(`${path}?seed=11`);
+  expect(full.status).toBe(503);
+  expect(full.headers.get("Retry-After")).toBe("30");
+  expect(await full.json()).toMatchObject({ error: { code: "at_capacity" } });
+  abort.abort();
+  await alias.body?.cancel();
+  await other.body?.cancel();
+  expect(await health()).toMatchObject({ renders: 2, listeners: 0 });
 });

@@ -31,6 +31,8 @@ import { describeScene, sharePage } from "./metadata";
 import { createNlRoute } from "./nl/route";
 import { createLimiter } from "./rate-limit";
 import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
+import { BroadcastRegistry } from "./stream/broadcast";
+import { streamScene } from "./stream/route";
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const CSP =
@@ -58,6 +60,8 @@ type Env = {
   Variables: { body: unknown };
 };
 type Options = {
+  maxRenders?: number;
+  maxListeners?: number;
   webRoot: string;
   db: Database;
   publicUrl: URL;
@@ -148,6 +152,8 @@ function unsafeStaticPath(pathname: string) {
 }
 
 export function createApp({
+  maxRenders = 2,
+  maxListeners = 50,
   webRoot,
   db,
   publicUrl,
@@ -166,6 +172,8 @@ export function createApp({
 }: Options) {
   const app = new Hono<Env>();
   const scenes = createSceneStore(db, now);
+  const broadcasts = new BroadcastRegistry({ maxRenders, maxListeners });
+  const streamLimit = createLimiter(10, 60_000, now);
   const retention = startRetention(scenes);
   const saveLimit = createLimiter(20, 3_600_000, now);
   const cookies = createSessionCookies(secret, publicUrl, now);
@@ -258,7 +266,13 @@ export function createApp({
     context.header("Cache-Control", "no-store");
     try {
       db.query("SELECT id FROM scenes LIMIT 1").get();
-      return context.json({ ok: true, version, db: true, renders: 0 });
+      return context.json({
+        ok: true,
+        version,
+        db: true,
+        renders: broadcasts.renders,
+        listeners: broadcasts.listeners,
+      });
     } catch {
       return context.json({ ok: false, db: false }, 503);
     }
@@ -288,6 +302,10 @@ export function createApp({
       await next();
     };
   }
+
+  app.get("/stream/:id", limit(streamLimit, "stream"), (context) =>
+    streamScene(context, scenes, broadcasts, client(context).key),
+  );
 
   const nlLimit = createLimiter(20, 3600000, now);
   const nl = createNlRoute({
@@ -537,6 +555,8 @@ export function createApp({
 
   return Object.assign(app, {
     stopTimers() {
+      broadcasts.stop();
+      streamLimit.stop();
       clearInterval(retention);
       nl.stop();
       nlLimit.stop();

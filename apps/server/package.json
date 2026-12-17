@@ -9,8 +9,10 @@
     "build": "bun build src/server.ts --target=bun --minify --outfile=dist/server.js"
   },
   "dependencies": {
+    "@hold-please/engine": "workspace:*",
     "@hold-please/scene": "workspace:*",
     "hono": "4.13.24",
+    "wasm-media-encoders": "0.7.0",
     "zod": "4.1.13"
   }
 }

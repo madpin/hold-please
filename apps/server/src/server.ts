@@ -16,7 +16,7 @@ try {
     : join(import.meta.dir, "../../web/dist");
   const db = openDatabase(join(config.dataDir, "hold-please.db"));
   const app = createApp({ ...config, webRoot, db });
-  Bun.serve({
+  const server = Bun.serve({
     hostname: "0.0.0.0",
     port: config.port,
     // Bun's default is 128 MB; the largest route accepts 16 KB.
@@ -34,6 +34,15 @@ try {
       });
     },
   });
+  const shutdown = async () => {
+    process.off("SIGTERM", shutdown);
+    process.off("SIGINT", shutdown);
+    app.stopTimers();
+    await server.stop(true);
+    db.close();
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
   console.info(`hold-please listening on port ${config.port}`);
 } catch (error) {
   console.error(

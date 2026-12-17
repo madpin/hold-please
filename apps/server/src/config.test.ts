@@ -20,6 +20,8 @@ describe("parseConfig", () => {
     ]);
     expect(config.allowPrivateLlmHosts).toBe(false);
     expect(config.openrouterApiKey).toBeUndefined();
+    expect(config.maxRenders).toBe(2);
+    expect(config.maxListeners).toBe(50);
     expect(config.port).toBe(3000);
     expect(config.trustProxyHops).toBe(1);
     expect(config.dataDir).toBe("/data");
@@ -51,6 +53,8 @@ describe("parseConfig", () => {
     const config = parseConfig({
       NODE_ENV: "production",
       PORT: "3100",
+      MAX_RENDERS: "0",
+      MAX_LISTENERS: "7",
       TRUST_PROXY_HOPS: "2",
       DATA_DIR: "/mnt/data",
       PUBLIC_URL: "https://hold-please.madpin.dev",
@@ -67,6 +71,8 @@ describe("parseConfig", () => {
       allowPrivateLlmHosts: true,
       nodeEnv: "production",
       port: 3100,
+      maxRenders: 0,
+      maxListeners: 7,
       trustProxyHops: 2,
       dataDir: "/mnt/data",
       publicUrl: new URL("https://hold-please.madpin.dev"),
@@ -106,6 +112,11 @@ describe("parseConfig", () => {
       );
     },
   );
+
+  test.each(["MAX_RENDERS", "MAX_LISTENERS"])("validates %s", (key) => {
+    for (const value of ["", "-1", "1.5", "1e2", "9007199254740992"])
+      expect(() => parseConfig({ [key]: value })).toThrow(key);
+  });
 
   test("accepts zero trusted proxies", () => {
     expect(parseConfig({ TRUST_PROXY_HOPS: "0" }).trustProxyHops).toBe(0);
