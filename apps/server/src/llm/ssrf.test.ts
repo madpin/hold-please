@@ -90,9 +90,9 @@ test.each([
   "x.com:80",
   "x.com:8080",
   "x.com/path?",
-  "x.com/" + "x".repeat(2048),
+  `x.com/${"x".repeat(2048)}`,
 ])("rejects malformed or disallowed authority %s", (a) =>
-  expect(() => parseEndpointUrl("https://" + a, true)).toThrow(),
+  expect(() => parseEndpointUrl(`https://${a}`, true)).toThrow(),
 );
 test.each([
   "localhost",
@@ -105,13 +105,13 @@ test.each([
   "[::ffff:0808:0808]",
   "127.0.0.1#@good.com",
 ])("private host %s requires opt-in", (a) => {
-  expect(() => parseEndpointUrl("https://" + a)).toThrow("blocked");
-  expect(() => parseEndpointUrl("https://" + a, true)).not.toThrow();
+  expect(() => parseEndpointUrl(`https://${a}`)).toThrow("blocked");
+  expect(() => parseEndpointUrl(`https://${a}`, true)).not.toThrow();
 });
 test("parses HTTPS paths, permitted ports and fragments", () => {
   expect(() => parseEndpointUrl("http://x.com")).toThrow();
   for (const port of [443, 8443])
     expect(
-      parseEndpointUrl("https://EXAMPLE.com:" + port + "/v1#fragment").pathname,
+      parseEndpointUrl(`https://EXAMPLE.com:${port}/v1#fragment`).pathname,
     ).toBe("/v1");
 });

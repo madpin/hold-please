@@ -50,14 +50,25 @@ function ipv6(value: string) {
     return null;
   const bytes = new Uint8Array(16);
   const view = new DataView(bytes.buffer);
-  left.forEach((w, i) => view.setUint16(2 * i, parseInt(w, 16)));
-  right?.forEach((w, i) =>
-    view.setUint16(2 * (8 - right.length + i), parseInt(w, 16)),
-  );
+  for (const [i, word] of left.entries())
+    view.setUint16(2 * i, parseInt(word, 16));
+  if (right)
+    for (const [i, word] of right.entries())
+      view.setUint16(2 * (8 - right.length + i), parseInt(word, 16));
   return bytes;
 }
 
-const v4Ranges = [
+function networks(
+  parse: (value: string) => ArrayLike<number> | null,
+  ranges: [string, number][],
+) {
+  return ranges.map(([network, bits]) => {
+    const bytes = parse(network);
+    if (!bytes) throw new Error("Invalid network prefix");
+    return { bytes, bits };
+  });
+}
+const v4Ranges = networks(ipv4, [
   ["0.0.0.0", 8],
   ["10.0.0.0", 8],
   ["100.64.0.0", 10],
@@ -72,8 +83,8 @@ const v4Ranges = [
   ["203.0.113.0", 24],
   ["224.0.0.0", 4],
   ["240.0.0.0", 4],
-] as const;
-const v6Ranges = [
+]);
+const v6Ranges = networks(ipv6, [
   ["::", 96],
   ["::ffff:0:0", 96],
   ["64:ff9b::", 96],
@@ -85,7 +96,7 @@ const v6Ranges = [
   ["2001:db8::", 32],
   ["2001::", 32],
   ["100::", 64],
-] as const;
+]);
 
 function prefix(
   bytes: ArrayLike<number>,
@@ -104,9 +115,9 @@ export function addressFamily(address: string, allowPrivate = false): 4 | 6 {
   if (!bytes) throw new EndpointError("invalid_url");
   if (
     !allowPrivate &&
-    (v4
-      ? v4Ranges.some(([n, b]) => prefix(bytes, ipv4(n)!, b))
-      : v6Ranges.some(([n, b]) => prefix(bytes, ipv6(n)!, b)))
+    (v4 ? v4Ranges : v6Ranges).some((network) =>
+      prefix(bytes, network.bytes, network.bits),
+    )
   )
     throw new EndpointError("blocked_host");
   return v4 ? 4 : 6;
@@ -136,7 +147,7 @@ export function parseEndpointUrl(input: string, allowPrivate = false) {
       const labels = raw.split(".");
       if (
         raw.length > 253 ||
-        !/[a-z]/.test(labels.at(-1)!) ||
+        !/[a-z]/.test(labels[labels.length - 1]) ||
         labels.some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))
       )
         throw invalid();
@@ -148,5 +159,6 @@ export function parseEndpointUrl(input: string, allowPrivate = false) {
     }
   }
   url.hash = "";
+  if (url.href.replace(/\/+$/, "").length > 2048) throw invalid();
   return url;
 }
