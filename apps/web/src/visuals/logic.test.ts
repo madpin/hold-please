@@ -1,0 +1,72 @@
+// DOM-free checks for visual controls, timing and adaptation.
+/// <reference types="bun" />
+import { expect, test } from "bun:test";
+import { Flashes } from "./flash";
+import { daylight, defaults, normalize, palette } from "./params";
+import { QualityController } from "./quality";
+import { visualClock } from "./VisualClock";
+
+test("quality waits for sustained fast windows and resets on neutral timing", () => {
+  const q = new QualityController();
+  function frames(ms: number, count: number) {
+    for (let i = 0; i < count; i++) q.sample(ms, true);
+  }
+  frames(25, 80);
+  expect(q.stats.tier).toBe(1);
+  frames(10, 800);
+  frames(16, 125);
+  frames(10, 800);
+  expect(q.stats.tier).toBe(1);
+  frames(10, 200);
+  expect(q.stats.tier).toBe(2);
+  frames(16, 250);
+  expect(q.stats.tier).toBe(2);
+});
+test("auto quality retries tier 1 from tier 0 at 60 Hz, manual tier 0 stays", () => {
+  const q = new QualityController();
+  q.stats.tier = 0;
+  for (let i = 0; i < 2000; i++) q.sample(16.7, true);
+  expect(q.stats.tier as number).toBe(1);
+  const m = new QualityController();
+  m.stats.tier = 0;
+  for (let i = 0; i < 4000; i++) m.sample(16.7, false);
+  expect(m.stats.tier).toBe(0);
+});
+test("flash envelope, scheduled spacing and motion preference", () => {
+  const f = new Flashes();
+  for (const t of [0, 0.12, 0.34, 0.5, 0.68, 0.99]) f.add(t, 1, 0);
+  expect(f.value(0.005, false)).toBeCloseTo(0.5);
+  expect(f.value(0.01, true)).toBeCloseTo(0.3);
+  expect(f.value(0.13, false)).toBeLessThan(0.6);
+  expect(f.value(0.35, false)).toBeCloseTo(1);
+  expect(f.value(0.69, false)).toBeCloseTo(1);
+  expect(f.value(1, false)).toBeLessThan(0.1);
+  expect(f.value(1.2, false)).toBe(0);
+});
+test("palette interpolates and wraps at midnight", () => {
+  expect(palette(24)).toEqual(palette(0));
+  expect(palette(-2)).toEqual(palette(22));
+  expect(palette(2)[0]).toBeCloseTo((palette(0)[0] + palette(4)[0]) / 2);
+});
+test("normalized scene controls respect scene bounds", () => {
+  expect(
+    normalize({ intensity: 12, windDirection: -3, blur: NaN, timeOfDay: 28 }),
+  ).toEqual({ ...defaults, intensity: 1, windDirection: -1, timeOfDay: 24 });
+});
+test("visual clock reads its source on demand and subtracts latency", () => {
+  let t = 1;
+  const clock = visualClock(() => t, 0.1);
+  expect(clock()).toBe(0.9);
+  t++;
+  expect(clock()).toBe(1.9);
+  expect(visualClock()()).toBeCloseTo(performance.now() / 1000, 1);
+});
+
+test("daylight fades through sunrise and sunset and repeats daily", () => {
+  expect(daylight(2)).toBe(0);
+  expect(daylight(7)).toBe(0.5);
+  expect(daylight(12)).toBe(1);
+  expect(daylight(18)).toBe(0.5);
+  expect(daylight(-2)).toBe(daylight(22));
+  expect(daylight(31)).toBe(daylight(7));
+});

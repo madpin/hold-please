@@ -1,0 +1,26 @@
+/* Canvas and rain-streak fallback layers. */
+.hp-stage {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+}
+.hp-stage canvas,
+.hp-shore {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hp-shore {
+  background:
+    radial-gradient(ellipse at 76% 65%, #f0ab6966, transparent 9%),
+    radial-gradient(circle at 54% 66%, #e0b48d 0.3%, transparent 1.4%),
+    radial-gradient(circle at 75% 67%, #e8c69b 0.6%, transparent 2.2%),
+    radial-gradient(circle at 45% 64%, #86aebe 0.4%, transparent 1.5%),
+    linear-gradient(178deg, transparent 57%, #152b36aa 64%, #12232c 85%);
+  filter: blur(3px);
+}
+.hp-stage .rain {
+  z-index: 0;
+}
