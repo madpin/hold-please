@@ -14,6 +14,7 @@ export class QualityController {
     this.idle = 0;
   }
   sample(ms: number, auto: boolean) {
+    if (!Number.isFinite(ms) || ms <= 0) return;
     this.samples.push(ms);
     this.elapsed += ms;
     if (this.elapsed < 2000) return;
@@ -23,16 +24,17 @@ export class QualityController {
     s.frameMsP95 = this.samples[Math.ceil(this.samples.length * 0.95) - 1];
     // Tier 0 stops drawing, so 60 Hz timing can't earn an upgrade: retry tier 1
     // after a cooldown (a still-slow retry drops back within one window).
+    let retry = false;
     if (auto && s.tier === 0) {
       this.idle += this.elapsed;
       if (this.idle >= 30000) {
-        s.tier = 1;
+        retry = true;
         this.idle = 0;
       }
     } else this.idle = 0;
     this.fast = s.frameMsP95 < 12 ? this.fast + this.elapsed : 0;
     if (auto && s.frameMsP95 > 22 && s.tier > 0) s.tier = (s.tier - 1) as Tier;
-    if (auto && this.fast >= 10000) {
+    if (auto && (retry || this.fast >= 10000)) {
       s.tier = Math.min(2, s.tier + 1) as Tier;
       this.fast = 0;
     }

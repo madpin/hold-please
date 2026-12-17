@@ -25,7 +25,9 @@ void bead(inout vec3 field,vec2 local) {
   field=vec3(mix(field.xy,local,t),mix(field.z,d,t)-.28*t*(1.-t));
 }
 void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wipe) {
-  vec2 cell=p*scale+seed+layoutSeed,id=floor(cell);
+  vec2 cell=p*scale+seed+layoutSeed;
+  cell.x+=hash(vec2(floor(cell.y),seed));
+  vec2 id=floor(cell);
   float a=hash(id+seed), b=hash(id+6.2), c=hash(id+3.1);
   float life=fract(time*(.012+.022*b)+c);
   float size=(.047+.26*b*b*b)*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
@@ -44,7 +46,7 @@ void main() {
   vec2 p=uv*vec2(aspect,1.);
   vec3 field=vec3(0.,0.,4.);
   float cluster=(.68*noise(p*3.1+17.+layoutSeed)+.32*noise(p*9.7+layoutSeed));
-  float chance=clamp(pow(density,.68)*(smoothstep(.35,.68,cluster)*1.45+.36*pow(abs(uv.x*2.-1.),3.)),0.,1.);
+  float chance=clamp(pow(density,.68)*(.62+.52*cluster+.36*pow(abs(uv.x*2.-1.),3.)),0.,1.);
   #ifdef LITE
   float columns=clamp(floor(aspect*12.),3.,12.);
   #else
@@ -60,6 +62,9 @@ void main() {
   float dx=(fract(lane)-(.34+.32*b))*aspect/columns
            +.007*sin(p.y*(14.+a*10.)+id)+.0027*sin(p.y*49.+b*8.);
   float running=smoothstep(a-.07,a+.07,sqrt(density))*smoothstep(0.,.035,density);
+  #ifdef LITE
+  running*=step(0.,lane)*(1.-step(columns,lane));
+  #endif
   float base=.006+.007*b;
   float pickup=.74-b*.56;
   float captured=smoothstep(pickup-.025,pickup+.025,travel);
@@ -82,9 +87,11 @@ void main() {
     vec2 drop=vec2(dx,dy/(1.48+.38*cos(phase*6.283)))/(radius*running);
     drop.x*=1.+.48*clamp(drop.y,-.35,1.);
     bead(field,drop);
+    #ifndef LITE
     float leaderY=1.13-1.42*(.66*pickup+.34*travel);
     float leaderRadius=base*.82*(1.-captured)*running;
     if(leaderRadius>.0001) bead(field,vec2(dx,(p.y-leaderY)*.84)/leaderRadius);
+    #endif
     float grain=floor(p.y*66.+b);
     float remnant=(.0013+.0021*hash(vec2(id,grain)))*running*smoothstep(0.,.04,dy)*(1.-smoothstep(.15,tail,dy));
     bead(field,vec2(dx+.002*sin(grain), (fract(p.y*66.+b)-.5)/66.)/max(.0001,remnant));
@@ -114,7 +121,7 @@ void main() {
     vec2 q=field.xy;
     vec2 image=vec2(.5,.42)+(uv-vec2(.5))*.79-q*vec2(.24/aspect,.39)*(1.+.28*dot(q,q));
     vec3 lens=textureLod(scene,image,.45).rgb*4.;
-    lens.r=textureLod(scene,image-q*vec2(.005/aspect,.005),.45).r*4.;
+
     float rim=smoothstep(-.15,.0,d);
     float glint=exp(-dot((q-vec2(-.35,.49))*vec2(6.8,11.),(q-vec2(-.35,.49))*vec2(6.8,11.)));
     float crescent=exp(-abs(length(q+vec2(0.,.07))-.80)*14.)*smoothstep(.1,.82,-q.y);

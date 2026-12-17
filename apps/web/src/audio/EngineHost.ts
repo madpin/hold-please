@@ -2,11 +2,12 @@
 import type { EngineEvent } from "@hold-please/engine";
 import { player } from "../state/store";
 import type { RainGlass } from "../visuals/renderer";
+import { scheduleFlash } from "../visuals/schedule";
 import { mediaSession } from "./mediaSession";
 import { automate, hold } from "./outputGain";
 import { sleep } from "./sleep";
 import { LocalTimeline, TimelinePlayback } from "./timeline";
-import { bead, frameTime } from "./timing";
+import { bead } from "./timing";
 import url from "./worklet?worker&url";
 
 let ctx: AudioContext | undefined,
@@ -151,9 +152,11 @@ export async function play() {
           for (const e of data.events as EngineEvent[]) {
             if (e.type === "lightning") {
               probe.lastLightning = e;
-              visual.current?.flash(
-                e.energy * Math.max(0, 1 - e.distM / 40000),
-                frameTime(origin, e.frame, ctx?.sampleRate ?? 48000),
+              scheduleFlash(
+                visual.current,
+                e,
+                origin,
+                ctx?.sampleRate ?? 48000,
               );
             }
             if (e.type === "glassHit") {

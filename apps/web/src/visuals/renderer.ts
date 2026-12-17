@@ -1,6 +1,6 @@
 // Three-pass WebGL2 renderer and rain event bridge.
 
-import { Flashes } from "./flash";
+import { Flashes, type StrikeShape } from "./flash";
 import {
   clamp,
   daylight,
@@ -13,6 +13,7 @@ import {
 } from "./params";
 import { type Quality, QualityController, type Tier } from "./quality";
 import backdrop from "./shaders/backdrop.glsl?raw";
+import bloomSource from "./shaders/bloom.glsl?raw";
 import composite from "./shaders/composite.glsl?raw";
 import glassSource from "./shaders/glass.glsl?raw";
 import vertex from "./shaders/screen.glsl?raw";
@@ -21,7 +22,7 @@ import { visualClock } from "./VisualClock";
 export interface RainGlass {
   setParams(p: Partial<VisualParams>, crossfadeSec?: number): void;
   glassHit(x: number, size?: number): void;
-  flash(strength: number, at?: number): void;
+  flash(strength: number, at?: number, shape?: StrikeShape): void;
   setQuality(q: Quality): void;
   readonly stats: QualityController["stats"];
   pause(): void;
@@ -140,13 +141,14 @@ export function createRainGlass(
     lite = build(
       glassSource.replace("#version 300 es", "#version 300 es\n#define LITE"),
     ),
+    bloom = build(bloomSource),
     finish = build(composite);
+  const levels = Array.from({ length: 3 }, () => target(gl, false));
   const background = target(gl, true),
     surface = target(gl, false);
-  const clock = opts.clock ?? visualClock(),
-    reduced =
-      opts.reducedMotion ??
-      matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clock = opts.clock ?? visualClock();
+  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = () => opts.reducedMotion || preference.matches;
   const flashes = new Flashes(),
     controller = new QualityController(),
     stats = controller.stats;
@@ -191,6 +193,12 @@ export function createRainGlass(
     canvas.height = Math.max(2, Math.round(h * scale));
     background.size(canvas.width >> 1, canvas.height >> 1);
     surface.size(canvas.width, canvas.height);
+    for (const [i, level] of levels.entries()) {
+      level.size(
+        stats.tier === 2 ? Math.max(1, canvas.width >> (i + 1)) : 1,
+        stats.tier === 2 ? Math.max(1, canvas.height >> (i + 1)) : 1,
+      );
+    }
     if (benchmark) benchmarkTarget?.size(canvas.width, canvas.height);
   }
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -206,6 +214,7 @@ export function createRainGlass(
       "windDirection",
       "flash",
       "cloud",
+      "foliage",
     ] as const)
       params[key] += (targetParams[key] - params[key]) * alpha;
     colors = colors.map((c, i) => c + (goal[i] - c) * alpha);
@@ -215,10 +224,12 @@ export function createRainGlass(
     variant += (params.variant - variant) * alpha;
     day += (goalDay - day) * alpha;
     evening += (twilight(params.timeOfDay) - evening) * alpha;
-    const flash = flashes.value(now, reduced) * params.flash;
+    const flash = flashes.value(now, !!reduced()) * params.flash;
     gl.bindFramebuffer(gl.FRAMEBUFFER, background.fb);
     gl.viewport(0, 0, w >> 1, h >> 1);
     sky.use();
+    gl.uniform1i(sky.u("hasBolt"), Number(!!flashes.channel));
+    if (flashes.channel) gl.uniform1fv(sky.u("boltX[0]"), flashes.channel);
     gl.uniform3fv(sky.u("zenith"), colors.slice(0, 3));
     gl.uniform3fv(sky.u("horizon"), colors.slice(3));
     gl.uniform4fv(sky.u("shelter"), shelter);
@@ -228,6 +239,7 @@ export function createRainGlass(
       day,
       evening,
       variant,
+      foliage: params.foliage,
       cloud: params.cloud,
       strike: flash,
     }))
@@ -242,7 +254,7 @@ export function createRainGlass(
     for (const [k, v] of Object.entries({
       time: sim,
       aspect: w / h,
-      layoutSeed: listeners.indexOf(params.listener) * 13.7,
+      layoutSeed: variant * 39.7,
       density: params.intensity * params.glass,
       glass: params.glass,
       blur: params.blur,
@@ -257,15 +269,30 @@ export function createRainGlass(
     gl.uniform4fv(glass.u("hits[0]"), buffer);
     gl.uniform1i(glass.u("hitCount"), events.length);
     draw();
+    if (stats.tier === 2) {
+      bloom.use();
+      for (const [i, level] of levels.entries()) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, level.fb);
+        gl.viewport(0, 0, Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)));
+        gl.bindTexture(gl.TEXTURE_2D, i ? levels[i - 1].tex : surface.tex);
+        gl.uniform1i(bloom.u("prefilter"), Number(!i));
+        draw();
+      }
+    }
+    gl.viewport(0, 0, w, h);
     gl.bindFramebuffer(
       gl.FRAMEBUFFER,
       benchmark && benchmarkTarget ? benchmarkTarget.fb : null,
     );
     gl.bindTexture(gl.TEXTURE_2D, surface.tex);
     finish.use();
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, background.tex);
-    gl.uniform1i(finish.u("atmosphere"), 1);
+    gl.uniform1i(finish.u("bloomEnabled"), Number(stats.tier === 2));
+    gl.uniform1f(finish.u("strike"), flash);
+    levels.forEach((level, i) => {
+      gl.activeTexture(gl.TEXTURE1 + i);
+      gl.bindTexture(gl.TEXTURE_2D, level.tex);
+      gl.uniform1i(finish.u(`glow${i}`), i + 1);
+    });
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(finish.u("frame"), frame++);
     gl.uniform1f(finish.u("grain"), stats.tier === 2 ? 0.013 : 0.005);
@@ -278,7 +305,8 @@ export function createRainGlass(
     const dt = Math.min(0.05, delta / 1000);
     const now = clock();
     sim +=
-      Math.min(dt, Math.max(0, now - (lastClock ?? now))) * (reduced ? 0.5 : 1);
+      Math.min(dt, Math.max(0, now - (lastClock ?? now))) *
+      (reduced() ? 0.5 : 1);
     lastClock = now;
     const prev = stats.tier;
     if (benchmark) {
@@ -331,6 +359,15 @@ export function createRainGlass(
       params.variant = targetParams.variant;
       goal = palette(params.timeOfDay);
       goalDay = daylight(params.timeOfDay);
+      if (seconds === 0) {
+        colors = goal;
+        day = goalDay;
+        evening = twilight(params.timeOfDay);
+        variant = params.variant;
+        shelter = shelter.map((_, i) =>
+          Number(params.listener === listeners[i + 1]),
+        );
+      }
       fade = seconds;
     },
     glassHit(x, size = 0.5) {
@@ -343,8 +380,8 @@ export function createRainGlass(
         born: sim,
       });
     },
-    flash(strength, at = clock()) {
-      flashes.add(at, strength, clock());
+    flash(strength, at = clock(), shape) {
+      flashes.add(at, strength, clock(), shape);
     },
     setQuality(q) {
       if (mode === q) return;
@@ -360,7 +397,8 @@ export function createRainGlass(
       if (benchmark) benchmarkTarget?.dispose();
       dead = true;
       pause();
-      for (const p of [sky, full, lite, finish]) gl.deleteProgram(p.prog);
+      for (const p of built) gl.deleteProgram(p.prog);
+      for (const level of levels) level.dispose();
       background.dispose();
       surface.dispose();
     },

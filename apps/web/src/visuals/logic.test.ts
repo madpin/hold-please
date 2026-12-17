@@ -78,3 +78,50 @@ test("twilight grades sunrise and sunset independently across midnight", () => {
   expect(Math.abs(twilight(12))).toBe(0);
   expect(twilight(19.5)).toBe(0.5);
 });
+
+test("bursts, duplicate and reordered lightning respect neighboring onsets", () => {
+  const flashes = new Flashes();
+  for (const t of [2, 1.3, 1.3, 1.65, 1.5, 1.98, 2.01, 2.32, 2.34])
+    flashes.add(t, 1, 1);
+  for (const t of [1.3, 1.65, 2, 2.34])
+    expect(flashes.value(t + 0.01, false)).toBeCloseTo(1);
+  for (const t of [1.5, 1.98, 2.32])
+    expect(flashes.value(t + 0.01, false)).toBeLessThan(0.5);
+});
+test("multi-stroke decay shoulders never reverse or exceed the rise slope", () => {
+  for (const strokes of [1, 2, 3, 7]) {
+    const f = new Flashes();
+    f.add(0, 1, 0, { strokes, bearing: 0, distM: 2500, flashSeed: 12 });
+    let last = 0;
+    for (let ms = 1; ms <= 420; ms++) {
+      const v = f.value(ms / 1000, false);
+      expect(Math.abs(v - last)).toBeLessThanOrEqual(0.1000001);
+      if (ms > 10) expect(v).toBeLessThanOrEqual(last);
+      last = v;
+    }
+    f.value(0.01, false);
+    expect(f.channel?.length).toBe(17);
+    expect(f.value(0.01, true)).toBeCloseTo(0.3);
+    expect(f.channel).toBeUndefined();
+  }
+});
+
+test("late delivery cannot squeeze two visible onsets into a preview burst", () => {
+  const f = new Flashes();
+  f.add(1, 1, 1.2);
+  f.add(1.34, 1, 1.21);
+  expect(f.value(1.35, false)).toBeLessThan(0.05);
+});
+
+test("bolt geometry repeats by seed and cuts off at eight kilometers", () => {
+  const channel = (distM: number, flashSeed: number, bearing: number) => {
+    const f = new Flashes();
+    f.add(0, 1, 0, { distM, flashSeed, bearing, strokes: 2 });
+    f.value(0.01, false);
+    return f.channel;
+  };
+  expect(channel(7999, 1, 0)).toEqual(channel(7999, 1, 0));
+  expect(channel(7999, 1, 0)).not.toEqual(channel(7999, 2, 0));
+  expect(channel(7999, 1, -1)?.[0]).toBeCloseTo(0.1);
+  expect(channel(8000, 1, 0)).toBeUndefined();
+});
