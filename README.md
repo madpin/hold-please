@@ -33,7 +33,7 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `NODE_ENV`                | `development`                                                                                    | Set to `production` in the container                                                      |
 | `OPENROUTER_API_KEY`      | Unset                                                                                            | Optional server fallback key                                                              |
 | `LLM_MODELS`              | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names                                                      |
-| `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Reserved for custom LLM endpoints (0 or 1). Parsed and validated, not yet used            |
+| `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Set to 1 to allow private custom LLM hosts and addresses in trusted setups                |
 
 The LLM session cookie uses `Secure` when `PUBLIC_URL` is HTTPS. Local HTTP development omits that attribute.
 

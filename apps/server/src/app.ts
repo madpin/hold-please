@@ -13,13 +13,19 @@ import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "hono/bun";
 import { etag } from "hono/etag";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
 import { version } from "../package.json";
-import { createSessionCookies } from "./llm/cookie";
+import { createSessionCookies, SessionTooLarge } from "./llm/cookie";
 import {
   type ExchangeFetch,
   exchangeKey,
   exchangeRequest,
 } from "./llm/exchange";
+import {
+  type EndpointDeps,
+  validateEndpoint,
+  validEndpointKey,
+} from "./llm/safe-fetch";
 import { describeScene, sharePage } from "./metadata";
 import { clientIP, createLimiter } from "./rate-limit";
 import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
@@ -35,6 +41,16 @@ const PRESET_LIST = Object.entries(PRESETS).map(([id, scene]) => ({
   scene,
 }));
 
+const connectRequest = z.strictObject({
+  baseUrl: z.string(),
+  key: z.string().refine(validEndpointKey),
+  model: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((model) => model.trim().length > 0 && !/\p{Cc}/u.test(model)),
+});
+
 type Env = { Bindings: { socketAddress?: string } };
 type Options = {
   webRoot: string;
@@ -45,6 +61,8 @@ type Options = {
   llmModels: string[];
   openrouterApiKey?: string;
   fetch?: ExchangeFetch;
+  allowPrivateLlmHosts?: boolean;
+  resolveEndpoint?: EndpointDeps["resolve"];
   exchangeTimeoutMs?: number;
   now?: () => number;
 };
@@ -67,6 +85,8 @@ export function createApp({
   llmModels,
   openrouterApiKey,
   fetch: fetcher = fetch,
+  allowPrivateLlmHosts = false,
+  resolveEndpoint,
   exchangeTimeoutMs = 15000,
   now = Date.now,
 }: Options) {
@@ -75,6 +95,7 @@ export function createApp({
   const retention = startRetention(scenes);
   const saveLimit = createLimiter(20, 3_600_000, now);
   const cookies = createSessionCookies(secret, publicUrl, now);
+  const connectLimit = createLimiter(10, 3_600_000, now);
   const exchangeLimit = createLimiter(10, 3_600_000, now);
   const readLimit = createLimiter(120, 60_000, now);
   const ip = (context: Context<Env>) =>
@@ -258,6 +279,61 @@ export function createApp({
       }
     },
   );
+  app.post(
+    "/api/llm/connect",
+    limit(connectLimit),
+    bodyLimit({
+      maxSize: 4096,
+      onError: (context) =>
+        error(context, 413, "body_too_large", "Request body exceeds 4 KB"),
+    }),
+    async (context) => {
+      const input = connectRequest.safeParse(
+        await context.req.json().catch(() => null),
+      );
+      if (!input.success)
+        return error(
+          context,
+          400,
+          "invalid_request",
+          "Invalid connection request",
+        );
+      let url: URL;
+      try {
+        ({ url } = await validateEndpoint(input.data.baseUrl, {
+          allowPrivateLlmHosts,
+          resolve: resolveEndpoint,
+        }));
+      } catch {
+        return error(
+          context,
+          400,
+          "blocked_url",
+          "Endpoint URL is unavailable or blocked",
+        );
+      }
+      try {
+        const value = cookies.sealSession({
+          ...input.data,
+          baseUrl: url.href.replace(/\/+$/, ""),
+          provider: "custom",
+          mode: "json_schema",
+          iat: Math.floor(now() / 1000),
+        });
+        context.header("Set-Cookie", cookies.setCookie(value));
+        return context.json({ connected: true });
+      } catch (e) {
+        if (e instanceof SessionTooLarge)
+          return error(
+            context,
+            400,
+            "invalid_request",
+            "Invalid connection request",
+          );
+        throw e;
+      }
+    },
+  );
   app.get("/api/llm/status", (context) => {
     const session = cookies.openSession(context.req.header("Cookie"));
     if (session)
@@ -265,6 +341,9 @@ export function createApp({
         connected: true,
         source: "user",
         provider: session.provider,
+        ...(session.provider === "custom" && session.baseUrl
+          ? { host: new URL(session.baseUrl).hostname }
+          : {}),
         model: session.model,
       });
     if (openrouterApiKey)
@@ -335,6 +414,7 @@ export function createApp({
   return Object.assign(app, {
     stopTimers() {
       clearInterval(retention);
+      connectLimit.stop();
       exchangeLimit.stop();
       saveLimit.stop();
       readLimit.stop();
