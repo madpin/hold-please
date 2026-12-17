@@ -50,6 +50,7 @@ const available = new Set([
   "surfaces.plants",
   "surfaces.asphalt",
   "master.tone",
+  "thunder.rate",
   "thunder.distance",
   "thunder.spread",
   "thunder.power",
