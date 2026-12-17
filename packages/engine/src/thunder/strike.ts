@@ -41,14 +41,33 @@ export function acceptStrike(
 export function cutoff(meters: number) {
   return 6000 / (1 + 1.3 * pow(meters / 1000, 1.1)) + 90;
 }
+export function strikeResult(plan: ThunderPlan) {
+  return {
+    distM: 0,
+    energy: 0,
+    L: 0,
+    c: 0,
+    level: 0,
+    fc: 0,
+    crackShare: 0,
+    delaySec: 0,
+    bearing: 0,
+    pan: 0,
+    strokes: 0,
+    flashSeed: 0,
+    plan,
+  };
+}
 export function resolveStrike(
   candidate: LightningCandidate,
   scene: ThunderScene,
   tdist = 1,
   plan = new ThunderPlan(),
+  result = strikeResult(plan),
+  rng = new Rng(candidate.seed),
 ) {
   const { distance, spread, power, roll, delayMode } = scene.thunder;
-  const rng = new Rng(candidate.seed);
+  rng.reset(candidate.seed);
   const distM = clamp(
     distance * 1000 * tdist * exp2(((0.25 + 0.5 * spread) * candidate.z) / LN2),
     100,
@@ -65,19 +84,18 @@ export function resolveStrike(
   );
   const c = 331.3 + 0.606 * scene.env.temperature;
   plan.build(rng, distM, L, c, roll);
-  return {
-    distM,
-    energy,
-    L,
-    c,
-    level: power * energy * pow(1 + distM / 300, -0.9),
-    fc: cutoff(distM),
-    crackShare: 0.5 * clamp(1 - distM / 3000, 0, 1),
-    delaySec: plan.min / (delayMode === "compressed" ? 4 * c : c),
-    bearing: candidate.bearing,
-    pan: candidate.bearing * (1 - distM / 40000),
-    strokes: candidate.strokes,
-    flashSeed: candidate.seed,
-    plan,
-  };
+  result.distM = distM;
+  result.energy = energy;
+  result.L = L;
+  result.c = c;
+  result.level = power * energy * pow(1 + distM / 300, -0.9);
+  result.fc = cutoff(distM);
+  result.crackShare = 0.5 * clamp(1 - distM / 3000, 0, 1);
+  result.delaySec = plan.min / (delayMode === "compressed" ? 4 * c : c);
+  result.bearing = candidate.bearing;
+  result.pan = candidate.bearing * (1 - distM / 40000);
+  result.strokes = candidate.strokes;
+  result.flashSeed = candidate.seed;
+  result.plan = plan;
+  return result;
 }

@@ -1,5 +1,5 @@
 // Fixed-block stereo rain rendering and scene controls.
-import type { Scene } from "../../scene/src/index";
+import type { Scene, TimelineChunk } from "../../scene/src/index";
 import { DropBus } from "./drops/bus";
 import type { Solo } from "./drops/physics";
 import { Biquad } from "./dsp/biquad";
@@ -16,16 +16,17 @@ import {
   type LightningCandidate,
   type ThunderScene,
 } from "./thunder/strike";
+import { Timeline } from "./timeline";
 import { WindBus } from "./wind";
 
 const BLOCK = 128;
 const REFERENCE_LOSS = Math.sqrt(1 + 0.2 * pow(400, 0.25));
 const DEFAULT_RAMP = 0.5;
 type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
-type TimelineChunk = { t0: number; t1: number };
 
 export interface EngineOptions {
   sampleRate: number;
+  startSec?: number;
   seed: number;
   solo?: Solo | "wind";
   quality?: 0 | 1 | 2;
@@ -136,6 +137,11 @@ function finite(value: number | undefined, fallback: number): number {
 
 export class Engine {
   private readonly rate: number;
+  private readonly timeline: Timeline;
+  private readonly startSec: number;
+  private baseIntensity = 0.5;
+  private variability = 0.35;
+  private quietWindows: [number, number][] = [];
   private readonly mid: RainChannel;
   private readonly side: RainChannel;
   private readonly grains: ShotNoise;
@@ -202,20 +208,51 @@ export class Engine {
       candidate,
       this.thunderScene,
       Math.max(this.frame, Math.round(tFlashSec * this.rate)),
+      this.timeline.curve("tdist", this.startSec + tFlashSec),
+      this.quietWindows,
+      this.startSec,
     );
   }
-  offerStrike(candidate: LightningCandidate) {
-    return (
-      acceptStrike(candidate, this.thunderScene, this.intensity) &&
-      this.triggerStrike(candidate)
+  private liveIntensity(t: number) {
+    // The engine owns variability. The director supplies unit-depth wobble.
+    const m = this.timeline.curve("intensity", t);
+    return Math.max(
+      0,
+      Math.min(
+        1,
+        this.baseIntensity *
+          m *
+          (1 + 0.4 * this.variability * this.timeline.curve("wobble", t)),
+      ),
     );
   }
 
-  constructor({ sampleRate, seed, quality = 2, solo }: EngineOptions) {
+  offerStrike(
+    candidate: LightningCandidate,
+    flashSec = candidate.t ?? this.timeSec,
+  ) {
+    return (
+      acceptStrike(
+        candidate,
+        this.thunderScene,
+        this.liveIntensity(this.startSec + flashSec),
+      ) && this.triggerStrike(candidate, flashSec)
+    );
+  }
+
+  constructor({
+    sampleRate,
+    seed,
+    startSec = 0,
+    quality = 2,
+    solo,
+  }: EngineOptions) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
+    this.timeline = new Timeline(seed);
+    this.startSec = startSec;
     this.solo = solo;
     this.wind = new WindBus(sampleRate, seed, this.events);
     this.envMid = new EnvironmentChannel(sampleRate);
@@ -260,6 +297,7 @@ export class Engine {
       this.space === "auto" ? defaultSpaces[this.listener] : this.space,
     );
     this.targetWet = finite(patch.env?.reverb, this.targetWet);
+    this.variability = finite(patch.rain?.variability, this.variability);
     this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
     this.thunderScene.rain.intensity = this.targetIntensity;
     this.thunderScene.env.temperature = finite(
@@ -276,7 +314,7 @@ export class Engine {
     this.targetCutoff = distanceCutoff(this.targetDistance);
     if (this.frame === 0) {
       // Nothing has played yet, so there is no sound to ramp from.
-      this.intensity = this.targetIntensity;
+      this.baseIntensity = this.intensity = this.targetIntensity;
       this.distance = this.targetDistance;
       this.width = this.targetWidth;
       this.tone = this.targetTone;
@@ -301,19 +339,27 @@ export class Engine {
   }
 
   private updateBlock(): void {
-    const intensity = approach(
-      this.intensity,
+    this.baseIntensity = approach(
+      this.baseIntensity,
       this.targetIntensity,
       this.controlAlpha,
     );
-    const distance = approach(
-      this.distance,
-      this.targetDistance,
-      this.controlAlpha,
+    const t = this.startSec + this.timeSec;
+    const segment = this.timeline.at(t);
+    const intensity = this.liveIntensity(t);
+    const distanceOffset = this.timeline.curve("distance", t, segment);
+    const targetDistance = Math.max(
+      0,
+      Math.min(1, this.targetDistance + distanceOffset),
     );
+    const distance = approach(this.distance, targetDistance, this.controlAlpha);
     const width = approach(this.width, this.targetWidth, this.controlAlpha);
     const tone = approach(this.tone, this.targetTone, this.controlAlpha);
-    const cutoff = approach(this.cutoff, this.targetCutoff, this.cutoffAlpha);
+    const cutoff = approach(
+      this.cutoff,
+      distanceOffset === 0 ? this.targetCutoff : distanceCutoff(targetDistance),
+      this.cutoffAlpha,
+    );
     const initialize = this.frame === 0;
     const alpha = initialize ? 1 : this.controlAlpha;
     const cutoffAlpha = initialize ? 1 : this.cutoffAlpha;
@@ -338,7 +384,14 @@ export class Engine {
     this.reverb.block();
     const previousGust = this.wind.gust;
     if (!this.solo || this.solo === "wind") {
-      this.wind.block(this.frame, alpha, cutoffAlpha);
+      this.wind.block(
+        this.frame,
+        alpha,
+        cutoffAlpha,
+        this.timeline.curve("intensity", t, segment),
+        this.timeline.curve("gust", t, segment),
+        !!segment,
+      );
       for (let i = 0; i < BLOCK; i++) this.windBuffer[i] = this.wind.next();
     }
     if (this.solo !== "wind")
@@ -438,6 +491,25 @@ export class Engine {
     this.sideGain = sideGain;
   }
 
+  private dispatchCandidates(): number {
+    let candidate = this.timeline.peek();
+    while (candidate) {
+      const elapsed = candidate.t - this.startSec;
+      const frame = Math.round(elapsed * this.rate);
+      if (frame > this.frame) return frame;
+      if (candidate.type === "lightning") this.offerStrike(candidate, elapsed);
+      else
+        this.wind.offer(
+          candidate,
+          frame,
+          this.timeline.curve("intensity", candidate.t),
+        );
+      this.timeline.advance();
+      candidate = this.timeline.peek();
+    }
+    return Infinity;
+  }
+
   render(left: Float32Array, right: Float32Array, frames: number): void {
     if (
       !Number.isInteger(frames) ||
@@ -450,7 +522,12 @@ export class Engine {
     while (offset < frames) {
       const position = this.frame % BLOCK;
       if (position === 0) this.updateBlock();
-      const count = Math.min(frames - offset, BLOCK - position);
+      const next = this.dispatchCandidates();
+      const count = Math.min(
+        frames - offset,
+        BLOCK - position,
+        next - this.frame,
+      );
       const end = offset + count;
       if (this.solo !== "wind")
         this.thunder.render(this.frame, position, count, this.envMid.crackGain);
@@ -489,9 +566,15 @@ export class Engine {
     }
   }
 
-  pushTimeline(_chunk: TimelineChunk): void {}
-  dropTimelineAfter(_tSec: number): void {}
-  setQuietWindows(_windows: [number, number][]): void {}
+  pushTimeline(chunk: TimelineChunk): void {
+    this.timeline.push(chunk, this.startSec + this.timeSec);
+  }
+  dropTimelineAfter(tSec: number): void {
+    this.timeline.dropAfter(tSec);
+  }
+  setQuietWindows(windows: [number, number][]): void {
+    this.quietWindows = windows.map(([start, end]) => [start, end]);
+  }
   drainEvents(out: EngineEvent[]): number {
     return this.events.drain(out, this.frame) + this.thunder.drain(out);
   }
