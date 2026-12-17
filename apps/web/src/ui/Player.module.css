@@ -527,8 +527,10 @@
 .app[data-begun="false"] :global(.hp-stage) {
   filter: brightness(0.8);
 }
-.app :global(.hp-stage) {
-  transition: filter 1.6s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .app :global(.hp-stage) {
+    transition: filter 1.6s ease;
+  }
 }
 @media (max-width: 720px) {
   .panel[data-snap="1"] .details {

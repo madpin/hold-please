@@ -36,7 +36,10 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
       }
       if (data.type === "params") {
         this.scene = data.scene;
-        this.engine.setParams(data.patch, data.rampSec);
+        if (data.patch && "seed" in data.patch) {
+          this.engine = this.makeEngine();
+          this.ready = false;
+        } else this.engine.setParams(data.patch, data.rampSec);
       }
     };
   }

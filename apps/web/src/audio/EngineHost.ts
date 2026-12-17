@@ -17,7 +17,8 @@ let origin = 0,
   start = 0,
   timer = 0,
   busy = false,
-  tierTimer = 0;
+  tierTimer = 0,
+  seedTimer = 0;
 export const visual: { current: RainGlass | null } = { current: null };
 export const clock = () =>
   ctx
@@ -95,6 +96,16 @@ export async function play() {
       analyser = ctx.createAnalyser();
       buffer = new Float32Array(analyser.fftSize);
       node.connect(gain).connect(analyser).connect(ctx.destination);
+      ctx.onstatechange = () => {
+        if (busy || !ctx) return;
+        if (ctx.state === "running") {
+          if (player.getState().playing) envelope();
+        } else if (player.getState().playing) {
+          clearTimeout(timer);
+          player.setState({ playing: false, notice: "Paused" });
+          metadata();
+        }
+      };
       node.port.onmessage = ({ data }) => {
         if (data.type === "ready") origin = data.origin;
         if (data.type === "meters")
@@ -157,12 +168,24 @@ export async function pause() {
 }
 export const toggle = () => (player.getState().playing ? pause() : play());
 export function params(patch: unknown) {
-  node?.port.postMessage({
-    type: "params",
-    patch,
-    scene: player.getState().scene,
-    rampSec: 0.1,
-  });
+  const send = () =>
+    node?.port.postMessage({
+      type: "params",
+      patch,
+      scene: player.getState().scene,
+      rampSec: 0.1,
+    });
+  // A new seed rebuilds the engine, so dip the output around the swap.
+  const reseed = typeof patch === "object" && patch !== null && "seed" in patch;
+  const live = ctx?.state === "running" ? ctx : undefined;
+  if (!live || !reseed) return send();
+  clearTimeout(seedTimer);
+  hold(gain.gain, live.currentTime);
+  gain.gain.linearRampToValueAtTime(0, live.currentTime + 0.03);
+  seedTimer = window.setTimeout(() => {
+    send();
+    envelope(0.08);
+  }, 40);
 }
 export function loadScene() {
   node?.port.postMessage({
