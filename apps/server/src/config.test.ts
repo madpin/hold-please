@@ -1,0 +1,99 @@
+// Tests for the server environment and data directory.
+
+import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseConfig, prepareDataDir } from "./config";
+
+describe("parseConfig", () => {
+  const validSecret = Buffer.alloc(32, 1).toString("base64");
+
+  test("uses local defaults and a generated 32-byte secret", () => {
+    const config = parseConfig({});
+    expect(config.port).toBe(3000);
+    expect(config.dataDir).toBe("/data");
+    expect(config.publicUrl.href).toBe("http://localhost:3000/");
+    expect(config.nodeEnv).toBe("development");
+    expect(Buffer.from(config.secret, "base64")).toHaveLength(32);
+    expect(parseConfig({}).secret).not.toBe(config.secret);
+  });
+
+  test("accepts production environment values", () => {
+    const config = parseConfig({
+      NODE_ENV: "production",
+      PORT: "3100",
+      DATA_DIR: "/mnt/data",
+      PUBLIC_URL: "https://hold-please.madpin.dev",
+      SECRET: validSecret,
+    });
+    expect(config).toEqual({
+      nodeEnv: "production",
+      port: 3100,
+      dataDir: "/mnt/data",
+      publicUrl: new URL("https://hold-please.madpin.dev"),
+      secret: validSecret,
+    });
+  });
+
+  test.each(["", "0", "65536", "1.5", "3e3", "3000 ", "foo"])(
+    "rejects PORT %j",
+    (port) => {
+      expect(() => parseConfig({ PORT: port })).toThrow("PORT");
+    },
+  );
+
+  test.each([
+    "ftp://example.com",
+    "example.com",
+    "https://u:p@example.com",
+    "",
+  ])("rejects PUBLIC_URL %j", (publicUrl) => {
+    expect(() => parseConfig({ PUBLIC_URL: publicUrl })).toThrow("PUBLIC_URL");
+  });
+
+  test("requires both PUBLIC_URL and SECRET in production", () => {
+    expect(() =>
+      parseConfig({ NODE_ENV: "production", SECRET: validSecret }),
+    ).toThrow("PUBLIC_URL");
+    expect(() =>
+      parseConfig({
+        NODE_ENV: "production",
+        PUBLIC_URL: "https://example.com",
+      }),
+    ).toThrow("SECRET");
+  });
+
+  test("validation messages omit secret values", () => {
+    const invalidSecret = "sensitive-invalid-value";
+    expect(() => parseConfig({ SECRET: invalidSecret })).toThrow(
+      /^SECRET must be a base64-encoded 32-byte key$/,
+    );
+  });
+
+  test("rejects an empty data directory and an unknown environment", () => {
+    expect(() => parseConfig({ DATA_DIR: "" })).toThrow("DATA_DIR");
+    expect(() => parseConfig({ NODE_ENV: "staging" })).toThrow("NODE_ENV");
+  });
+});
+
+test("prepareDataDir creates missing directories and leaves existing files intact", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "hold-please-config-"));
+  try {
+    const data = join(temp, "new", "data");
+    await prepareDataDir(data);
+    expect(await readdir(data)).toEqual([]);
+
+    await mkdir(join(data, "existing"));
+    await prepareDataDir(data);
+    expect(await readdir(data)).toEqual(["existing"]);
+
+    const file = join(temp, "file");
+    await writeFile(file, "");
+    await expect(prepareDataDir(file)).rejects.toThrow(
+      "DATA_DIR is not writable",
+    );
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
