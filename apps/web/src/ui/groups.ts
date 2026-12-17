@@ -19,7 +19,7 @@ export function groups(
     const entries: [string, Parameter][] =
       "kind" in value
         ? [[section, value as Parameter]]
-        : Object.entries(value).map(([k, p]) => [section + "." + k, p]);
+        : Object.entries(value).map(([k, p]) => [`${section}.${k}`, p]);
     for (const [path, param] of entries)
       if (param.available) {
         result[name] ??= [];

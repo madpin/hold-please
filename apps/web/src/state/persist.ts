@@ -18,7 +18,7 @@ type StorageLike = Pick<Storage, "getItem" | "setItem">;
 export function read(key: string, storage?: StorageLike) {
   try {
     const item = JSON.parse(
-      (storage ?? localStorage).getItem("hp.v1." + key) ?? "null",
+      (storage ?? localStorage).getItem(`hp.v1.${key}`) ?? "null",
     );
     return item?.v === 1 ? item.data : undefined;
   } catch {
@@ -28,7 +28,7 @@ export function read(key: string, storage?: StorageLike) {
 export function save(key: string, data: unknown, storage?: StorageLike) {
   try {
     (storage ?? localStorage).setItem(
-      "hp.v1." + key,
+      `hp.v1.${key}`,
       JSON.stringify({ v: 1, data }),
     );
   } catch {}

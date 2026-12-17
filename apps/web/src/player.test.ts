@@ -46,7 +46,7 @@ test("storage validates envelopes and scenes and tolerates disabled storage", ()
   expect(restorePrefs(false, storage).volume).toBe(0.3);
 });
 test("groups contain only available leaves and react to new capabilities", () => {
-  expect(groups().Wind).toBeUndefined();
+  expect(groups().Rain.map((c) => c.path)).toContain("rain.intensity");
   const g = groups({
     wind: { speed: { ...PARAMS.wind.speed, available: true } },
     env: { space: PARAMS.env.space },

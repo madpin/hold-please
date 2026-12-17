@@ -1,4 +1,4 @@
-/* Rain-themed landing page styles. */
+/* Shared page defaults and CSS rain streaks. */
 
 :root {
   color-scheme: dark;
@@ -11,33 +11,6 @@
 
 body {
   margin: 0;
-}
-
-.landing {
-  display: grid;
-  min-block-size: 100svh;
-  place-items: center;
-  box-sizing: border-box;
-  isolation: isolate;
-  overflow: clip;
-  padding: clamp(1.25rem, 6vw, 4rem);
-  position: relative;
-  background:
-    radial-gradient(ellipse at 38% -25%, #81927b 0%, transparent 58%),
-    radial-gradient(ellipse at 86% 60%, #233d35 0%, transparent 48%),
-    linear-gradient(168deg, #26362f 3%, #172822 50%, #0c1715 93%);
-}
-
-.landing::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(
-    ellipse at center,
-    transparent 12%,
-    #040c0a99 100%
-  );
 }
 
 .rain {
@@ -68,29 +41,6 @@ body {
   );
   mask-repeat: no-repeat;
   animation: rainfall 3s linear infinite;
-}
-
-.wordmark {
-  text-align: center;
-}
-
-h1 {
-  margin: 0;
-  color: #f0f3e8;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(3rem, 12vw, 9.5rem);
-  font-weight: 400;
-  line-height: 0.96;
-  letter-spacing: -0.075em;
-  text-shadow: 0 0.15em 0.6em #091511aa;
-}
-
-p {
-  margin: clamp(1.25rem, 3vw, 2rem) 0 0;
-  color: #c4d2c8;
-  font-size: clamp(0.9rem, 2vw, 1.1rem);
-  line-height: 1.6;
-  letter-spacing: 0.045em;
 }
 
 @keyframes rainfall {

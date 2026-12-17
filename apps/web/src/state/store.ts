@@ -13,7 +13,7 @@ export function prefer(patch: Partial<Prefs>) {
   player.setState((s) => ({ prefs: { ...s.prefs, ...patch } }));
 }
 player.subscribe((s, old) => {
-  if (s.scene !== old.scene)
+  if (s.scene !== old.scene || (s.begun && !old.begun))
     save("scene", { scene: s.scene, preset: s.preset });
   if (s.prefs !== old.prefs) save("prefs", s.prefs);
 });

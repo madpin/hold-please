@@ -3,7 +3,7 @@ import type { EngineEvent } from "@hold-please/engine";
 import { player } from "../state/store";
 import type { RainGlass } from "../visuals/renderer";
 import { mediaSession } from "./mediaSession";
-import { automate } from "./outputGain";
+import { automate, hold } from "./outputGain";
 import { sleep } from "./sleep";
 import { bead, frameTime } from "./timing";
 import url from "./worklet?worker&url";
@@ -65,7 +65,7 @@ function quality() {
     node.port.postMessage({ type: "quality", tier });
     return;
   }
-  gain.gain.cancelAndHoldAtTime(ctx.currentTime);
+  hold(gain.gain, ctx.currentTime);
   gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.03);
   tierTimer = window.setTimeout(() => {
     node?.port.postMessage({ type: "quality", tier });
@@ -145,7 +145,7 @@ export async function pause() {
   busy = true;
   try {
     clearTimeout(timer);
-    gain.gain.cancelAndHoldAtTime(ctx.currentTime);
+    hold(gain.gain, ctx.currentTime);
     gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.04);
     await new Promise((r) => setTimeout(r, 50));
     await ctx.suspend();
