@@ -303,8 +303,8 @@ export function createApp({
     };
   }
 
-  app.get("/stream/:id", limit(streamLimit), (context) =>
-    streamScene(context, scenes, broadcasts, ip(context)),
+  app.get("/stream/:id", limit(streamLimit, "stream"), (context) =>
+    streamScene(context, scenes, broadcasts, client(context).key),
   );
 
   const nlLimit = createLimiter(20, 3600000, now);

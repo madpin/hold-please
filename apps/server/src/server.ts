@@ -17,7 +17,6 @@ try {
   const db = openDatabase(join(config.dataDir, "hold-please.db"));
   const app = createApp({ ...config, webRoot, db });
   const server = Bun.serve({
-    idleTimeout: 255,
     hostname: "0.0.0.0",
     port: config.port,
     // Bun's default is 128 MB; the largest route accepts 16 KB.
