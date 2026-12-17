@@ -949,6 +949,8 @@ OpenRouter OAuth PKCE, from [the OpenRouter docs](https://openrouter.ai/docs/gui
 4. The server calls `POST https://openrouter.ai/api/v1/auth/keys` with `{code, code_verifier, code_challenge_method:"S256"}` and gets `{key}`. The code is single-use and expires after 10 minutes.
 5. The server seals the key (9.2) into a cookie and returns `{connected:true}`. The key is never sent back to the page and never written to disk.
 
+The server serves `index.html` at the web callback route. The UI stores both verifier and state in `sessionStorage`, consumes them on return, and exchanges the code only if the returned state matches. Send JSON with `X-HP: 1`. Exchange returns `200 {connected:true}`, 400 for invalid input or a rejected code, 403 for CSRF, 413 above 1 KB, 429 with `Retry-After`, or 502 for an upstream failure. Read `GET /api/llm/status` for `200 {connected,provider,model?,source}`. Only a user cookie sets `connected:true`; a fallback key gives `source:"server"`, and no credentials gives `source:"none", provider:null`. Logout with `DELETE /api/llm/connect` and `X-HP: 1` for an empty 204.
+
 The server calls `POST https://openrouter.ai/api/v1/chat/completions` with `Authorization: Bearer <key>`. For OpenRouter the body also carries the model list and routing options of 9.5. Attribution headers: `HTTP-Referer: https://hold-please.madpin.dev` and `X-OpenRouter-Title: hold-please` (the current header name in the [app attribution docs](https://openrouter.ai/docs/app-attribution); `X-Title` is accepted for backwards compatibility).
 
 **Structured output.** The model is asked for a *complete* scene, because strict `json_schema` mode needs every property listed as required with `additionalProperties: false`.
@@ -962,7 +964,7 @@ The server calls `POST https://openrouter.ai/api/v1/chat/completions` with `Auth
 
 The OpenRouter docs say to store the key encrypted server-side or in a keychain and never to persist it in `localStorage`, `sessionStorage`, IndexedDB or cookies readable by JavaScript. The design needs no accounts and stores no keys on the server, so the key lives in a **sealed `HttpOnly` cookie**:
 
-- Cookie `hp_llm` = `base64url(nonce ‖ AES-256-GCM(secret, JSON{provider, baseUrl, model, mode, key, iat}))`, about 300 bytes. Attributes: `HttpOnly; Secure; SameSite=Lax; Path=/api; Max-Age=2592000`.
+- Cookie `hp_llm` = `base64url(nonce ‖ AES-256-GCM(derivedKey, JSON{provider, baseUrl, model, mode, key, iat}))`, with a fresh 12-byte nonce and a 16-byte tag. HKDF-SHA256 derives the key from `SECRET` with empty salt and info `hold-please/hp_llm/v1`. The AAD is `hp_llm.v1`. Attributes: `HttpOnly; Secure; SameSite=Lax; Path=/api; Max-Age=2592000`. HTTP local development omits `Secure`.
 - `SECRET` is a required env var (32 bytes base64). In production the server refuses to start without it. In development it generates an ephemeral one and logs a warning. Rotating `SECRET` disconnects everyone.
 - Every LLM call goes through the server. JavaScript on the page can never read the key (an XSS bug could only use it while the page is open), the DB never holds it, and the server keeps no per-user state. Logout deletes the cookie.
 - Non-secret LLM prefs (provider, model) stay in `localStorage`.

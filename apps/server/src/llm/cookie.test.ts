@@ -47,16 +47,16 @@ test("rejects altered nonce, ciphertext, tag and malformed encodings", () => {
     "",
     value.slice(0, -8),
     value.slice(0, 12),
-    value + "=",
+    `${value}=`,
     "a".repeat(2049),
   ])
-    expect(cookies.openSession("hp_llm=" + bad)).toBeNull();
+    expect(cookies.openSession(`hp_llm=${bad}`)).toBeNull();
 });
 
 test("enforces session lifetime", () => {
   for (const iat of [time - 2592001, time + 61])
     expect(
-      cookies.openSession("hp_llm=" + cookies.sealSession({ ...input, iat })),
+      cookies.openSession(`hp_llm=${cookies.sealSession({ ...input, iat })}`),
     ).toBeNull();
 });
 
@@ -98,7 +98,7 @@ test("scopes issuance and deletion to the API and transport", () => {
   for (const protocol of ["https", "http"]) {
     const jar = createSessionCookies(
       secret,
-      new URL(protocol + "://localhost"),
+      new URL(`${protocol}://localhost`),
     );
     const attrs =
       "HttpOnly; " +
