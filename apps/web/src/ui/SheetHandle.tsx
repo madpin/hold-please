@@ -106,6 +106,7 @@ export function SheetHandle({
         finish();
       }}
       onPointerCancel={finish}
+      onLostPointerCapture={finish}
       onClick={(e) => {
         if (!e.detail || !gesture.current.moved) setSnap((snap + 1) % 3);
       }}

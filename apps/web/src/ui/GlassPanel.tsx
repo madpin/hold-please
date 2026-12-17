@@ -20,6 +20,7 @@ import { SurfaceTile } from "./SurfaceMixer";
 import { TransportBar } from "./TransportBar";
 
 const controls = groups();
+controls.Advanced ??= [];
 
 function setValue(path: ParameterPath, value: string | number | boolean) {
   const [group, key] = path.split(".");

@@ -25,7 +25,7 @@ export function TransportBar() {
             <button
               type="button"
               aria-pressed={prefs.muted}
-              aria-label={prefs.muted ? "Unmute" : "Mute"}
+              aria-label="Mute"
               onClick={() => prefer({ muted: !prefs.muted })}
             >
               <Icon name={prefs.muted ? "mute" : "volume"} />
