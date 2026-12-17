@@ -115,3 +115,35 @@ test("parses HTTPS paths, permitted ports and fragments", () => {
       parseEndpointUrl(`https://EXAMPLE.com:${port}/v1#fragment`).pathname,
     ).toBe("/v1");
 });
+
+test("rejects address spellings and parser-confusion inputs", () => {
+  const bad = [
+    "https://0x7f.0.0.1/",
+    "https://127.0.0.1./",
+    "https://127。0。0。1/",
+    "https://１２７.0.0.1/",
+    "https://2130706433/",
+    "https://0177.0.0.1/",
+    "https://127.1/",
+    "https://[fe80::1%25eth0]/",
+    "https://[::ffff:7f00:1]:443/",
+    "https://[::FFFF:7F00:1]/",
+    "https://[0000:0000:0000:0000:0000:ffff:7f00:0001]/",
+    "https://[::127.0.0.1]/",
+    "https://[64:ff9b::7f00:1]/",
+    "https://[2002:7f00:1::]/",
+    "https://good.com\\@127.0.0.1/",
+    "https://good.com@127.0.0.1/",
+    "https://%31%32%37.0.0.1/",
+    "https://127.0.0.1%2e/",
+    "https://exa\tmple.com/",
+    "https://exa\nmple.com/",
+    "https://example.com:0/",
+    "https://example.com:65536/",
+    "https://:443/",
+    "https:///v1",
+    "https://localhost./",
+    "https://example.com//\\evil",
+  ];
+  for (const url of bad) expect(() => parseEndpointUrl(url), url).toThrow();
+});

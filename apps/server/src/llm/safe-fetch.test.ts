@@ -205,3 +205,36 @@ test("accepts exactly 256 KiB and redacts upstream failures", async () => {
     message: "Endpoint lookup failed",
   });
 });
+
+test("ignores proxy environment variables", async () => {
+  const { createServer: listen } = await import("node:net");
+  let proxied = 0;
+  const proxy = listen((socket) => {
+    proxied += 1;
+    socket.destroy();
+  });
+  await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+  const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  const names = [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+  ];
+  const saved = names.map((n) => process.env[n]);
+  for (const n of names) process.env[n] = proxyUrl;
+  try {
+    const res = await safeFetch(url, init, deps);
+    expect(await res.text()).toBe("ok");
+    expect(proxied).toBe(0);
+  } finally {
+    names.forEach((n, i) => {
+      const old = saved[i];
+      if (old === undefined) delete process.env[n];
+      else process.env[n] = old;
+    });
+    proxy.close();
+  }
+});
