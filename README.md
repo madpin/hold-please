@@ -16,6 +16,8 @@ bun run dev
 bun run lint
 bun run typecheck
 bun test
+bun run render drizzle-leaves --sec 20 --out rain.wav
+bun run bench
 bun run build
 ```
 

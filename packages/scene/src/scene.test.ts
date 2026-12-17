@@ -40,13 +40,20 @@ function valueAt(value: unknown, path: string): unknown {
     );
 }
 
+const available = new Set([
+  "rain.intensity",
+  "rain.distance",
+  "rain.width",
+  "master.tone",
+]);
+
 describe("parameter table", () => {
   for (const [path, param] of parameters) {
     test(path, () => {
       const actual = valueAt(createDefaultScene(), path);
       if (typeof param.default !== "function")
         expect(actual).toBe(param.default);
-      expect(param.available).toBe(false);
+      expect(param.available).toBe(available.has(path));
 
       switch (param.kind) {
         case "number":
