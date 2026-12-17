@@ -246,6 +246,8 @@ export function effectiveThunderRate(scene: Scene, m: number): number;    // str
 
 Rules: no allocation in `render`, no `Math.random`, no `Date`. All voice pools, delay lines and filter state are allocated in the constructor. Parameters are smoothed with a one-pole per block (time constant 80 ms; 300 ms for filter cutoffs) so a slider drag never zippers. Control rate is once per 128-frame block, which is 2.7 ms at 48 kHz. When a pushed chunk replaces curves ahead of the playhead, the engine cross-fades the curve values over 2 s so a director-input edit has no step.
 
+Quiet windows use half-open scene-clock intervals. A strike is rejected if its first sound through the end of its estimated rumble overlaps any window. First sound is the flash frame plus the delay rounded to the nearest frame. The interval ends after `ceil((plan.duration + 3) · sampleRate)` more frames, including the voice tail. Touching endpoints are allowed.
+
 The engine owns thinning: for each timeline candidate it decides at the candidate's time, from the live sliders, whether the event happens and what it looks like (5.3.4, 7.1). `quietWindows` is used only by episode rendering (8.5), which is not in the POC.
 
 ### 5.2 Signal graph
@@ -583,7 +585,7 @@ type TimelineChunk = {
     wobble?:    [number, number][];   // unit-depth intensity wobble, −1…1, one point per 2 s
     gust?:      [number, number][];   // unit-depth gust curve, 0–1, 1 s
     tdist?:     [number, number][];   // multiplier on the median thunder distance, 0.4–1.6
-    distance?:  [number, number][];   // additive on rain.distance, −0.3–0.3
+    distance?:  [number, number][];   // additive on rain.distance: 0.3·(1 − m), closer at higher intensity
     cloud?:     [number, number][];   // 0–1 absolute, visual only
   };
   events: (LightningCandidate | GustCandidate)[];
@@ -659,7 +661,7 @@ While the director is shared pure code, the remote endpoint returns exactly what
 ### 7.4 Caching and invalidation
 
 - **Director slice:** `seed`, `director.evolution`, `director.arcMin`, `director.loop`. Nothing else affects a chunk: all intensity, thunder, wind and visual sliders are applied by the engine (7.1). A chunk is a function of `(DIRECTOR_VERSION, slice, fromSec, durSec)`.
-- **Version.** `DIRECTOR_VERSION` is an integer exported by `packages/scene` and bumped on any change that alters director output. Every chunk carries it as `dv`, and it is part of the request and the cache key. If the server's version differs from the client's request, it answers `409 director_version` and the client keeps using its own local source. The engine host discards chunks whose `dv` does not match its bundle.
+- **Version.** `DIRECTOR_VERSION` (currently 2) is an integer exported by `packages/scene` and bumped on any change that alters director output. Every chunk carries it as `dv`, and it is part of the request and the cache key. If the server's version differs from the client's request, it answers `409 director_version` and the client keeps using its own local source. The engine host discards chunks whose `dv` does not match its bundle.
 - **Server cache.** In-memory LRU of 256 entries (about 5 MB) keyed on `(dv, slice, fromSec, durSec)`. Generation takes well under a millisecond per 300 s chunk, so the LRU is a courtesy. There is no HTTP cache variant: one `POST /api/director/timeline` endpoint.
 - **Client.** Prefetch the next chunk when 60 s of the current one remain. An edit to a slice field is debounced by 400 ms, then chunks starting after `now + 20 s` are dropped, the playing one is kept and the following ones are refetched. The engine cross-fades curves over 2 s where the new chunk takes over (5.1). Slider edits never touch the timeline.
 - **Chunk size:** 300 s. About 150 lightning candidates, 25 gust candidates and six curves: 20–30 KB JSON, about 8 KB gzip.
@@ -731,9 +733,9 @@ POST /api/scenes
 201 { "id":"k3F9xQ2m", "url":"/s/k3F9xQ2m", "shareUrl":"https://hold-please.madpin.dev/s/k3F9xQ2m", "created":true }
 
 POST /api/director/timeline
-{ "dv":1, "slice":{ "seed":482113, "evolution":"random", "arcMin":20, "loop":true }, "fromSec":300, "durSec":300 }
+{ "dv":2, "slice":{ "seed":482113, "evolution":"random", "arcMin":20, "loop":true }, "fromSec":300, "durSec":300 }
 
-200 { "v":1, "dv":1, "sliceHash":"9f2c…", "seed":482113, "t0":300, "t1":600,
+200 { "v":1, "dv":2, "sliceHash":"9f2c…", "seed":482113, "t0":300, "t1":600,
       "curves":{ "intensity":[[300,1.02],[303,1.05]], "wobble":[[300,0.12],[302,0.18]], "gust":[[300,0.1],[301,0.14]] },
       "events":[{ "t":331.4, "type":"lightning", "u":0.0182, "z":0.41, "beta":0.62, "bearing":-0.3,
                   "strokes":3, "seed":88123012 }] }
