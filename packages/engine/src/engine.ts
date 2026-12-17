@@ -32,6 +32,8 @@ export type EngineEvent =
   | LightningEvent
   | {
       type: "glassHit" | "gust";
+      pan?: number;
+      x?: number;
       frame: number;
     };
 
@@ -174,7 +176,7 @@ export class Engine {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
-    this.drops = new DropBus(sampleRate, seed, quality, solo);
+    this.drops = new DropBus(sampleRate, seed, quality, solo, this.events);
     this.thunder = new ThunderBus(sampleRate, quality === 0);
     this.mid = new RainChannel(
       sampleRate,
@@ -354,6 +356,6 @@ export class Engine {
   dropTimelineAfter(_tSec: number): void {}
   setQuietWindows(_windows: [number, number][]): void {}
   drainEvents(out: EngineEvent[]): number {
-    return this.events.drain(out) + this.thunder.drain(out);
+    return this.events.drain(out, this.frame) + this.thunder.drain(out);
   }
 }

@@ -5,7 +5,12 @@ import {
   LIMITER_KNEE,
   limit,
 } from "../../packages/engine/src/gain-staging";
-import { Engine, Rng, writeWav } from "../../packages/engine/src/index";
+import {
+  Engine,
+  type EngineEvent,
+  Rng,
+  writeWav,
+} from "../../packages/engine/src/index";
 import {
   createDefaultScene,
   PRESETS,
@@ -30,7 +35,7 @@ function render(scene: Scene, frames = 2 * rate, block = frames) {
     );
   }
   expect(engine.timeSec).toBe(frames / rate);
-  expect(engine.drainEvents([])).toBe(0);
+
   return { left, right };
 }
 
@@ -124,6 +129,19 @@ test("limiter is linear at the knee, symmetric, and bounded for large signals", 
 
 test("render reuses the caller's Float32Array storage without sustained heap growth", () => {
   const engine = new Engine({ sampleRate: rate, seed: 5 });
+  engine.setParams(
+    {
+      surfaces: {
+        window: 1,
+        metal: 1,
+        canvas: 1,
+        umbrella: 1,
+        wood: 1,
+        gutter: 1,
+      },
+    },
+    0,
+  );
   const shared = new Float32Array(256);
   const left = shared.subarray(0, 128);
   const right = shared.subarray(128);
@@ -275,4 +293,30 @@ test("surface weight edits preserve the impact tail across the block boundary", 
   expect(Math.abs(l[0] - a)).toBeLessThan(0.001);
   expect(edited.drops.mix.centroid).toBeGreaterThan(3500);
   expect(edited.drops.mix.centroid).toBeLessThan(3650);
+});
+
+test("window hits carry sample-clock time and stereo position, capped at 30 per second", () => {
+  const engine = new Engine({ sampleRate: rate, seed: 1, solo: "window" });
+  engine.setParams(
+    { rain: { intensity: 1, closeness: 1, distance: 0, width: 0.6 } },
+    0,
+  );
+  const buffer = new Float32Array(93);
+  const events: EngineEvent[] = [];
+  for (let frame = 0; frame < 2 * rate; frame += buffer.length) {
+    engine.render(buffer, buffer, buffer.length);
+    const start = events.length;
+    engine.drainEvents(events);
+    for (let i = start; i < events.length; i++) {
+      const hit = events[i];
+      expect(hit.frame).toBeWithin(frame, frame + buffer.length - 1);
+      expect(hit.type).toBe("glassHit");
+      if (hit.type !== "glassHit") throw new Error("Expected a glass hit");
+      expect(hit.pan).toBeWithin(-0.6, 0.6);
+      expect(hit.x).toBe((1 + (hit.pan ?? NaN)) / 2);
+      if (i >= 30)
+        expect(hit.frame - events[i - 30].frame).toBeGreaterThanOrEqual(rate);
+    }
+  }
+  expect(events.length).toBeGreaterThan(30);
 });

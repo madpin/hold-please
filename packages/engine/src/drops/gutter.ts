@@ -53,6 +53,8 @@ export class Gutter {
     weight: number,
     gain: number,
     temperature: number,
+    slots = Gutter.capacity,
+    hits?: Uint8Array,
   ) {
     if (weight <= 0.02) {
       if (this.active) {
@@ -76,7 +78,8 @@ export class Gutter {
       if (this.wait <= 0) {
         this.wait += this.schedule.exponential(1);
         this.dripCount++;
-        if (this.live < this.bubbles.length) {
+        if (this.live < slots) {
+          if (hits) hits[n] = 1;
           const bubble = this.bubbles[this.live++];
           const hz = 600 + 900 * this.marks.uniform();
           const tau = bubble.startBubble(3.26 / hz);

@@ -108,7 +108,7 @@ test("effective weights preserve power, pick probabilities and the neutral floor
   expect(mix.pick(0.32)).toBe(0);
   expect(mix.pick(0.34)).toBe(1);
   expect(mix.centroid).toBeCloseTo((4500 + 2 * 3500) / 3);
-  mix.targets.fill(0.005);
+  mix.targets.fill(0.001);
   mix.update(1);
   expect(mix.pick(0.5)).toBe(-1);
   expect(mix.centroid).toBe(3000);
@@ -177,13 +177,13 @@ test("visual ring drains once in frame order and owns event storage", () => {
   expect(ring.drain([])).toBe(0);
 });
 
-test("unsupported weights select neutral ground and wind skews the stereo impacts", () => {
+test("zero weights select neutral ground and wind skews the stereo impacts", () => {
   const ground = new DropBus(48000, 91, 2, "ground");
   const mixed = new DropBus(48000, 91, 2);
   const patch = {
     rain: { closeness: 1 },
     wind: { direction: 1 },
-    surfaces: { water: 0, plants: 0, asphalt: 0, window: 1 },
+    surfaces: { water: 0, plants: 0, asphalt: 0, window: 0 },
   };
   ground.configure(patch);
   mixed.configure(patch);
@@ -204,4 +204,22 @@ test("unsupported weights select neutral ground and wind skews the stereo impact
   expect(l).toBeGreaterThan(0);
   expect(r).toBeGreaterThan(l * 2);
   expect(delta).toBe(0);
+});
+
+test("environment floors precede multipliers, selection and power normalization", () => {
+  const mix = new SurfaceMix();
+  mix.targets.fill(0);
+  mix.targets[0] = 1;
+  mix.floors[3] = 0.5;
+  mix.multipliers[3] = 1.6;
+  mix.multipliers[0] = 0.3;
+  mix.update(1);
+  expect(mix.weights[3]).toBe(0.8);
+  expect(mix.total).toBeCloseTo(1.1);
+  expect(mix.pick(0.25)).toBe(0);
+  expect(mix.pick(0.3)).toBe(3);
+  expect(mix.centroid).toBeCloseTo((0.3 * 4500 + 0.8 * 3000) / 1.1);
+  mix.targets[3] = 1;
+  mix.update(1);
+  expect(mix.norm).toBeCloseTo(Math.hypot(1.6, 0.3));
 });

@@ -1,13 +1,28 @@
 // Drop diameters, arrival rates and effective surface weights.
 import { exp2, LN2, log2, pow } from "../dsp/math";
 
-export const surfaces = ["water", "plants", "asphalt"] as const;
+export const modalSurfaces = [
+  "window",
+  "metal",
+  "canvas",
+  "umbrella",
+  "wood",
+] as const;
+export const surfaces = [
+  "water",
+  "plants",
+  "asphalt",
+  ...modalSurfaces,
+  "gutter",
+] as const;
 export const Ground = -1;
 export const Water = surfaces.indexOf("water");
 export const Plants = surfaces.indexOf("plants");
 export const Asphalt = surfaces.indexOf("asphalt");
+export const Window = surfaces.indexOf("window");
+export const GutterSurface = surfaces.indexOf("gutter");
 export type Solo = (typeof surfaces)[number] | "ground";
-const centroids = [4500, 3500, 6000];
+const centroids = [4500, 3500, 6000, 3000, 2200, 1200, 1000, 800, 1000];
 
 export function arrivalRate(i: number, close: number, distance: number) {
   return (4 + 90 * pow(i, 1.6)) * close * (1 - distance) ** 2;
@@ -26,8 +41,10 @@ export function impact(d: number) {
 }
 
 export class SurfaceMix {
-  readonly weights = new Float64Array([0.3, 0.4, 0.2]);
+  readonly weights = new Float64Array([0.3, 0.4, 0.2, 0, 0, 0, 0, 0, 0]);
   readonly targets = this.weights.slice();
+  readonly floors = new Float64Array(surfaces.length);
+  readonly multipliers = new Float64Array(surfaces.length).fill(1);
   total = 0;
   norm = 1;
   centroid = 3000;
@@ -37,7 +54,12 @@ export class SurfaceMix {
       power = 0,
       weighted = 0;
     for (let i = 0; i < surfaces.length; i++) {
-      this.weights[i] += alpha * (this.targets[i] - this.weights[i]);
+      const target =
+        Math.max(this.targets[i], this.floors[i]) * this.multipliers[i];
+      this.weights[i] =
+        alpha === 1
+          ? target
+          : this.weights[i] + alpha * (target - this.weights[i]);
       const w = this.weights[i];
       total += w;
       power += w * w;
