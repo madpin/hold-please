@@ -68,7 +68,7 @@ export function PresetCarousel() {
               aria-pressed={id === active}
               onClick={() => select(i)}
               style={{
-                backgroundImage: `radial-gradient(ellipse at ${(17 * i) % 95}% 0%, rgb(${c.slice(3).join(" ")}), transparent 90%), linear-gradient(155deg,rgb(${c.slice(0, 3).join(" ")}),#102026)`,
+                backgroundImage: `linear-gradient(0deg,#0b1925 0%, #0c202bd4 63%,transparent),radial-gradient(ellipse at ${24 + 11 * (i % 6)}% 0%,#d1e6ceaa,transparent 52%),radial-gradient(ellipse at ${(17 * i) % 95}% 0%, rgb(${c.slice(3).join(" ")}), transparent 90%), linear-gradient(155deg,rgb(${c.slice(0, 3).join(" ")}),#102026)`,
               }}
             >
               <strong>{scene.name}</strong>

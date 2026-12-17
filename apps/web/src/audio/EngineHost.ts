@@ -77,6 +77,16 @@ function quality() {
     envelope(0.08);
   }, 40);
 }
+let benchmarkStarted = false;
+export async function measureQuality() {
+  if (!ctx || benchmarkStarted) return;
+  benchmarkStarted = true;
+  const { benchmark, tierFor } = await import("./benchmark");
+  probe.xRealTime = await benchmark(ctx.sampleRate);
+  probe.benchTier = tierFor(probe.xRealTime);
+  if (player.getState().prefs.quality === "Auto" && probe.benchTier !== 2)
+    quality();
+}
 function metadata() {
   const s = player.getState();
   mediaSession(s.scene.name, s.playing, play, pause);
@@ -168,12 +178,6 @@ export async function play() {
             }
           }
       };
-      void import("./benchmark").then(async ({ benchmark, tierFor }) => {
-        probe.xRealTime = await benchmark(ctx?.sampleRate ?? 48000);
-        probe.benchTier = tierFor(probe.xRealTime);
-        if (player.getState().prefs.quality === "Auto" && probe.benchTier !== 2)
-          quality();
-      });
     }
     start = ctx.currentTime;
     envelope(1.7);

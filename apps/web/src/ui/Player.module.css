@@ -5,7 +5,6 @@
   isolation: isolate;
   overflow: hidden;
   background: #182b32;
-  color: #f4f4e9;
   font:
     14px / 1.4 -apple-system,
     BlinkMacSystemFont,
@@ -13,7 +12,11 @@
     sans-serif;
   --mint: #bce4d2;
   --line: #b7d3ce35;
-  --muted: #c0d0cc;
+  --ink: #f3f5ef;
+  --muted: #d3e2dd;
+  --dark: #142c26;
+  --ease: cubic-bezier(0.2, 0.82, 0.22, 1.08);
+  color: var(--ink);
 }
 .app * {
   box-sizing: border-box;
@@ -68,18 +71,21 @@
 }
 .welcome,
 .panel {
-  background: linear-gradient(135deg, #203337eb, #0c1a20ed);
   backdrop-filter: blur(24px) saturate(1.5);
   border: 1px solid transparent;
+  background:
+    radial-gradient(ellipse at 4% 0%, #608d852a, transparent 56%),
+    linear-gradient(145deg, #203438f5, #101f29f7);
   box-shadow:
-    inset 0 1px #effff924,
-    0 20px 70px #0005;
+    inset 0 1px #effff937,
+    0 6px 18px #020c1540,
+    0 26px 72px #020b164d;
 }
 .welcome::before,
 .panel::before {
   content: "";
   position: absolute;
-  inset: -1px;
+  inset: 0;
   pointer-events: none;
   border-radius: inherit;
   padding: 1px;
@@ -93,22 +99,26 @@
   position: absolute;
   bottom: clamp(36px, 9vh, 100px);
   left: clamp(20px, 7vw, 120px);
-  padding: 26px 32px 27px 82px;
   border-radius: 24px;
+  padding: 28px 34px 30px 74px;
+  transition:
+    opacity 0.32s ease,
+    translate 0.32s ease,
+    visibility 0.32s;
 }
 .welcome > svg {
   position: absolute;
-  left: 27px;
-  top: 31px;
   color: var(--mint);
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
+  left: 28px;
+  top: 31px;
 }
 .welcome p {
   font-size: 14px;
   letter-spacing: 0.01em;
-  color: #d4dfd9;
   margin-top: 8px;
+  color: var(--muted);
 }
 .welcome button,
 .app .play {
@@ -119,21 +129,28 @@
 }
 .welcome button {
   margin-top: 22px;
-  padding: 11px 20px 11px 15px;
+  padding: 11px 22px 11px 18px;
+  box-shadow:
+    inset 0 1px #fff8,
+    0 4px 14px #0003;
 }
 .brand {
   position: absolute;
   top: 32px;
   left: 36px;
-  border-radius: 30px;
-  background: #102127e8;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 18px;
   font:
     21px Georgia,
     serif;
+  background: linear-gradient(100deg, #12242ee8, #12242ed6);
+  border-radius: 8px 20px 20px 8px;
+  padding: 7px 16px 7px 11px;
+  letter-spacing: -0.045em;
+  font-style: italic;
+  color: var(--ink);
+  border-left: 2px solid var(--mint);
 }
 .brand svg,
 .welcome > svg {
@@ -146,14 +163,16 @@
   transform: translateY(-50%);
   width: 380px;
   max-height: calc(100dvh - 40px);
-  overflow: auto;
   border-radius: 26px;
-  padding: 22px;
   scrollbar-width: thin;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: enter 0.64s 0.16s var(--ease) backwards;
   transition:
-    opacity 0.45s,
-    height 0.35s;
-  animation: enter 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity 0.4s,
+    height 0.48s var(--ease);
 }
 @keyframes enter {
   from {
@@ -173,6 +192,7 @@
 .panelTitle small {
   text-transform: uppercase;
   letter-spacing: 0.15em;
+  font-weight: 650;
 }
 .panelTitle h1 {
   font-size: 29px;
@@ -204,8 +224,9 @@
   font-size: 14px;
 }
 .transport .caption {
-  position: absolute;
-  clip-path: inset(100%);
+  position: static;
+  clip-path: none;
+  font-size: 12px;
 }
 .app .play {
   width: 39px;
@@ -258,9 +279,8 @@
 }
 .cards button {
   scroll-snap-align: start;
-  flex: 0 0 157px;
+  flex: 0 0 147px;
   text-align: left;
-  min-height: 77px;
   align-items: flex-start;
   justify-content: flex-end;
   flex-direction: column;
@@ -268,38 +288,42 @@
   border: 1px solid var(--line);
   border-radius: 13px;
   padding: 12px;
-  color: white;
   text-shadow: 0 1px 5px #000;
+  min-height: 74px;
+  color: var(--ink);
 }
 .cards button[aria-pressed="true"] {
-  outline: 1px solid var(--mint);
-  outline-offset: -2px;
+  border-color: var(--mint);
+  box-shadow: inset 0 0 0 1px var(--mint);
 }
 .cards small {
-  color: #e1e9e5;
   text-transform: capitalize;
+  color: var(--muted);
 }
 .tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin: 18px 0;
   border-block: 1px solid var(--line);
   padding: 9px 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+  padding-block: 9px;
+  margin: 12px 0 16px;
 }
 .tabs button {
   padding: 6px 7px;
-  color: #cfddda;
   font-size: 13px;
   border-radius: 8px;
+  flex: none;
+  color: var(--muted);
 }
 .tabs button[data-state="active"] {
-  background: #c4ebde;
-  color: #142c26;
+  background: var(--mint);
+  color: var(--dark);
+  font-weight: 650;
 }
-.content h2 {
-  margin-bottom: 13px;
-}
+
 .fields {
   display: grid;
   gap: 10px;
@@ -317,26 +341,28 @@
   cursor: pointer;
 }
 .track {
-  height: 3px;
-  background: #708681;
   border-radius: 5px;
   flex: 1;
   position: relative;
+  height: 4px;
+  background: #546e6e;
 }
 .range {
-  background: var(--mint);
   position: absolute;
   height: 100%;
   border-radius: inherit;
   transition: width 80ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  background: linear-gradient(90deg, #83b8ac, var(--mint));
 }
 .thumb {
   display: block;
-  width: 12px;
-  height: 12px;
   background: #e2f5e8;
   border-radius: 100%;
-  box-shadow: 0 0 0 3px #a0d4c021;
+  width: 15px;
+  height: 15px;
+  box-shadow:
+    0 0 0 3px #abd7ca22,
+    0 1px 5px #0007;
 }
 .tiles {
   display: grid;
@@ -345,11 +371,15 @@
 }
 .tile {
   position: relative;
-  padding: 13px;
   border-radius: 14px;
   background: #12252b;
   border: 1px solid var(--line);
   overflow: hidden;
+  padding: 10px 12px;
+}
+.tile[data-active="true"] {
+  background: linear-gradient(145deg, #29443f, #13292c);
+  border-color: #6b96894d;
 }
 .tile[data-active="true"]::after {
   content: "";
@@ -381,10 +411,10 @@
   margin-block: 5px;
 }
 .slider[data-orientation="vertical"] {
-  height: 80px;
   width: 24px;
   flex-direction: column;
   justify-content: center;
+  height: 52px;
 }
 .slider[data-orientation="vertical"] .track {
   width: 4px;
@@ -410,13 +440,6 @@
   border-radius: 99px;
   padding-block: 4px;
 }
-.app button:hover {
-  background-color: #dbfff019;
-}
-.welcome button:hover,
-.app .play:hover {
-  background: #d8f6df;
-}
 .tip,
 .error {
   background: #132525;
@@ -436,9 +459,70 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+.welcome h1 {
+  font-size: 27px;
+  font-weight: 400;
+}
+.welcome button svg {
+  width: 16px;
+}
+.welcome[inert] {
+  opacity: 0;
+  translate: 0 6px;
+  visibility: hidden;
+}
+.panelScroll {
+  padding: 22px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #66877e transparent;
+}
+.tabs,
+.cards {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 6px,
+    #000 calc(100% - 14px),
+    transparent
+  );
+  padding-inline: 7px 16px;
+  scroll-padding-inline: 8px 16px;
+}
+.fields button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.panel:focus-within {
+  opacity: 1;
+}
+.app button:where(:hover) {
+  background-color: #dbfff019;
+}
+.welcome button:hover,
+.app .play:hover {
+  background: #d8f6df;
+}
 @media (min-width: 721px) {
+  .panel {
+    interpolate-size: allow-keywords;
+    height: fit-content;
+  }
+  .details {
+    height: auto;
+    overflow: clip;
+    transition:
+      height 0.42s var(--ease),
+      opacity 0.24s;
+    interpolate-size: allow-keywords;
+  }
   .panel[data-collapsed="true"] .details {
-    display: none;
+    height: 0;
+    visibility: hidden;
+    opacity: 0;
   }
   .panel[data-collapsed="true"] .transport {
     margin-bottom: 0;
@@ -446,99 +530,131 @@
 }
 @media (max-width: 720px) {
   .brand {
-    top: 18px;
-    left: 18px;
-    font-size: 18px;
+    top: max(18px, env(safe-area-inset-top));
+    left: max(18px, env(safe-area-inset-left));
+    font-size: 19px;
   }
   .welcome {
-    left: 16px;
-    right: 16px;
-    bottom: 26px;
-    padding: 21px 20px 21px 67px;
+    padding: 24px 20px 24px 59px;
+    left: max(20px, env(safe-area-inset-left));
+    right: max(20px, env(safe-area-inset-right));
+    bottom: max(28px, env(safe-area-inset-bottom));
   }
   .welcome > svg {
     left: 20px;
-    top: 26px;
+    top: 28px;
+    width: 23px;
+    height: 23px;
   }
   .panel {
-    right: 8px;
-    left: 8px;
-    bottom: 0;
+    --gutter: 14px;
+    scroll-margin-top: max(12px, env(safe-area-inset-top));
+    scroll-margin-bottom: max(12px, env(safe-area-inset-bottom));
+    right: max(var(--gutter), env(safe-area-inset-right));
+    left: max(var(--gutter), env(safe-area-inset-left));
+    bottom: calc(var(--keyboard, 0px) + max(12px, env(safe-area-inset-bottom)));
     top: auto;
     transform: none;
     width: auto;
-    height: 56dvh;
-    max-height: 94dvh;
-    border-radius: 24px 24px 0 0;
-    padding: 0 18px max(16px, env(safe-area-inset-bottom));
-    display: flex;
-    flex-direction: column;
-    overflow: visible;
+    height: var(--drag-height, var(--sheet-height, 55dvh));
+    max-height: calc(100dvh - 24px);
+    border-radius: 24px;
   }
-  .details {
-    overflow: auto;
-    scrollbar-width: thin;
-    padding: 4px;
+  .panel[data-dragging] {
+    transition: none;
   }
-  .panel[data-snap="0"] {
-    height: 98px;
-  }
-  .panel[data-snap="0"] .panelTitle,
-  .panel[data-snap="0"] .details {
-    display: none;
-  }
-  .panel[data-snap="2"] {
-    height: 91dvh;
+  .panelScroll {
+    padding: 0 17px 18px;
   }
   .panelTitle button {
     display: none;
   }
   .panelTitle h1 {
-    font-size: 24px;
+    font-size: 25px;
   }
   .transport {
-    margin: 8px 0;
+    margin: 9px 0 12px;
   }
   .app .handle {
     display: flex;
-    height: 25px;
-    min-height: 25px;
+    flex: 0 0 26px;
     width: 100%;
     touch-action: none;
+  }
+  .app .handle:focus-visible {
+    outline: none;
+  }
+  .panel[data-snap="1"] .fields {
+    gap: 7px;
   }
   .handle span {
     width: 38px;
     height: 4px;
-    border-radius: 10px;
-    background: #9caca8;
+    border-radius: 4px;
+    background: #b8cfc6;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .app *,
-  .app *::after {
-    animation: none;
-    transition: none;
+  .handle:focus-visible span {
+    outline: 2px solid #fff4bb;
+    outline-offset: 4px;
   }
-  .panel[data-idle="true"] {
-    opacity: 1;
-  }
-}
-
-.app[data-begun="false"] :global(.hp-stage) {
-  filter: brightness(0.8);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .app :global(.hp-stage) {
-    transition: filter 1.6s ease;
-  }
-}
-@media (max-width: 720px) {
-  .panel[data-snap="1"] .details {
+  .details {
     display: flex;
     flex-direction: column;
   }
   .panel[data-snap="1"] .details > section {
     order: 1;
-    margin-top: 18px;
+    margin-top: 16px;
+  }
+  .panel[data-snap="0"] .details > :last-child,
+  .panel[data-snap="0"] .cards {
+    display: none;
+  }
+  .panel[data-snap="0"] .panelTitle {
+    padding-right: 70px;
+  }
+  .panel[data-snap="0"] .panelTitle > div {
+    min-width: 0;
+  }
+  .panel[data-snap="0"] .panelTitle h1 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .panel[data-snap="0"] .heading > div {
+    position: absolute;
+    top: 30px;
+    right: 17px;
+  }
+  .panel[data-snap="0"] .heading h2,
+  .panel[data-snap="0"] .panelTitle small {
+    display: none;
+  }
+  .tabs {
+    margin-top: 5px;
+  }
+}
+.shade::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0.2;
+}
+.app[data-begun="true"] .shade::before {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shade::before {
+    transition: opacity 1.6s ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app[data-begun] *,
+  .app[data-begun] *::after {
+    animation: none;
+    transition: none;
+  }
+  .panel[data-idle="true"] {
+    opacity: 1;
   }
 }

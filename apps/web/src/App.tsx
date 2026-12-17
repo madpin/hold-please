@@ -57,7 +57,8 @@ export function App() {
         />
       </Suspense>
       <div className={s.shade} />
-      {begun ? (
+      <Onboarding begun={begun} />
+      {begun && (
         <>
           <div className={s.brand}>
             <Icon name="rain" />
@@ -65,8 +66,6 @@ export function App() {
           </div>
           <GlassPanel />
         </>
-      ) : (
-        <Onboarding />
       )}
       <div
         aria-live="polite"

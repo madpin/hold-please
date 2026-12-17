@@ -2,15 +2,15 @@
 import { play } from "../audio/EngineHost";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
-export function Onboarding() {
+export function Onboarding({ begun }: { begun: boolean }) {
   return (
-    <section className={s.welcome}>
+    <section inert={begun} aria-hidden={begun} className={s.welcome}>
       <Icon name="rain" />
       <h1>hold-please</h1>
       <p>Procedural rain for quieter moments.</p>
       <button type="button" onClick={play}>
         <Icon name="play" />
-        Tap to begin
+        Play rain
       </button>
     </section>
   );

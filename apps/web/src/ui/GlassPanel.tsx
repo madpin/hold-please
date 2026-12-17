@@ -7,19 +7,21 @@ import {
 } from "@hold-please/scene";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useEffect, useRef, useState } from "react";
-import { params, previewStrike } from "../audio/EngineHost";
+import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
 import { player, prefer } from "../state/store";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
 import { PresetCarousel } from "./PresetCarousel";
+import { SheetHandle } from "./SheetHandle";
 import { Slider } from "./Slider";
 import { SurfaceTile } from "./SurfaceMixer";
 import { TransportBar } from "./TransportBar";
 
 const controls = groups();
 controls.Advanced ??= [];
+
 function setValue(path: ParameterPath, value: string | number | boolean) {
   const [group, key] = path.split(".");
   const scene = player.getState().scene;
@@ -30,11 +32,24 @@ function setValue(path: ParameterPath, value: string | number | boolean) {
   params(patch);
 }
 export function GlassPanel() {
-  const { scene, prefs, tab } = player();
+  const { scene, prefs, tab, playing } = player();
   const [snap, setSnap] = useState(1),
     [idle, setIdle] = useState(false);
-  const start = useRef(0),
-    panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let mounted = true;
+    let timer = 0;
+    const entrance = panel.current?.getAnimations() ?? [];
+    void Promise.allSettled(
+      entrance.map((animation) => animation.finished),
+    ).then(() => {
+      if (mounted) timer = window.setTimeout(measureQuality, 1800);
+    });
+    return () => {
+      mounted = false;
+      clearTimeout(timer);
+    };
+  }, []);
   useEffect(() => {
     let timer = 0;
     function wake() {
@@ -79,216 +94,206 @@ export function GlassPanel() {
       data-snap={snap}
       data-collapsed={prefs.collapsed}
     >
-      <button
-        className={s.handle}
-        type="button"
-        aria-label={`Sheet height: ${["peek", "half", "full"][snap]}`}
-        onPointerDown={(e) => {
-          start.current = e.clientY;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerUp={(e) => {
-          const delta = start.current - e.clientY;
-          if (Math.abs(delta) > 16)
-            setSnap(Math.max(0, Math.min(2, snap + Math.sign(delta))));
-        }}
-        onClick={(e) => {
-          if (e.detail === 0 || Math.abs(start.current - e.clientY) <= 16)
-            setSnap((snap + 1) % 3);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-            e.preventDefault();
-            setSnap(
-              Math.max(0, Math.min(2, snap + (e.key === "ArrowUp" ? 1 : -1))),
-            );
-          }
-        }}
-      >
-        <span />
-      </button>
-      <div className={s.panelTitle}>
-        <div>
-          <small>Rain player</small>
-          <h1>{scene.name}</h1>
+      <SheetHandle panel={panel} snap={snap} setSnap={setSnap} />
+      <div className={s.panelScroll}>
+        <div className={s.panelTitle}>
+          <div>
+            <small>{playing ? "Now playing" : "Paused"}</small>
+            <h1>{scene.name}</h1>
+          </div>
+          <button
+            type="button"
+            aria-label={prefs.collapsed ? "Expand panel" : "Collapse panel"}
+            aria-expanded={!prefs.collapsed}
+            onClick={() => prefer({ collapsed: !prefs.collapsed })}
+          >
+            <Icon name="panel" />
+          </button>
         </div>
-        <button
-          type="button"
-          aria-label={prefs.collapsed ? "Expand panel" : "Collapse panel"}
-          aria-expanded={!prefs.collapsed}
-          onClick={() => prefer({ collapsed: !prefs.collapsed })}
-        >
-          <Icon name="panel" />
-        </button>
-      </div>
-      <TransportBar />
-      <div className={s.details}>
-        <PresetCarousel />
-        <Tabs.Root
-          value={tab}
-          onValueChange={(tab) => player.setState({ tab })}
-        >
-          <Tabs.List aria-label="Sound controls" className={s.tabs}>
-            {Object.keys(controls).map((name) => (
-              <Tabs.Trigger key={name} value={name}>
-                {name}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
-          {Object.entries(controls).map(([name, items]) => (
-            <Tabs.Content key={name} value={name} className={s.content}>
-              <h2>{name}</h2>
-              <div className={name === "Surfaces" ? s.tiles : s.fields}>
-                {items.map(({ path, param }) => {
-                  const [group, key] = path.split(".");
-                  const value = key
-                    ? Reflect.get(Reflect.get(scene, group), key)
-                    : scene.seed;
-                  if (path === "seed")
-                    return (
-                      <div key={path}>
-                        Seed {value}{" "}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setValue(
-                              path,
-                              crypto.getRandomValues(new Uint32Array(1))[0],
-                            )
-                          }
-                        >
-                          Roll seed
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigator.clipboard.writeText(String(value))
-                          }
-                        >
-                          Copy seed
-                        </button>
-                      </div>
+        <TransportBar />
+        <div className={s.details}>
+          <PresetCarousel />
+          <Tabs.Root
+            value={tab}
+            onValueChange={(tab) => player.setState({ tab })}
+          >
+            <Tabs.List aria-label="Sound controls" className={s.tabs}>
+              {Object.keys(controls).map((name) => (
+                <Tabs.Trigger
+                  onFocus={(e) =>
+                    e.currentTarget.scrollIntoView({
+                      block: "nearest",
+                      inline: "center",
+                    })
+                  }
+                  key={name}
+                  value={name}
+                >
+                  {name}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+            {Object.entries(controls).map(([name, items]) => (
+              <Tabs.Content key={name} value={name} className={s.content}>
+                <div className={name === "Surfaces" ? s.tiles : s.fields}>
+                  {items.map(({ path, param }) => {
+                    const [group, key] = path.split(".");
+                    const value = key
+                      ? Reflect.get(Reflect.get(scene, group), key)
+                      : scene.seed;
+                    if (path === "seed")
+                      return (
+                        <div key={path}>
+                          Seed {value}{" "}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setValue(
+                                path,
+                                crypto.getRandomValues(new Uint32Array(1))[0],
+                              )
+                            }
+                          >
+                            Roll seed
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigator.clipboard.writeText(String(value))
+                            }
+                          >
+                            Copy seed
+                          </button>
+                        </div>
+                      );
+                    if (param.kind === "choice")
+                      return (
+                        <label key={path}>
+                          {param.label}
+                          <select
+                            value={value}
+                            onChange={(e) => setValue(path, e.target.value)}
+                          >
+                            {param.values.map((v) => (
+                              <option key={v} value={v}>
+                                {path === "thunder.delayMode"
+                                  ? v[0].toUpperCase() + v.slice(1)
+                                  : v}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    if (param.kind === "boolean")
+                      return (
+                        <label key={path}>
+                          {param.label}
+                          <input
+                            type="checkbox"
+                            checked={value}
+                            onChange={(e) => setValue(path, e.target.checked)}
+                          />
+                        </label>
+                      );
+                    const slider = (
+                      <Slider
+                        key={path}
+                        label={param.label}
+                        min={param.min}
+                        max={param.max}
+                        step={param.integer ? 1 : 0.01}
+                        initial={
+                          typeof param.default === "number" ? param.default : 0
+                        }
+                        value={value}
+                        text={formatParameterValue(path, value)}
+                        vertical={name === "Surfaces"}
+                        onChange={(v) => setValue(path, v)}
+                      />
                     );
-                  if (param.kind === "choice")
-                    return (
-                      <label key={path}>
-                        {param.label}
+                    if (path === "thunder.rate")
+                      return (
+                        <div key={path}>
+                          {slider}
+                          <small>
+                            {scene.thunder.rate === 0
+                              ? "off"
+                              : `now about ${effectiveThunderRate(scene, 1).toFixed(1)} strikes/min`}
+                          </small>
+                        </div>
+                      );
+                    return name === "Surfaces" ? (
+                      <SurfaceTile
+                        key={path}
+                        name={key as keyof typeof scene.surfaces}
+                        active={value > 0}
+                      >
+                        {slider}
+                      </SurfaceTile>
+                    ) : (
+                      slider
+                    );
+                  })}
+                  {name === "Thunder" && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => void previewStrike()}
+                      >
+                        Preview strike
+                      </button>{" "}
+                      <small>{previewDelayText(scene)}</small>
+                    </div>
+                  )}
+                  {name === "Advanced" && (
+                    <>
+                      <label>
+                        Quality
                         <select
-                          value={value}
-                          onChange={(e) => setValue(path, e.target.value)}
+                          value={prefs.quality}
+                          onChange={(e) =>
+                            prefer({
+                              quality: e.target.value as typeof prefs.quality,
+                            })
+                          }
                         >
-                          {param.values.map((v) => (
-                            <option key={v} value={v}>
-                              {path === "thunder.delayMode"
-                                ? v[0].toUpperCase() + v.slice(1)
-                                : v}
-                            </option>
+                          {["Auto", "High", "Medium", "Low"].map((x) => (
+                            <option key={x}>{x}</option>
                           ))}
                         </select>
                       </label>
-                    );
-                  if (param.kind === "boolean")
-                    return (
-                      <label key={path}>
-                        {param.label}
-                        <input
-                          type="checkbox"
-                          checked={value}
-                          onChange={(e) => setValue(path, e.target.checked)}
-                        />
+                      <label>
+                        Visuals
+                        <select
+                          value={prefs.visuals}
+                          onChange={(e) =>
+                            prefer({
+                              visuals: e.target.value as typeof prefs.visuals,
+                            })
+                          }
+                        >
+                          {["off", "calm", "full"].map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </select>
                       </label>
-                    );
-                  const slider = (
-                    <Slider
-                      key={path}
-                      label={param.label}
-                      min={param.min}
-                      max={param.max}
-                      step={param.integer ? 1 : 0.01}
-                      initial={
-                        typeof param.default === "number" ? param.default : 0
-                      }
-                      value={value}
-                      text={formatParameterValue(path, value)}
-                      vertical={name === "Surfaces"}
-                      onChange={(v) => setValue(path, v)}
-                    />
-                  );
-                  if (path === "thunder.rate")
-                    return (
-                      <div key={path}>
-                        {slider}
-                        <small>
-                          {scene.thunder.rate === 0
-                            ? "off"
-                            : `now about ${effectiveThunderRate(scene, 1).toFixed(1)} strikes/min`}
-                        </small>
-                      </div>
-                    );
-                  return name === "Surfaces" ? (
-                    <SurfaceTile key={path} name={key} active={value > 0}>
-                      {slider}
-                    </SurfaceTile>
-                  ) : (
-                    slider
-                  );
-                })}
-                {name === "Thunder" && (
-                  <div>
-                    <button type="button" onClick={() => void previewStrike()}>
-                      Preview strike
-                    </button>{" "}
-                    <small>{previewDelayText(scene)}</small>
-                  </div>
-                )}
-                {name === "Advanced" && (
-                  <>
-                    <label>
-                      Quality
-                      <select
-                        value={prefs.quality}
-                        onChange={(e) =>
-                          prefer({
-                            quality: e.target.value as typeof prefs.quality,
-                          })
-                        }
-                      >
-                        {["Auto", "High", "Medium", "Low"].map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Visuals
-                      <select
-                        value={prefs.visuals}
-                        onChange={(e) =>
-                          prefer({
-                            visuals: e.target.value as typeof prefs.visuals,
-                          })
-                        }
-                      >
-                        {["off", "calm", "full"].map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <Slider
-                      label="Sleep fade"
-                      value={prefs.fadeSec}
-                      min={5}
-                      max={120}
-                      step={1}
-                      initial={30}
-                      text={`${prefs.fadeSec} s`}
-                      onChange={(fadeSec) => prefer({ fadeSec })}
-                    />
-                  </>
-                )}
-              </div>
-            </Tabs.Content>
-          ))}
-        </Tabs.Root>
+                      <Slider
+                        label="Sleep fade"
+                        value={prefs.fadeSec}
+                        min={5}
+                        max={120}
+                        step={1}
+                        initial={30}
+                        text={`${prefs.fadeSec} s`}
+                        onChange={(fadeSec) => prefer({ fadeSec })}
+                      />
+                    </>
+                  )}
+                </div>
+              </Tabs.Content>
+            ))}
+          </Tabs.Root>
+        </div>
       </div>
     </section>
   );
