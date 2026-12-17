@@ -100,9 +100,33 @@ for (const [directory, isEngine] of [
         if (approximateMath.has(member))
           report(node, `Math.${member} is implementation-dependent.`);
       }
+      if (
+        engineSource &&
+        ts.isVariableDeclaration(node) &&
+        node.initializer?.getText() === "Math" &&
+        ts.isObjectBindingPattern(node.name)
+      ) {
+        for (const element of node.name.elements) {
+          const property = element.propertyName ?? element.name;
+          if (
+            (ts.isIdentifier(property) || ts.isStringLiteralLike(property)) &&
+            approximateMath.has(property.text)
+          )
+            report(
+              element,
+              `Math.${property.text} is implementation-dependent.`,
+            );
+        }
+      }
       ts.forEachChild(node, visit);
     }
 
+    if (engineSource) {
+      for (const reference of source.libReferenceDirectives) {
+        if (/^dom(\.|$)/i.test(reference.fileName))
+          report(source, "The engine cannot use DOM libraries.");
+      }
+    }
     visit(source);
   }
 }
