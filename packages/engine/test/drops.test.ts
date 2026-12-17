@@ -222,4 +222,9 @@ test("environment floors precede multipliers, selection and power normalization"
   mix.targets[3] = 1;
   mix.update(1);
   expect(mix.norm).toBeCloseTo(Math.hypot(1.6, 0.3));
+  mix.floors[3] = 0;
+  mix.multipliers[3] = 1;
+  mix.targets[3] = 0.02;
+  for (let n = 0; n < 1000; n++) mix.update(0.1);
+  expect(mix.weights[3]).toBe(0.02);
 });

@@ -56,10 +56,11 @@ export class SurfaceMix {
     for (let i = 0; i < surfaces.length; i++) {
       const target =
         Math.max(this.targets[i], this.floors[i]) * this.multipliers[i];
+      const delta = target - this.weights[i];
       this.weights[i] =
-        alpha === 1
+        alpha === 1 || Math.abs(delta) < 1e-8
           ? target
-          : this.weights[i] + alpha * (target - this.weights[i]);
+          : this.weights[i] + alpha * delta;
       const w = this.weights[i];
       total += w;
       power += w * w;
