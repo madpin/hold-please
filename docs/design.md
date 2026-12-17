@@ -705,7 +705,7 @@ All JSON, UTF-8. Errors are `{ "error": { "code": string, "message": string } }`
 | `POST /api/scenes` | `{ scene }` (≤ 8 KB) | `201 {id, url:"/s/k3F9xQ2m", shareUrl:"https://hold-please.madpin.dev/s/k3F9xQ2m", created:true}`; `200` with `created:false` for an existing hash | body 16 KB, 20/h per IP |
 | `GET /api/scenes/:id` | – | `{ id, scene }`, `ETag` | `Cache-Control: public, max-age=31536000, immutable`; 120/min |
 | `POST /api/director/timeline` | `{ dv, slice:{seed, evolution, arcMin, loop}, fromSec, durSec }` (`durSec` ≤ 600, `fromSec` ≥ 0) | `TimelineChunk`; `409 director_version` | body 1 KB, 120/min |
-| `POST /api/nl` | `{ prompt, base? } (alias `scene`)` + the `hp_llm` cookie | `{ scene, source, model, clamped: string[], usage? }` | body 4 KB, prompt ≤ 500 chars, 20/h per IP |
+| `POST /api/nl` | `{ prompt, base? }` (alias `scene`) + the `hp_llm` cookie | `{ scene, source, model, clamped: string[], usage? }` | body 4 KB, prompt ≤ 500 chars, 20/h per IP |
 | `GET /api/llm/status` | – | `{ connected, provider, model?, host?, source:"user"\|"server"\|"none" }` | |
 | `POST /api/llm/openrouter/exchange` | `{ code, verifier }` | `200 {connected:true}` + `Set-Cookie: hp_llm` | 10/h per IP |
 | `POST /api/llm/connect` | `{ baseUrl, key, model }` | `200 {connected:true}` + `Set-Cookie: hp_llm`; 400 for a blocked URL | 10/h per IP |
