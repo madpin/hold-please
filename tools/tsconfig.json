@@ -8,6 +8,8 @@
   "include": ["*.ts", "../tests/audio/*.ts", "../packages/engine/test/*.ts"],
   "references": [
     { "path": "../packages/engine" },
-    { "path": "../packages/scene" }
+    { "path": "../packages/scene" },
+    { "path": "../apps/server" },
+    { "path": "../apps/web" }
   ]
 }

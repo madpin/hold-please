@@ -38,10 +38,18 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `MAX_RENDERS`             | `2`                                                                                              | Concurrent stream broadcasts. Set to 0 to disable streaming                             |
 | `STREAM_OPUS`             | `1`                                                                                              | Enables the Ogg Opus stream. Set to 0 to return 406 for `?f=opus`                       |
 | `MAX_LISTENERS`           | `50`                                                                                             | Concurrent listeners per broadcast                                                      |
+| `TIMELINE_CACHE_ENTRIES`  | `256`                                                                                            | Maximum director chunks in the shared LRU. Zero disables caching.                       |
+| `TIMELINE_CACHE_BYTES`    | `5242880`                                                                                        | Total serialized bytes allowed in the director LRU. Zero disables caching.              |
 
 The LLM session cookie uses `Secure` when `PUBLIC_URL` is HTTPS. Local HTTP development omits that attribute.
 
 Behind Traefik alone, keep `TRUST_PROXY_HOPS=1`. If a proxy such as Cloudflare sits in front of Traefik, use `2`; run without any proxy with `0`, otherwise clients can spoof `X-Forwarded-For` and evade rate limits.
+
+## API
+
+| Method and path               | Request                                                                             | Response and limits                                                                                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/director/timeline` | JSON `{dv, slice: {seed, evolution, arcMin, loop}, fromSec, durSec}` with `X-HP: 1` | `200 TimelineChunk` with `dv`, `ETag` and `Cache-Control: no-store`. `409 director_version` on version mismatch. 1 KB request body, 120 requests/min per IP, 0.001–600 s duration. |
 
 ## Container
 

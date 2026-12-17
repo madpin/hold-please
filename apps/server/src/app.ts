@@ -5,6 +5,7 @@ import { createHmac, hkdfSync } from "node:crypto";
 import { join } from "node:path";
 import {
   canonicalSceneJSON,
+  DIRECTOR_VERSION,
   hashScene,
   PRESETS,
   upgradeScene,
@@ -16,6 +17,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { version } from "../package.json";
 import { resolveClient } from "./client-ip";
+import { TimelineCache, timelineRequest } from "./director-timeline";
 import { createSessionCookies, SessionTooLarge } from "./llm/cookie";
 import {
   type ExchangeFetch,
@@ -63,6 +65,8 @@ type Options = {
   maxRenders?: number;
   maxListeners?: number;
   streamOpus?: boolean;
+  timelineCacheEntries?: number;
+  timelineCacheBytes?: number;
   webRoot: string;
   db: Database;
   publicUrl: URL;
@@ -156,6 +160,8 @@ export function createApp({
   maxRenders = 2,
   maxListeners = 50,
   streamOpus = true,
+  timelineCacheEntries,
+  timelineCacheBytes,
   webRoot,
   db,
   publicUrl,
@@ -174,7 +180,16 @@ export function createApp({
 }: Options) {
   const app = new Hono<Env>();
   const scenes = createSceneStore(db, now);
-  const broadcasts = new BroadcastRegistry({ maxRenders, maxListeners });
+  const timelineCache = new TimelineCache(
+    timelineCacheEntries,
+    timelineCacheBytes,
+  );
+  const broadcasts = new BroadcastRegistry({
+    maxRenders,
+    maxListeners,
+    timelineCache,
+  });
+  const timelineLimit = createLimiter(120, 60_000, now);
   const streamLimit = createLimiter(10, 60_000, now);
   const retention = startRetention(scenes);
   const saveLimit = createLimiter(20, 3_600_000, now);
@@ -308,6 +323,36 @@ export function createApp({
 
   app.get("/stream/:id", limit(streamLimit, "stream"), (context) =>
     streamScene(context, scenes, broadcasts, client(context).key, streamOpus),
+  );
+
+  app.post(
+    "/api/director/timeline",
+    limit(timelineLimit, "timeline"),
+    jsonBody(1024),
+    (context) => {
+      const input = timelineRequest.safeParse(context.get("body"));
+      if (!input.success)
+        return error(
+          context,
+          400,
+          "invalid_request",
+          "Invalid timeline request",
+        );
+      const { slice, dv, fromSec, durSec } = input.data;
+      if (dv !== DIRECTOR_VERSION)
+        return error(
+          context,
+          409,
+          "director_version",
+          "Unsupported director version",
+        );
+      const entry = timelineCache.get(slice, dv, fromSec, durSec);
+      return context.body(entry.json, 200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        ETag: entry.etag,
+      });
+    },
   );
 
   const nlLimit = createLimiter(20, 3600000, now);
@@ -560,6 +605,7 @@ export function createApp({
     stopTimers() {
       broadcasts.stop();
       streamLimit.stop();
+      timelineLimit.stop();
       clearInterval(retention);
       nl.stop();
       nlLimit.stop();

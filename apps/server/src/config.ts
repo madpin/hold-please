@@ -3,6 +3,10 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rmdir } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  DEFAULT_TIMELINE_BYTES,
+  DEFAULT_TIMELINE_ENTRIES,
+} from "./director-timeline";
 
 function nonNegativeInteger(name: string, value: string) {
   const number = Number(value);
@@ -105,6 +109,14 @@ export function parseConfig(env: Record<string, string | undefined>) {
     trustProxyHops,
     maxRenders,
     maxListeners,
+    timelineCacheEntries: nonNegativeInteger(
+      "TIMELINE_CACHE_ENTRIES",
+      env.TIMELINE_CACHE_ENTRIES ?? String(DEFAULT_TIMELINE_ENTRIES),
+    ),
+    timelineCacheBytes: nonNegativeInteger(
+      "TIMELINE_CACHE_BYTES",
+      env.TIMELINE_CACHE_BYTES ?? String(DEFAULT_TIMELINE_BYTES),
+    ),
     streamOpus: streamOpus === "1",
   };
 }

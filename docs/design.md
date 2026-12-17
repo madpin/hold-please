@@ -654,7 +654,7 @@ The engine accepts a lightning candidate when `u < (thunder.rate/12) · g(i)/2.5
 | Plugs in non-local intelligence (weather API, LLM arcs) | yes, the server returns a different chunk under a new `dv` | yes | yes | no |
 | Complexity | low | high | medium | lowest |
 
-**Decision: A.** The `TimelineSource` interface in the web app has two implementations, `RemoteTimeline` (default) and `LocalTimeline` (the same `director()` function, running in the page). The client asks the server first with a 2 s timeout and falls back to the local source without any user-visible change. Both implementations return the same chunk for the same `(dv, slice, fromSec, durSec)`, so switching between them mid-playback never changes the sound.
+**Decision: A.** The `TimelineSource` interface in the web app has two implementations, `RemoteTimeline` (default) and `LocalTimeline` (the same `director()` function, running in the page). The client asks the server first with a 2 s deadline, including one retry after 200 ms on a network or server error, and falls back to the local source without any user-visible change. Both implementations return the same chunk for the same `(dv, slice, fromSec, durSec)`, so switching between them mid-playback never changes the sound.
 
 While the director is shared pure code, the remote endpoint returns exactly what the local one computes. It exists so that the server path is in place for directors that need data the browser should not have (real weather for the user's location, LLM-written arcs, curated storm timelines), and because the stream renderer calls the same function in process. The web app works with the local source alone.
 
@@ -662,7 +662,7 @@ While the director is shared pure code, the remote endpoint returns exactly what
 
 - **Director slice:** `seed`, `director.evolution`, `director.arcMin`, `director.loop`. Nothing else affects a chunk: all intensity, thunder, wind and visual sliders are applied by the engine (7.1). A chunk is a function of `(DIRECTOR_VERSION, slice, fromSec, durSec)`.
 - **Version.** `DIRECTOR_VERSION` (currently 2) is an integer exported by `packages/scene` and bumped on any change that alters director output. Every chunk carries it as `dv`, and it is part of the request and the cache key. If the server's version differs from the client's request, it answers `409 director_version` and the client keeps using its own local source. The engine host discards chunks whose `dv` does not match its bundle.
-- **Server cache.** In-memory LRU of 256 entries (about 5 MB) keyed on `(dv, slice, fromSec, durSec)`. Generation takes well under a millisecond per 300 s chunk, so the LRU is a courtesy. There is no HTTP cache variant: one `POST /api/director/timeline` endpoint.
+- **Server cache.** In-memory LRU capped at 256 entries and 5 MiB of serialized chunk data by default keyed on `(dv, slice, fromSec, durSec)`. Generation takes well under a millisecond per 300 s chunk, so the LRU is a courtesy. The POST response carries an ETag for the serialized chunk and uses `Cache-Control: no-store`.
 - **Client.** Prefetch the next chunk when 60 s of the current one remain. An edit to a slice field is debounced by 400 ms, then chunks starting after `now + 20 s` are dropped, the playing one is kept and the following ones are refetched. The engine cross-fades curves over 2 s where the new chunk takes over (5.1). Slider edits never touch the timeline.
 - **Chunk size:** 300 s. About 150 lightning candidates, 25 gust candidates and six curves: 20–30 KB JSON, about 8 KB gzip.
 

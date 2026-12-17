@@ -1,6 +1,7 @@
 // Shared audio broadcast clocks, subscriber queues, and render admission.
 
 import type { Scene } from "@hold-please/scene";
+import type { TimelineCache } from "../director-timeline";
 import { OggOpusMuxer } from "../ogg";
 import { createLimiter } from "../rate-limit";
 import {
@@ -208,14 +209,25 @@ class Broadcast {
       this.releaseOpus();
     const target =
       SAMPLE_RATE + Math.ceil(((now - this.started) * SAMPLE_RATE) / 1000);
-    while (this.renderer && this.frames < target) {
-      // Fixed windows keep the director and DSP independent of timer jitter.
-      const bytes = this.renderer.render(
-        TICK_FRAMES,
-        this.opusListeners ? this.encodeOpus : undefined,
+    const renderer = this.renderer;
+    while (renderer && this.frames < target) {
+      // Bound timeline preparation even when a delayed tick has a long catch-up.
+      const blocks = Math.min(
+        10,
+        Math.ceil((target - this.frames) / TICK_FRAMES),
       );
-      this.frames += TICK_FRAMES;
-      if (bytes.length) this.publishMp3(bytes);
+      const frames = blocks * TICK_FRAMES;
+      renderer.prepare?.(frames);
+      const end = this.frames + frames;
+      while (this.renderer && this.frames < end) {
+        const bytes = renderer.render(
+          TICK_FRAMES,
+          this.opusListeners ? this.encodeOpus : undefined,
+        );
+        this.frames += TICK_FRAMES;
+        if (bytes.length) this.publishMp3(bytes);
+      }
+      if (!this.renderer) break;
     }
   }
 
@@ -348,6 +360,7 @@ type RegistryOptions = {
   maxListeners: number;
   clock?: Clock;
   renderer?: typeof createRenderer;
+  timelineCache?: TimelineCache;
   opusEncoder?: () => OpusEncoder;
 };
 
@@ -422,7 +435,13 @@ export class BroadcastRegistry {
       const makeRenderer = this.options.renderer ?? createRenderer;
       broadcast = new Broadcast(
         key,
-        makeRenderer(scene, seed, t, request.format !== "opus"),
+        makeRenderer(
+          scene,
+          seed,
+          t,
+          request.format !== "opus",
+          this.options.timelineCache,
+        ),
         this.clock,
         () => {
           this.broadcasts.delete(key);

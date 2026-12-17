@@ -37,7 +37,7 @@ test("quality changes restore compatible chunks in arrival order", () => {
   expect(received).toEqual([a, b, a]);
 });
 
-test("playback discards incompatible initial and prefetched chunks", () => {
+test("playback replaces incompatible initial and prefetched chunks locally", () => {
   const scene = createDefaultScene(42);
   const chunk = director(directorSlice(scene), 0, 300);
   const sent: TimelineChunk[] = [];
@@ -47,9 +47,15 @@ test("playback discards incompatible initial and prefetched chunks", () => {
     (c) => sent.push(c),
     () => {},
   );
-  expect(playback.initialChunk()).toBeUndefined();
-  playback.advance(250, scene.seed);
-  expect(sent).toEqual([]);
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(playback.initialChunk()).toEqual(chunk);
+    playback.advance(250, scene.seed);
+    expect(sent).toEqual([director(directorSlice(scene), 300, 300)]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 test("only slice edits debounce and replace prefetched chunks beyond the cutoff", () => {
