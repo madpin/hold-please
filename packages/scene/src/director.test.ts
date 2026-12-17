@@ -1,5 +1,6 @@
 // Timeline determinism, boundary, distribution, and engine acceptance tests.
 import { expect, test } from "bun:test";
+import { hash, Rng } from "../../engine/src/dsp/rng";
 import { acceptStrike } from "../../engine/src/thunder/strike";
 import { lightningClusters } from "./director";
 import {
@@ -50,7 +51,14 @@ test("timeline identity and JSON round trip are deterministic", () => {
   );
 });
 
-const curveNames = ["wobble", "gust", "cloud"] as const;
+const curveNames = [
+  "intensity",
+  "tdist",
+  "distance",
+  "wobble",
+  "gust",
+  "cloud",
+] as const;
 
 function interpolate(points: [number, number][], t: number) {
   const index = points.findIndex(([time]) => time >= t);
@@ -252,8 +260,16 @@ test("curves and candidates stay in range and on the quantization grid", () => {
     for (const [t, value] of chunk.curves[name] ?? []) {
       onGrid(t, 1000);
       onGrid(value, 1000);
-      expect(value).toBeGreaterThanOrEqual(name === "wobble" ? -1 : 0);
-      expect(value).toBeLessThanOrEqual(1);
+      const ranges = {
+        wobble: [-1, 1],
+        gust: [0, 1],
+        cloud: [0, 1],
+        intensity: [0.3, 1.6],
+        tdist: [0.4, 1.6],
+        distance: [-0.3, 0.3],
+      };
+      expect(value).toBeGreaterThanOrEqual(ranges[name][0]);
+      expect(value).toBeLessThanOrEqual(ranges[name][1]);
     }
   }
   for (const event of chunk.events) {
@@ -327,5 +343,88 @@ test("rejects windows that are not finite or are negative", () => {
     [0, -1],
   ] as const) {
     expect(() => director(slice, from, dur)).toThrow(RangeError);
+  }
+});
+
+test("static is neutral and building rises smoothly and holds at the arc end", () => {
+  const slice = { ...sliceFor(42), arcMin: 5 };
+  for (const evolution of ["static", "building", "random"] as const) {
+    const curves = director(
+      { ...slice, evolution, loop: false },
+      0,
+      600,
+    ).curves;
+    expect(
+      director({ ...slice, evolution, loop: true }, 0, 600).curves,
+    ).toEqual(curves);
+    if (evolution === "static") {
+      expect(curves.intensity?.every(([, m]) => m === 1)).toBe(true);
+      expect(curves.tdist?.every(([, d]) => d === 1)).toBe(true);
+      expect(curves.distance?.every(([, d]) => d === 0)).toBe(true);
+    }
+    if (evolution === "building") {
+      for (const [t, m] of curves.intensity ?? []) {
+        const u = Math.max(0, Math.min(1, t / 300));
+        expect(m).toBeCloseTo(0.35 + 0.65 * u ** 2 * (3 - 2 * u), 3);
+      }
+    }
+  }
+});
+
+test("looped passing seeks directly to the seeded cell at three hours", () => {
+  const slice = { ...sliceFor(42), evolution: "passing" as const, arcMin: 6 };
+  const t = 3 * hour;
+  const n = Math.floor(t / 504);
+  const u = (t - n * 504) / 360;
+  const peak = 0.9 * (0.75 + (0.5 * hash(slice.seed, 0x7065616b, n)) / 2 ** 32);
+  const direct = director({ ...slice, loop: true }, t, 3).curves;
+  expect(interpolate(direct.intensity ?? [], t)).toBeCloseTo(
+    0.3 + peak * Math.sin(Math.PI * u) ** 2,
+    3,
+  );
+  expect(interpolate(direct.tdist ?? [], t)).toBeCloseTo(
+    1.6 - 1.2 * Math.sin(Math.PI * u),
+    3,
+  );
+  const once = director({ ...slice, loop: false }, t, 3).curves;
+  expect(once.intensity?.every(([, m]) => m === 0.3)).toBe(true);
+  expect(once.tdist?.every(([, d]) => d === 1.6)).toBe(true);
+});
+
+test("random profile agrees with cells accumulated forward across bins", () => {
+  const bins = 1440;
+  const slice = sliceFor(42);
+  const cells: { start: number; duration: number }[] = [];
+  for (let b = -3; b <= bins; b++) {
+    const seed = hash(slice.seed, 0x63656c6c, b);
+    if (seed >= 2 ** 29) continue;
+    const rng = new Rng(seed);
+    cells.push({
+      start: 60 * (b + rng.uniform()),
+      duration: 60 + 60 * rng.uniform(),
+    });
+  }
+  expect(Math.abs(cells.length - bins / 8)).toBeLessThan(
+    4 * Math.sqrt((bins * 7) / 64),
+  );
+  let index = 0;
+  for (let b = 0; b < bins; b += 10) {
+    const points = director(slice, b * 60, 600).curves.intensity ?? [];
+    for (const [t, m] of points) {
+      if (t < b * 60 || t >= (b + 10) * 60) continue;
+      while (
+        index < cells.length &&
+        cells[index].start + cells[index].duration < t
+      )
+        index++;
+      let total = Math.exp(0.35 * noise1d(slice.seed, t / 90));
+      for (let j = index; j < cells.length && cells[j].start < t; j++) {
+        const u = (t - cells[j].start) / cells[j].duration;
+        if (u < 1) total += 0.5 * Math.sin(Math.PI * u) ** 2;
+      }
+      expect(Math.abs(m - Math.max(0.3, Math.min(1.6, total)))).toBeLessThan(
+        0.000501,
+      );
+    }
   }
 });
