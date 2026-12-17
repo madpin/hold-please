@@ -31,6 +31,11 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `TRUST_PROXY_HOPS` | `1`                                     | Client IP position from the right in `X-Forwarded-For`. Set `0` to use the socket address |
 | `SECRET`           | Generated in development                | Base64-encoded 32-byte key, required in production                                        |
 | `NODE_ENV`         | `development`                           | Set to `production` in the container                                                      |
+| `OPENROUTER_API_KEY` | Unset | Optional server fallback key |
+| `LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names |
+| `ALLOW_PRIVATE_LLM_HOSTS` | `0` | Private LLM host configuration flag (0 or 1) |
+
+The LLM session cookie uses `Secure` when `PUBLIC_URL` is HTTPS. Local HTTP development omits that attribute.
 
 Behind Traefik alone, keep `TRUST_PROXY_HOPS=1`. If a proxy such as Cloudflare sits in front of Traefik, use `2`; run without any proxy with `0`, otherwise clients can spoof `X-Forwarded-For` and evade rate limits.
 

@@ -11,6 +11,14 @@ describe("parseConfig", () => {
 
   test("uses local defaults and a generated 32-byte secret", () => {
     const config = parseConfig({});
+    expect(config.llmModels).toEqual([
+      "nvidia/nemotron-3.5-super-vl:free",
+      "z-ai/glm-5.3:free",
+      "google/gemma-4-31b-it:free",
+      "openrouter/free",
+    ]);
+    expect(config.allowPrivateLlmHosts).toBe(false);
+    expect(config.openrouterApiKey).toBeUndefined();
     expect(config.port).toBe(3000);
     expect(config.trustProxyHops).toBe(1);
     expect(config.dataDir).toBe("/data");
@@ -28,8 +36,14 @@ describe("parseConfig", () => {
       DATA_DIR: "/mnt/data",
       PUBLIC_URL: "https://hold-please.madpin.dev",
       SECRET: validSecret,
+      LLM_MODELS: " one , , two, ",
+      ALLOW_PRIVATE_LLM_HOSTS: "1",
+      OPENROUTER_API_KEY: "test-key",
     });
     expect(config).toEqual({
+      llmModels: ["one", "two"],
+      openrouterApiKey: "test-key",
+      allowPrivateLlmHosts: true,
       nodeEnv: "production",
       port: 3100,
       trustProxyHops: 2,
@@ -53,6 +67,14 @@ describe("parseConfig", () => {
         "TRUST_PROXY_HOPS",
       ),
   );
+
+  test("rejects unusable model lists and invalid private-host flags", () => {
+    for (const list of [" , ", "m".repeat(201)])
+      expect(() => parseConfig({ LLM_MODELS: list })).toThrow("LLM_MODELS");
+    expect(() => parseConfig({ ALLOW_PRIVATE_LLM_HOSTS: "true" })).toThrow(
+      "ALLOW_PRIVATE_LLM_HOSTS",
+    );
+  });
 
   test("accepts zero trusted proxies", () => {
     expect(parseConfig({ TRUST_PROXY_HOPS: "0" }).trustProxyHops).toBe(0);

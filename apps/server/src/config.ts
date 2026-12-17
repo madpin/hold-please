@@ -56,7 +56,32 @@ export function parseConfig(env: Record<string, string | undefined>) {
     throw new Error("TRUST_PROXY_HOPS must be a non-negative integer");
   }
 
-  return { nodeEnv, port, publicUrl, dataDir, secret, trustProxyHops };
+  const llmModels = (
+    env.LLM_MODELS ??
+    "nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free"
+  )
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean);
+  if (!llmModels.length || llmModels.some((model) => model.length > 200)) {
+    throw new Error("LLM_MODELS requires model names of 1 to 200 characters");
+  }
+  const privateHosts = env.ALLOW_PRIVATE_LLM_HOSTS ?? "0";
+  if (privateHosts !== "0" && privateHosts !== "1") {
+    throw new Error("ALLOW_PRIVATE_LLM_HOSTS must be 0 or 1");
+  }
+
+  return {
+    openrouterApiKey: env.OPENROUTER_API_KEY || undefined,
+    llmModels,
+    allowPrivateLlmHosts: privateHosts === "1",
+    nodeEnv,
+    port,
+    publicUrl,
+    dataDir,
+    secret,
+    trustProxyHops,
+  };
 }
 
 export async function prepareDataDir(dataDir: string): Promise<void> {
