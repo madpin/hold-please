@@ -2,7 +2,7 @@
 import { effectiveThunderRate } from "@hold-please/engine";
 import { clampScene, type ParameterPath } from "@hold-please/scene";
 import * as Tabs from "@radix-ui/react-tabs";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
 import { player, prefer } from "../state/store";
@@ -18,6 +18,14 @@ import { TransportBar } from "./TransportBar";
 
 const controls = groups();
 controls.Advanced ??= [];
+const tabNames = Object.keys(controls);
+// Equal-width tab grid: rows of four, the last row stretched to fill.
+function tabSpan(index: number) {
+  const rows = Math.ceil(tabNames.length / 4);
+  if (rows === 1) return 12 / tabNames.length;
+  const last = tabNames.length - 4 * (rows - 1);
+  return index >= 4 * (rows - 1) ? 12 / last : 3;
+}
 
 function setValue(path: ParameterPath, value: string | number | boolean) {
   const [group, key] = path.split(".");
@@ -33,37 +41,6 @@ export function GlassPanel() {
   const [snap, setSnap] = useState(1),
     [idle, setIdle] = useState(false);
   const panel = useRef<HTMLElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const list = strip.current;
-    if (!list) return;
-    function edges() {
-      if (!list) return;
-      list.dataset.left = String(list.scrollLeft > 1);
-      list.dataset.right = String(
-        list.scrollLeft + list.clientWidth < list.scrollWidth - 1,
-      );
-    }
-    function reveal() {
-      const active = list?.querySelector<HTMLElement>(
-        `[data-tab="${CSS.escape(tab)}"]`,
-      );
-      if (!list || !active) return;
-      list.scrollLeft +=
-        active.getBoundingClientRect().left -
-        list.getBoundingClientRect().left -
-        (list.clientWidth - active.offsetWidth) / 2;
-      edges();
-    }
-    reveal();
-    const observer = new ResizeObserver(reveal);
-    observer.observe(list);
-    list.addEventListener("scroll", edges);
-    return () => {
-      observer.disconnect();
-      list.removeEventListener("scroll", edges);
-    };
-  }, [tab]);
   useEffect(() => {
     let mounted = true;
     let timer = 0;
@@ -145,13 +122,13 @@ export function GlassPanel() {
             value={tab}
             onValueChange={(tab) => player.setState({ tab })}
           >
-            <Tabs.List
-              ref={strip}
-              aria-label="Sound controls"
-              className={s.tabs}
-            >
-              {Object.keys(controls).map((name) => (
-                <Tabs.Trigger data-tab={name} key={name} value={name}>
+            <Tabs.List aria-label="Sound controls" className={s.tabs}>
+              {tabNames.map((name, index) => (
+                <Tabs.Trigger
+                  key={name}
+                  value={name}
+                  style={{ gridColumn: `span ${tabSpan(index)}` }}
+                >
                   {name}
                 </Tabs.Trigger>
               ))}
