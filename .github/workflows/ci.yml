@@ -28,9 +28,12 @@ jobs:
             -e PUBLIC_URL=http://localhost:3000 \
             -e SECRET="$(openssl rand -base64 32)" \
             -v hold-please-ci-data:/data hold-please:test
-          curl --fail --silent --show-error --retry 20 --retry-connrefused \
-            --retry-delay 1 --max-time 2 http://127.0.0.1:3000/healthz |
-            jq -e '.ok == true and (.version | type == "string" and length > 0)'
+          for _ in $(seq 30); do
+            curl --fail --silent --max-time 2 http://127.0.0.1:3000/healthz \
+              >health.json && break
+            sleep 1
+          done
+          jq -e '.ok == true and (.version | type == "string" and length > 0)' health.json
           curl --fail --silent --show-error http://127.0.0.1:3000/ | grep -q '<title>hold-please</title>'
       - name: Print container logs
         if: failure()
