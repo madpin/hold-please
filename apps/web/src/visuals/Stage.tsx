@@ -35,7 +35,7 @@ export const Stage = forwardRef<
         );
       },
       setParams: (p, s) => engine.current?.setParams(p, s),
-      flash: (s, t) => engine.current?.flash(s, t),
+      flash: (s, t, e) => engine.current?.flash(s, t, e),
       glassHit: (x, s) => engine.current?.glassHit(x, s),
       setQuality: (q) => engine.current?.setQuality(q),
       pause: () => engine.current?.pause(),
@@ -48,7 +48,8 @@ export const Stage = forwardRef<
   useEffect(() => {
     const node = canvas.current;
     if (!node) return;
-    function lost() {
+    function lost(event?: Event) {
+      event?.preventDefault();
       engine.current?.destroy();
       engine.current = null;
       if (node) node.style.opacity = "0";
@@ -57,26 +58,54 @@ export const Stage = forwardRef<
       lost();
       return;
     }
-    try {
-      engine.current = createRainGlass(node, {
-        quality: options.current.quality,
-        clock,
-        reducedMotion: calm || undefined,
-      });
-    } catch (err) {
-      console.error(err);
+    function restore() {
+      if (!node) return;
+      try {
+        engine.current = createRainGlass(node, {
+          quality: options.current.quality,
+          clock,
+          reducedMotion: calm || undefined,
+        });
+      } catch (err) {
+        console.error(err);
+      }
+      if (!engine.current) lost();
+      else engine.current.setParams(options.current.params, 0);
+      if (document.hidden) engine.current?.pause();
     }
-    if (!engine.current) lost();
-    else engine.current.setParams(options.current.params, 0);
+    restore();
     const visibility = () =>
       document.hidden ? engine.current?.pause() : engine.current?.resume();
     visibility();
     document.addEventListener("visibilitychange", visibility);
     node.addEventListener("webglcontextlost", lost);
+    node.addEventListener("webglcontextrestored", restore);
+    const debug = new URLSearchParams(location.search).has("debug");
+    const api = window as Window & { __hp?: Record<string, unknown> };
+    const hooks = {
+      tier: () => engine.current?.stats.tier ?? 0,
+      fps: () => engine.current?.stats.fps ?? 0,
+      quality: (q: Quality) => engine.current?.setQuality(q),
+      flash: (strength = 1) => engine.current?.flash(strength),
+      strike: (distKm = 2) =>
+        engine.current?.flash(Math.max(0, 1 - distKm / 40), undefined, {
+          distM: distKm * 1000,
+          bearing: 0.35,
+          strokes: 3,
+          flashSeed: 731,
+        }),
+    };
+    if (debug) {
+      api.__hp ??= {};
+      Object.assign(api.__hp, hooks);
+    }
     const observer = new ResizeObserver(() => engine.current?.resize());
     observer.observe(node);
     return () => {
+      if (debug && api.__hp)
+        for (const key of Object.keys(hooks)) delete api.__hp[key];
       observer.disconnect();
+      node.removeEventListener("webglcontextrestored", restore);
       node.removeEventListener("webglcontextlost", lost);
       document.removeEventListener("visibilitychange", visibility);
       engine.current?.destroy();
