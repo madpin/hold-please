@@ -43,14 +43,10 @@ export function createSessionCookies(
   publicUrl: URL,
   now = Date.now,
 ) {
+  const secretBytes = Buffer.from(secret, "base64");
+  if (secretBytes.length !== 32) throw new Error("SECRET must be 32 bytes");
   const key = Buffer.from(
-    hkdfSync(
-      "sha256",
-      Buffer.from(secret, "base64"),
-      "",
-      "hold-please/hp_llm/v1",
-      32,
-    ),
+    hkdfSync("sha256", secretBytes, "", "hold-please/hp_llm/v1", 32),
   );
   const attrs = `HttpOnly;${publicUrl.protocol === "https:" ? " Secure;" : ""} SameSite=Lax; Path=/api`;
 
@@ -59,7 +55,9 @@ export function createSessionCookies(
       const parsed = session.safeParse(input);
       if (!parsed.success) throw new Error("Invalid LLM session");
       const nonce = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", key, nonce);
+      const cipher = createCipheriv("aes-256-gcm", key, nonce, {
+        authTagLength: 16,
+      });
       cipher.setAAD(AAD);
       const value = Buffer.concat([
         nonce,
@@ -87,6 +85,7 @@ export function createSessionCookies(
           "aes-256-gcm",
           key,
           bytes.subarray(0, 12),
+          { authTagLength: 16 },
         );
         cipher.setAAD(AAD);
         cipher.setAuthTag(bytes.subarray(-16));

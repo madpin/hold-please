@@ -109,3 +109,20 @@ test("scopes issuance and deletion to the API and transport", () => {
     expect(() => jar.setCookie("abc\r\nSet-Cookie: x=1")).toThrow();
   }
 });
+
+test("rejects a secret that is not 32 bytes", () => {
+  expect(() =>
+    createSessionCookies(Buffer.alloc(16).toString("base64"), url),
+  ).toThrow();
+});
+
+test("treats a truncated or lengthened tag as invalid", () => {
+  const bytes = Buffer.from(cookies.sealSession(input), "base64url");
+  for (const forged of [
+    bytes.subarray(0, -4),
+    Buffer.concat([bytes, Buffer.alloc(4)]),
+  ])
+    expect(
+      cookies.openSession(`hp_llm=${forged.toString("base64url")}`),
+    ).toBeNull();
+});

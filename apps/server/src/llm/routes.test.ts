@@ -143,6 +143,18 @@ test.each([
     "exchange_failed",
   ],
   [
+    "upstream rate limit",
+    () => new Response("private", { status: 429 }),
+    502,
+    "upstream_error",
+  ],
+  [
+    "upstream timeout",
+    () => new Response("private", { status: 408 }),
+    502,
+    "upstream_error",
+  ],
+  [
     "server error",
     () => new Response("private", { status: 503 }),
     502,

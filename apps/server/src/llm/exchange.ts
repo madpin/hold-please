@@ -40,7 +40,13 @@ export async function exchangeKey(
         code_challenge_method: "S256",
       }),
     });
-    if (response.status >= 400 && response.status < 500) return null;
+    if (
+      response.status >= 400 &&
+      response.status < 500 &&
+      response.status !== 408 &&
+      response.status !== 429
+    )
+      return null;
     if (!response.ok || response.redirected || !response.body)
       throw new Error("Invalid upstream response");
     const reader = response.body.getReader();
