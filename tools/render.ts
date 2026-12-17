@@ -24,6 +24,9 @@ type RenderOptions = {
   quality: NonNullable<EngineOptions["quality"]>;
   out: string;
   overrides: string[];
+  distances: number[];
+  times: number[];
+  thunderSeed: number;
 };
 
 function numeric(raw: string, flag: string): number {
@@ -43,6 +46,9 @@ function parseArgs([source, ...args]: string[]): RenderOptions {
     quality: 2,
     out: "rain.wav",
     overrides: [],
+    distances: [],
+    times: [1],
+    thunderSeed: 1,
   };
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
@@ -50,6 +56,15 @@ function parseArgs([source, ...args]: string[]): RenderOptions {
     if (value === undefined || value.startsWith("--"))
       throw new Error(`Missing value for ${flag}`);
     switch (flag) {
+      case "--thunder":
+        options.distances = value.split(",").map((v) => numeric(v, flag));
+        break;
+      case "--thunder-at":
+        options.times = value.split(",").map((v) => numeric(v, flag));
+        break;
+      case "--thunder-seed":
+        options.thunderSeed = numeric(value, flag);
+        break;
       case "--sec":
         options.seconds = numeric(value, flag);
         break;
@@ -154,6 +169,29 @@ function render(options: RenderOptions): void {
     solo: options.solo,
   });
   engine.setScene(normalized, 0);
+  if (
+    options.distances.length > 16 ||
+    (options.times.length !== 1 &&
+      options.times.length !== options.distances.length)
+  )
+    throw new Error("Expected up to 16 distances and matching flash times");
+  for (const [index, distance] of options.distances.entries()) {
+    const time = options.times[index] ?? options.times[0];
+    if (distance < 0.1 || distance > 40 || time < 0)
+      throw new Error("Expected 0.1–40 km and nonnegative flash times");
+    engine.setParams({ thunder: { distance, spread: 0 } });
+    engine.triggerStrike(
+      {
+        u: 0,
+        z: 0,
+        beta: 0.65,
+        bearing: 0.25,
+        strokes: 1,
+        seed: options.thunderSeed + index,
+      },
+      time,
+    );
+  }
   const frames = Math.round(options.seconds * options.rate);
   const left = new Float32Array(frames);
   const right = new Float32Array(frames);
@@ -174,7 +212,7 @@ if (import.meta.main) {
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     console.error(
-      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo water|plants|asphalt|ground] [--set rain.intensity=0.8 ...]",
+      "Usage: bun run render <preset-id | scene.json> --sec N [--seed N] [--rate 48000] [--out file.wav] [--quality 0|1|2] [--solo water|plants|asphalt|ground] [--thunder km[,km] --thunder-at sec[,sec] --thunder-seed N] [--set rain.intensity=0.8 ...]",
     );
     process.exitCode = 1;
   }

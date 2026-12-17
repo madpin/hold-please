@@ -50,6 +50,12 @@ const available = new Set([
   "surfaces.plants",
   "surfaces.asphalt",
   "master.tone",
+  "thunder.distance",
+  "thunder.spread",
+  "thunder.power",
+  "thunder.roll",
+  "thunder.delayMode",
+  "env.temperature",
 ]);
 
 describe("parameter table", () => {

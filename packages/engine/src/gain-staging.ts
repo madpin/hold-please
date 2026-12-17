@@ -16,3 +16,6 @@ export function limit(sample: number): number {
     LIMITER_KNEE + HEADROOM * tanh((magnitude - LIMITER_KNEE) / HEADROOM);
   return sample < 0 ? -limited : limited;
 }
+
+export const THUNDER_TRIM = 100;
+export const CRACK_TRIM = 6;
