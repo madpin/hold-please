@@ -12,6 +12,7 @@ describe("parseConfig", () => {
   test("uses local defaults and a generated 32-byte secret", () => {
     const config = parseConfig({});
     expect(config.port).toBe(3000);
+    expect(config.trustProxyHops).toBe(1);
     expect(config.dataDir).toBe("/data");
     expect(config.publicUrl.href).toBe("http://localhost:3000/");
     expect(config.nodeEnv).toBe("development");
@@ -23,6 +24,7 @@ describe("parseConfig", () => {
     const config = parseConfig({
       NODE_ENV: "production",
       PORT: "3100",
+      TRUST_PROXY_HOPS: "2",
       DATA_DIR: "/mnt/data",
       PUBLIC_URL: "https://hold-please.madpin.dev",
       SECRET: validSecret,
@@ -30,6 +32,7 @@ describe("parseConfig", () => {
     expect(config).toEqual({
       nodeEnv: "production",
       port: 3100,
+      trustProxyHops: 2,
       dataDir: "/mnt/data",
       publicUrl: new URL("https://hold-please.madpin.dev"),
       secret: validSecret,
@@ -42,6 +45,18 @@ describe("parseConfig", () => {
       expect(() => parseConfig({ PORT: port })).toThrow("PORT");
     },
   );
+
+  test.each(["", "-1", "1.5", "1e2", " 1", "9007199254740992"])(
+    "rejects TRUST_PROXY_HOPS %j",
+    (hops) =>
+      expect(() => parseConfig({ TRUST_PROXY_HOPS: hops })).toThrow(
+        "TRUST_PROXY_HOPS",
+      ),
+  );
+
+  test("accepts zero trusted proxies", () => {
+    expect(parseConfig({ TRUST_PROXY_HOPS: "0" }).trustProxyHops).toBe(0);
+  });
 
   test.each([
     "ftp://example.com",

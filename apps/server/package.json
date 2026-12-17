@@ -8,6 +8,7 @@
     "build": "bun build src/server.ts --target=bun --minify --outfile=dist/server.js"
   },
   "dependencies": {
+    "@hold-please/scene": "workspace:*",
     "hono": "4.13.24"
   }
 }
