@@ -13,7 +13,7 @@ const Stage = lazy(() =>
   import("./visuals/Stage").then((m) => ({ default: m.Stage })),
 );
 export function App() {
-  const { scene, begun, notice, prefs, preset } = player();
+  const { scene, begun, notice, streamNotice, prefs, preset } = player();
   const params = useMemo(() => fromScene(scene), [scene]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -69,9 +69,11 @@ export function App() {
       )}
       <div
         aria-live="polite"
-        className={notice.startsWith("Audio could") ? s.error : s.sr}
+        className={
+          streamNotice || notice.startsWith("Audio could") ? s.error : s.sr
+        }
       >
-        {notice}
+        {streamNotice || notice}
       </div>
     </main>
   );
