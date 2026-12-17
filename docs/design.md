@@ -71,7 +71,7 @@ Goals
 - Fully procedural rain with at least 9 surfaces, thunder with physically derived delay, wind, and 5 listener environments with 6 reverb spaces, all configurable, about 40 parameters.
 - The same engine in browser and server, one scene schema, one source of truth for parameter ranges.
 - Cheap and light to run: one container, idle RAM well under 128 MB, no per-listener server work for browser playback.
-- A stated cost for the server-rendered path: each distinct live scene is one render plus one MP3 encode, about 3.5–10 % of one core, and about 1–2.5 % more while the scene also has Opus listeners (estimates, 5.5). The default cap is 2 concurrent broadcasts (`MAX_RENDERS`), any number of listeners per broadcast up to `MAX_LISTENERS`. Lock-screen background play (10.2) uses this path, so at the cap a third distinct scene gets "busy, try again" and stays on local playback.
+- A stated cost for the server-rendered path: each distinct live scene is one render plus one MP3 encode, about 5 % of one core measured on production. The optional Opus encoder used another 1.94 % of one core in a local Alpine benchmark (5.5). The default cap is 2 concurrent broadcasts (`MAX_RENDERS`), any number of listeners per broadcast up to `MAX_LISTENERS`. Lock-screen background play (10.2) uses this path, so at the cap a third distinct scene gets "busy, try again" and stays on local playback.
 - A UI that makes people stop and look: GPU rain on glass, synchronized lightning, fluid glass panel.
 - Shareable scenes by short link, no accounts.
 - Natural-language scenes through free OpenRouter models by default (9.5): with the user's own OpenRouter key, or with an optional server fallback key, or through a custom OpenAI-compatible endpoint. The feature is off when none of these is configured.
@@ -494,6 +494,15 @@ At 48 kHz that is 21.8 Mops/s typical and 65 Mops/s worst. A 128-frame block is 
 | 2 (full) | as above; voice cap 64 |
 | 1 | voice cap 32, FDN 4 lines, no secondary drips |
 | 0 | patter-only close layer (no per-drop voices), reverb off, mono thunder |
+
+**MP3 encoder comparison.** Measured on an Apple M-series laptop with Bun 1.4.2, 120 s of stereo 44.1 kHz noise at 128 kbps CBR.
+
+| Encoder | Time for 120 s | × real time | CPU share of one core | Notes |
+|---|---|---|---|---|
+| `@breezystack/lamejs` 1.2.7 (pure JS) | 4.21 s | 28× | 3.5 % | LGPL-3.0 |
+| `wasm-media-encoders` 0.7.0 (LAME in WASM) | 1.41 s | 85× | 1.2 % | wrapper MIT, bundles LAME (LGPL) |
+| `ffmpeg` `libmp3lame`, subprocess | 1.05 s | 114× | 0.9 % incl. process start | needs ffmpeg in the image |
+| `lame` CLI, subprocess | 1.86 s | 65× | 1.5 % | Alpine `lame` 3.100 is in `main` |
 
 **Measured on production** (Dokploy container, 256 MB and 1 CPU limit, 4-core host, `docker stats` every ~6 s, MP3 128 kbps CBR 48 kHz stereo, saved presets):
 
