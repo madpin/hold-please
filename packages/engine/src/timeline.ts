@@ -22,9 +22,10 @@ type Segment = {
 
 function fadeFrom(segment: Segment, start: number): Segment {
   // A later transition only needs history that can still contribute at its start.
-  return segment.previous && start >= segment.fadeStart + 2
-    ? { ...segment, previous: undefined }
-    : segment;
+  if (!segment.previous) return segment;
+  if (start >= segment.fadeStart + 2)
+    return { ...segment, previous: undefined };
+  return { ...segment, previous: fadeFrom(segment.previous, start) };
 }
 
 function sample(points: Curves[Name], t: number, fallback: number) {

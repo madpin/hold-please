@@ -80,6 +80,23 @@ function render(engine: Engine, frames: number) {
     .digest("hex");
 }
 
+test("rapid replacements release fade ancestors whose two seconds have ended", () => {
+  const timeline = new Timeline(seed);
+  timeline.push(chunk(0, 600, 1), 0);
+  let last = 1;
+  for (let i = 1; i <= 60; i++) {
+    last = 1 + (i % 2) * 0.5;
+    timeline.push(chunk(0, 600, last, `r${i}`), i * 0.5);
+  }
+  let depth = 0;
+  const segments = (
+    timeline as unknown as { segments: { previous?: object }[] }
+  ).segments;
+  for (let s = segments.at(-1); s; s = s.previous as typeof s) depth++;
+  expect(depth).toBeLessThanOrEqual(6);
+  expect(timeline.curve("intensity", 30.5 + 2)).toBeCloseTo(last);
+});
+
 test("undirected audio retains its pre-profile PCM hash", () => {
   const engine = new Engine({ seed, sampleRate: rate });
   engine.pushTimeline({ ...chunk(0, 2, 1.6), dv: DIRECTOR_VERSION - 1 });
