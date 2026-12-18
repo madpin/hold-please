@@ -180,18 +180,12 @@ export function linePeak(
   return band[Math.floor(0.99 * (band.length - 1))];
 }
 
-// Largest prominence at the block rate's harmonics (rate / 128) below `hi` Hz.
-// Above about 12 kHz the rain spectrum falls steeply and the median is unreliable.
-export function blockRatePeak(
-  x: Float32Array,
-  rate: number,
-  size = 16384,
-  hi = 12000,
-) {
+// Largest prominence at the block rate's harmonics (rate / 128) up to Nyquist.
+export function blockRatePeak(x: Float32Array, rate: number, size = 16384) {
   const binHz = rate / size;
   const prom = prominence(welchDb(x, size), binHz);
   let peak = Number.NEGATIVE_INFINITY;
-  for (let f = rate / BLOCK; f < hi; f += rate / BLOCK) {
+  for (let f = rate / BLOCK; f < rate / 2 - 50; f += rate / BLOCK) {
     const k = Math.round(f / binHz);
     for (let j = k - 2; j <= k + 2; j++) peak = Math.max(peak, prom[j]);
   }
