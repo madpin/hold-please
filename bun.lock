@@ -12,7 +12,7 @@
     },
     "apps/server": {
       "name": "@hold-please/server",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "dependencies": {
         "@evan/opus": "1.0.3",
         "@hold-please/engine": "workspace:*",
@@ -25,7 +25,7 @@
     },
     "apps/web": {
       "name": "@hold-please/web",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "dependencies": {
         "@hold-please/engine": "workspace:*",
         "@hold-please/scene": "workspace:*",
@@ -46,11 +46,11 @@
     },
     "packages/engine": {
       "name": "@hold-please/engine",
-      "version": "0.1.0",
+      "version": "1.0.0",
     },
     "packages/scene": {
       "name": "@hold-please/scene",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "dependencies": {
         "@noble/hashes": "2.0.1",
         "zod": "4.6.7",
