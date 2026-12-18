@@ -472,7 +472,7 @@ vec2 cumulus(vec2 p,float A,float cx,float base) {
   }
   vec4 fl[4]=vec4[4](vec4(-.52,.07,.17,0.),vec4(-.8,.04,.12,0.),vec4(.5,.065,.15,0.),vec4(.78,.035,.1,0.));
   for(int k=0;k<4;k++) sd=smin(sd,length((p-vec2(cx+fl[k].x*A,base+fl[k].y))*vec2(1.,1.2))-fl[k].z*A-.01,.08);
-  sd=smin(sd,max(abs(p.y-base-.02)-.03,abs(p.x-cx)-.85*A),.05);
+  sd=smin(sd,max(abs(p.y-base-.015)-.022,abs(p.x-cx)-.6*A),.05);
   // Anvil wedge: thick over the column, underside sloping up to thin tips.
   float ax=p.x-cx-.08*A;
   float reach=ax>0. ? 1.15*A : .75*A;
@@ -512,7 +512,8 @@ vec3 stormView(vec2 p,float hw) {
     vec2 toSun=normalize(vec2(sunX,line-.05)-p);
     float rim=clamp((cumulus(p+toSun*.03,A,cx,base).x-s.x)*30.,0.,1.)*smoothstep(-.07,0.,s.x);
     float y=p.y;
-    vec3 body=mix(vec3(.016,.018,.025),vec3(.075,.08,.095),smoothstep(base,.86,y))*(.6+.8*s.y);
+    // Dusk thunderhead: the high tower and anvil still catch the sun while the base sits in shadow.
+    vec3 body=mix(vec3(.016,.018,.025),mix(vec3(.2,.15,.15),vec3(.24,.22,.24),day),smoothstep(base+.1,.84,y))*(.55+.9*s.y);
     body=mix(body,body*3.+vec3(.1),day*.6);
     float ax=abs(p.x-cx-.08*A), under=.6+.24*pow(smoothstep(0.,1.1*A,ax),.75);
     body*=1.-.45*smoothstep(.03,0.,y-under)*smoothstep(.5,.6,y)*smoothstep(.15*A,.35*A,ax);
@@ -520,11 +521,11 @@ vec3 stormView(vec2 p,float hw) {
     // Warm light only where lobes face the low sun, plus the anvil's upper lip.
     body+=sun*rim*(.05+.75*near)*(1.-.4*day)*smoothstep(base+.04,base+.12,y);
     body+=sun*mix(vec3(1.,.6,.55),vec3(1.),day)*smoothstep(-.08,0.,s.x)*smoothstep(.8,.87,y)*.16;
-    body=mix(body,vec3(.008,.009,.013),smoothstep(base+.05,base-.01,y)*(1.-.5*day));
+    body=mix(body,vec3(.012,.013,.018),smoothstep(base+.05,base-.01,y)*(1.-.5*day)*.8);
     vec2 core=vec2(cx+.25*A*sin(time*.31+variant*6.),.55+.14*sin(time*.21));
-    float inner=exp(-length((p-core)*vec2(2.,2.4)))*(.4+.9*s.y);
+    float inner=exp(-length((p-core)*vec2(3.2,3.6)))*(.15+1.3*s.y*s.y);
     float flicker=.05*smoothstep(.78,1.,noise(vec2(time*1.4,7.)));
-    body+=vec3(.62,.7,1.)*(inner*(strike*2.6+flicker)+strike*.3*s.y*smoothstep(.55,.85,y));
+    body+=vec3(.62,.7,1.)*(inner*(strike*2.6+flicker)+strike*.25*s.y*s.y*smoothstep(.55,.85,y));
     c=mix(c,body,mass);
   }
   // The precipitation core hides the horizon; lighter slanted shafts hang from the flanks.
