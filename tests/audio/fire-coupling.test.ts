@@ -20,6 +20,8 @@ function run(wind: boolean, muted: boolean, seconds: number) {
   mix.layers[0].mute = true;
   const fire = structuredClone(FIRE_PRESETS["fire/wood-hearth"].layers[0]);
   fire.params.burn.roar = 0;
+  fire.params.burn.hiss = 0;
+  fire.params.fuel.moisture = 0;
   fire.mute = muted;
   mix.layers.push(fire);
   const engine = new Engine({ sampleRate: rate, seed: mix.seed });
@@ -48,6 +50,8 @@ test("unmuting a silent fire keeps the existing rain trim sample-exact", () => {
   mix.shared.env.space = "room";
   const fire = structuredClone(FIRE_PRESETS["fire/wood-hearth"].layers[0]);
   fire.params.burn.roar = 0;
+  fire.params.burn.hiss = 0;
+  fire.params.fuel.moisture = 0;
   fire.mute = true;
   mix.layers.push(fire);
   const unchanged = new Engine({ sampleRate: rate, seed: mix.seed });
@@ -97,6 +101,8 @@ for (const action of ["mute", "remove"] as const) {
     fire.params.room.windowOpen = 1;
     mix.layers.push(fire);
     fire.params.burn.roar = 0;
+    fire.params.burn.hiss = 0;
+    fire.params.fuel.moisture = 0;
     mix.shared.env.space = "room";
     mix.shared.env.reverb = 0;
     mix.shared.master.tone = 0;
