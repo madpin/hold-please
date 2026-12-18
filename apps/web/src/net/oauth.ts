@@ -51,8 +51,10 @@ export function consume(
   try {
     data = JSON.parse(raw ?? "null");
   } catch {}
-  const url =
-    typeof data?.path === "string" ? URL.parse(data.path, origin) : null;
+  let url: URL | null = null;
+  try {
+    if (typeof data?.path === "string") url = new URL(data.path, origin);
+  } catch {}
   const path =
     url?.origin === origin &&
     !url.pathname.startsWith("//") &&
@@ -102,7 +104,7 @@ export function connectionError(e: unknown, exchange = false) {
         ? "Too many requests. Try again later."
         : `Too many requests. Try again in ${e.retryAfterSec} seconds.`;
     if (e.status === 502)
-      return "OpenRouter is unavailable. Try again shortly.";
+      return "The connection service is unavailable. Try again shortly.";
   }
   return e instanceof Error ? e.message : "Couldn’t complete the connection.";
 }
