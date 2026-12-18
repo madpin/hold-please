@@ -149,7 +149,7 @@ export const ENVELOPE_BANDS = [
 
 export function bandStats(x: ArrayLike<number>, lo: number, hi: number) {
   const band = bandpass(x, lo, hi);
-  const spectrum = modulationSpectrum(envelope(band));
+  const spectrum = modulationSpectrum(envelope(band), 16384);
   let energy = 0;
   for (const v of band) energy += (v * v) / band.length;
   return {
