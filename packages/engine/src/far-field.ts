@@ -10,6 +10,8 @@ const TWO_PI = 6.283185307179586;
 const LOG2E = Math.LOG2E;
 const DB_TO_OCTAVES = 0.16609640474436813;
 const BLOCK = 128;
+// Roughness band scale: 60-600 Hz keeps the kurtosis while the 400 ms loudness stays steady.
+const B = 3;
 
 export class OnePole {
   private y = 0;
@@ -61,6 +63,15 @@ export class FarField {
   private depthDb = 0;
   private rough = 0;
   private norm = 1;
+  // Loudness keeper: the drift and roughness may move spectrum and texture, never the
+  // K-weighted level, so the output follows the undrifted mix's weighted power.
+  private readonly lpRef = new OnePole();
+  private readonly lpOut = new OnePole();
+  private readonly powAlpha: number;
+  private pRef = 0;
+  private pOut = 0;
+  private keep = 1;
+  private keepStep = 0;
   private readonly slow: number[];
   private readonly innovation: number[];
   private readonly chains: OnePole[][];
@@ -74,6 +85,9 @@ export class FarField {
     private readonly side: boolean,
   ) {
     const blockRate = rate / BLOCK;
+    this.lpRef.configure(rate, 1500);
+    this.lpOut.configure(rate, 1500);
+    this.powAlpha = 1 - exp2((-LOG2E * TWO_PI * 1.5) / rate);
     const poles = [0.04, 0.35].map((hz) =>
       exp2((-TWO_PI * hz * LOG2E) / blockRate),
     );
@@ -95,10 +109,10 @@ export class FarField {
 
   private makeChain(): OnePole[] {
     const poles = [new OnePole(), new OnePole(), new OnePole(), new OnePole()];
-    poles[0].configure(this.rate, 200);
-    poles[1].configure(this.rate, 20);
-    poles[2].configure(this.rate, 300);
-    poles[3].configure(this.rate, 300);
+    poles[0].configure(this.rate, 200 * B);
+    poles[1].configure(this.rate, 20 * B);
+    poles[2].configure(this.rate, 300 * B);
+    poles[3].configure(this.rate, 300 * B);
     return poles;
   }
 
@@ -132,6 +146,11 @@ export class FarField {
     const apart = 0.25 * next(this.driftFar);
     const near = exp2((common + apart) * DB_TO_OCTAVES);
     const far = exp2((-1.5 * common + apart) * DB_TO_OCTAVES);
+    const target = Math.min(
+      2,
+      Math.max(0.5, Math.sqrt((this.pRef + 1e-12) / (this.pOut + 1e-12))),
+    );
+    this.keepStep = (target - this.keep) / BLOCK;
     this.stepNear = (near - this.gNear) / BLOCK;
     this.stepFar = (far - this.gFar) / BLOCK;
     if (this.side) {
@@ -171,6 +190,13 @@ export class FarField {
         const modNear = exp2(rn) * this.norm;
         const modFar = exp2(rf) * this.norm;
         y = 0.6 * this.gNear * modNear * near + 0.4 * this.gFar * modFar * far;
+        const ref = 0.6 * near + 0.4 * far;
+        const wr = ref + 0.58 * (ref - this.lpRef.next(ref));
+        const wo = y + 0.58 * (y - this.lpOut.next(y));
+        this.pRef += this.powAlpha * (wr * wr - this.pRef);
+        this.pOut += this.powAlpha * (wo * wo - this.pOut);
+        this.keep += this.keepStep;
+        y *= this.keep;
       } else y = near;
     }
     return this.shelves ? this.shelfHigh.next(y) : y;
