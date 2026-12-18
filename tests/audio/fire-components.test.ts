@@ -20,7 +20,7 @@ test("the worklet mirrors all fire defaults and housing, size, distance and fuel
       ),
     ]),
   );
-  expect(FIRE_DEFAULTS).toEqual(defaults);
+  expect(defaults).toEqual(FIRE_DEFAULTS);
   const copy = newFireParams();
   copy.fire.intensity = 0;
   expect(FIRE_DEFAULTS.fire.intensity).toBe(0.6);
@@ -52,6 +52,17 @@ test("visual ring retains its newest 256 events and drains strictly before a fra
     Array.from({ length: 256 }, (_, i) => 44 + i),
   );
 });
+test("visual events from different voices drain in sample order", () => {
+  const ring = new FireEventRing(),
+    out: FireEngineEvent[] = [];
+  ring.emit("relay", 127, 0, 0.5);
+  ring.emit("tick", 32, 0, 0.1);
+  expect(ring.drain(out, 33)).toBe(1);
+  expect(out[0].kind).toBe("tick");
+  expect(ring.drain(out)).toBe(1);
+  expect(out[1].kind).toBe("relay");
+});
+
 test("the gate rises and falls linearly over 50 ms including the final partial quantum", () => {
   const gate = new Gate(48000);
   gate.target = 1;

@@ -1,5 +1,4 @@
 // Shared block inputs, component impulses, and mid/side accumulation buses.
-import type { FireParams } from "../../../scene/src";
 import { newFireParams } from "./defaults";
 import { BLOCK, BURN_REFERENCE } from "./trims";
 
@@ -28,7 +27,7 @@ export function createDrive(
     debug,
     frame: 0,
     timeSec: 0,
-    p: newFireParams() as FireParams,
+    p: newFireParams(),
     d: {
       D: 0,
       woodFraction: 1,
@@ -44,6 +43,7 @@ export function createDrive(
       lowpassHz: 0,
     },
     I: 0,
+    // Neutral when no chunk covers timeSec: burn/heat 0.7, mass 1, gust/draft 0.5.
     curve: {
       burn: BURN_REFERENCE,
       heat: BURN_REFERENCE,

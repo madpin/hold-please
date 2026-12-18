@@ -1,0 +1,57 @@
+// Distance attenuation, air absorption and direct-to-reverberant balance.
+import { exp2, LN2, pow } from "../dsp/math";
+import type { FireDrive } from "./drive";
+import {
+  DISTANCE_CUTOFF,
+  DISTANCE_ROLLOFF,
+  EVENT_FLOOR,
+  OUTDOOR_CUTOFF,
+  OUTDOOR_SEND,
+  SECOND_POLE_METRES,
+} from "./trims";
+export class Distance {
+  gain = 1;
+  send = 0;
+  private pole = 0;
+  private second = false;
+  private readonly firstState = new Float64Array(2);
+  private readonly secondState = new Float64Array(2);
+  configure(drive: FireDrive) {
+    const d = drive.d;
+    const outdoors = drive.p.room.kind === "outdoors";
+    d.lowpassHz =
+      (DISTANCE_CUTOFF / (1 + DISTANCE_ROLLOFF * d.distance)) *
+      (outdoors ? OUTDOOR_CUTOFF : 1);
+    this.pole = 1 - exp2((-2 * Math.PI * d.lowpassHz) / (LN2 * drive.rate));
+    this.second = d.distance > SECOND_POLE_METRES;
+    this.gain = exp2(d.distanceDb / 6.020599913279624);
+    d.eventFloor = EVENT_FLOOR / this.gain;
+    this.send =
+      0.31622776601683794 *
+      pow(Math.max(1, Math.min(10, d.distance)), 0.75) *
+      (outdoors ? OUTDOOR_SEND : 1);
+  }
+  filter(channel: number, input: number) {
+    const first =
+      this.firstState[channel] +
+      this.pole * (input - this.firstState[channel]) +
+      1e-20 -
+      1e-20;
+    this.firstState[channel] = first;
+    if (!this.second) {
+      this.secondState[channel] = first;
+      return first;
+    }
+    const second =
+      this.secondState[channel] +
+      this.pole * (first - this.secondState[channel]) +
+      1e-20 -
+      1e-20;
+    this.secondState[channel] = second;
+    return second;
+  }
+  reset() {
+    this.firstState.fill(0);
+    this.secondState.fill(0);
+  }
+}

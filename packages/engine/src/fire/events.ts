@@ -26,12 +26,26 @@ export class FireEventRing {
   private read = 0;
   private write = 0;
   emit(kind: FireEngineEvent["kind"], frame: number, x: number, amp: number) {
-    const i = this.write++ & 255;
+    // Different components can emit in reverse sample order inside a quantum.
+    if (this.write - this.read === 256) {
+      if (frame < this.frames[this.read & 255]) return;
+      this.read++;
+    }
+    let slot = this.write++;
+    while (slot > this.read && this.frames[(slot - 1) & 255] > frame) {
+      const src = (slot - 1) & 255,
+        dst = slot & 255;
+      this.frames[dst] = this.frames[src];
+      this.kinds[dst] = this.kinds[src];
+      this.pans[dst] = this.pans[src];
+      this.amps[dst] = this.amps[src];
+      slot--;
+    }
+    const i = slot & 255;
     this.frames[i] = frame;
     this.kinds[i] = KINDS.indexOf(kind);
     this.pans[i] = Math.max(-1, Math.min(1, x));
     this.amps[i] = Math.max(0, Math.min(1, amp));
-    this.read = Math.max(this.read, this.write - 256);
   }
   drain(out: FireEngineEvent[], before = Infinity) {
     const start = this.read;
