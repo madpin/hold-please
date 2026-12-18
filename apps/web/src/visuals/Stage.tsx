@@ -1,5 +1,6 @@
 // React lifecycle and CSS fallback for the visual stage.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { debugEnabled } from "../debug";
 import { defaults, palette, type VisualParams } from "./params";
 import type { Quality } from "./quality";
 import { createRainGlass, type RainGlass } from "./renderer";
@@ -82,7 +83,7 @@ export const Stage = forwardRef<
     document.addEventListener("visibilitychange", visibility);
     node.addEventListener("webglcontextlost", lost);
     node.addEventListener("webglcontextrestored", restore);
-    const debug = new URLSearchParams(location.search).has("debug");
+    const debug = debugEnabled;
     const api = window as Window & { __hp?: Record<string, unknown> };
     const hooks = {
       tier: () => engine.current?.stats.tier ?? 0,

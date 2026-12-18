@@ -1,6 +1,7 @@
 // Gesture-owned audio graph, transport and visual synchronization.
 import type { EngineEvent } from "@hold-please/engine";
 import type { Scene } from "@hold-please/scene";
+import { debugEnabled } from "../debug";
 import { player } from "../state/store";
 import type { RainGlass } from "../visuals/renderer";
 import { scheduleFlash } from "../visuals/schedule";
@@ -55,7 +56,7 @@ const probe = {
     return Math.sqrt(buffer.reduce((s, n) => s + n * n, 0) / buffer.length);
   },
 };
-Object.assign(window, { __hp: probe });
+if (debugEnabled) Object.assign(window, { __hp: probe });
 const localRemaining = () =>
   sleep(
     start,

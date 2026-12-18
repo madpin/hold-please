@@ -1,0 +1,261 @@
+/* Shared glass sheets, mix rows and share controls. */
+.playerActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.playerActions .action,
+.sheet .action,
+.sheet .primary {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-weight: 600;
+}
+.playerActions .action:last-child {
+  color: var(--mint);
+  background: #bce4d214;
+  border-color: #bce4d246;
+}
+.action svg,
+.primary svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: #08161e8a;
+  backdrop-filter: blur(7px) saturate(0.8);
+  animation: veil-in 200ms ease-out both;
+}
+.sheet {
+  position: absolute;
+  z-index: 21;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #66877e transparent;
+  padding: clamp(20px, 4vw, 32px);
+  border-radius: 26px;
+  border: 1px solid transparent;
+  background:
+    radial-gradient(ellipse at 9% 0%, #608d853b, transparent 62%) padding-box,
+    linear-gradient(148deg, #203638f7, #101f29fa) padding-box,
+    linear-gradient(145deg, #e1f8f2a0, #8cb8ad20 48%, #79a69d66) border-box;
+  backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow:
+    inset 0 1px #effff937,
+    0 30px 96px #020b16a6;
+  animation: sheet-in 390ms var(--ease) both;
+}
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.header h2 {
+  font-size: clamp(26px, 5vw, 34px);
+  letter-spacing: -0.035em;
+}
+.header .close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.sheet .description {
+  margin: 6px 0 20px;
+  color: var(--muted);
+}
+.shareDetails {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.linkCard,
+.controls {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  width: 100%;
+}
+.linkCard {
+  padding: 10px;
+  border-radius: 16px;
+  background: #0a191e99;
+  border: 1px solid var(--line);
+}
+.linkCard label {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: var(--mint);
+  font-size: 12px;
+}
+.sheet input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 9px;
+  color: var(--ink);
+  background: #102127;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+.sheet .primary {
+  background: var(--mint);
+  border-color: transparent;
+  color: var(--dark);
+}
+.sheet .primary:hover {
+  background: #d8f6df;
+}
+.publicLink {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.publicLink a {
+  color: var(--mint);
+}
+.newCopy {
+  width: 100%;
+}
+.newCopy summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--mint);
+}
+.newCopy form {
+  margin-top: 10px;
+}
+.newCopy button {
+  white-space: nowrap;
+}
+.toast:not(:empty) {
+  margin-top: 16px;
+  border-radius: 10px;
+  border: 1px solid #bce4d246;
+  padding: 9px 12px;
+  color: var(--mint);
+  background: #152e28;
+}
+.toast[data-error="true"] {
+  color: #ffe1c9;
+  border-color: #ecb19166;
+  background: #392722;
+}
+.mixes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.mixes li {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.mixRow,
+.mixActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mixActions {
+  flex: none;
+}
+.mixActions button {
+  min-height: 36px;
+  padding: 0 7px;
+  border-radius: 8px;
+}
+.mixRow .mixPlay {
+  flex: 1;
+  justify-content: start;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 10px;
+  text-align: left;
+}
+.mixIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #bce4d218;
+  color: var(--mint);
+}
+.mixIcon svg {
+  width: 16px;
+}
+.mixLabel {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.mixes .controls {
+  margin: 6px 0;
+}
+.sheet .empty {
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #0a191e70;
+}
+.sheet .finePrint {
+  margin-top: 18px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.sheet button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.97;
+  }
+}
+@media (max-width: 720px) {
+  .sheet {
+    inset: auto 0 0;
+    width: auto;
+    max-height: calc(100dvh - max(24px, env(safe-area-inset-top)));
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    transform: none;
+    border-radius: 26px 26px 0 0;
+  }
+  @keyframes sheet-in {
+    from {
+      opacity: 0;
+      translate: 0 32px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .overlay {
+    animation: none;
+  }
+}
