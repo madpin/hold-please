@@ -6,6 +6,7 @@ const paths = {
   volume: "M3 9h4l5-4v14l-5-4H3z M16 8q5 4 0 8",
   mute: "M3 9h4l5-4v14l-5-4H3z M16 9l5 6m0-6-5 6",
   moon: "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z",
+  hide: "m3 3 18 18M10 6q8-1 12 6l-3 4M6 7l-4 5q6 9 15 5",
   panel: "M3 5h18v14H3z M15 5v14",
   water: "M12 2s-6 8-6 12a6 6 0 0 0 12 0c0-4-6-12-6-12z",
   plants: "M4 20Q2 4 21 3q-1 16-14 14m-3 3L15 9",

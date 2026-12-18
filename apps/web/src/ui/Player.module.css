@@ -1036,3 +1036,25 @@
     opacity: 1;
   }
 }
+
+.background { position: absolute; inset: 0; isolation: isolate; touch-action: manipulation; }
+.panel[inert], .brand[inert] { visibility: hidden; }
+.chip {
+  position: absolute;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: #0b161bea;
+  transition: opacity var(--medium) ease;
+}
+.chip button { min-width: var(--target); min-height: var(--target); border-radius: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .chip[data-idle="true"]:not(:has(:focus-visible)) { opacity: .3; }
+}
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .chip[data-idle="true"]:not(:has(:focus-visible)) { opacity: .5; }
+}

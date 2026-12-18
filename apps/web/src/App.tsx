@@ -1,7 +1,9 @@
 // Rain player, synchronized backdrop and global keyboard transport.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { clock, previewStrike, toggle, visual } from "./audio/EngineHost";
 import { connectedNotice } from "./net/oauth";
+import { chrome, doubleTap, toggleChrome, type Tap } from "./state/chrome";
+import { ImmersiveChip } from "./ui/ImmersiveChip";
 import { crossfadeSeconds } from "./state/crossfade";
 import { llm } from "./state/llm";
 import { player, prefer } from "./state/store";
@@ -20,6 +22,8 @@ const Stage = lazy(() =>
 export function App() {
   const { scene, begun, notice, streamNotice, prefs, preset, transitionScene } =
     player();
+  const immersive = chrome(state => state.immersive);
+  const previous = useRef<Tap | null>(null);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     void llm.getState().refresh();
@@ -55,6 +59,8 @@ export function App() {
         e.preventDefault();
         void toggle();
       }
+      if (e.key.toLowerCase() === "h") toggleChrome();
+      if (e.key === "Escape") chrome.setState({immersive: false});
       if (e.key.toLowerCase() === "t") void previewStrike();
       if (e.key.toLowerCase() === "m")
         prefer({ muted: !player.getState().prefs.muted });
@@ -65,6 +71,12 @@ export function App() {
   }, []);
   return (
     <main id="rain-player" className={s.app} data-begun={begun}>
+      <div className={s.background} onPointerUp={e => {
+        if (!begun || !e.isPrimary || e.button !== 0) return;
+        const tap = {time: e.timeStamp, x: e.clientX, y: e.clientY};
+        if (doubleTap(previous.current, tap)) { previous.current = null; toggleChrome(); }
+        else previous.current = tap;
+      }}>
       <Suspense fallback={null}>
         <Stage
           ref={visual}
@@ -81,6 +93,7 @@ export function App() {
           }
         />
       </Suspense>
+      </div>
       <div className={s.shade} />
       {connected && (
         <div className={connection.notice}>
@@ -90,11 +103,12 @@ export function App() {
       <Onboarding begun={begun} />
       {begun && (
         <>
-          <div className={s.brand}>
+          <div className={s.brand} inert={immersive}>
             <Icon name="rain" />
             hold-please
           </div>
           <GlassPanel />
+          {immersive && <ImmersiveChip />}
         </>
       )}
       <div

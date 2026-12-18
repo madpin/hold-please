@@ -11,6 +11,7 @@ import {
 } from "react";
 import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
+import { chrome, toggleChrome } from "../state/chrome";
 import { player, prefer } from "../state/store";
 import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
@@ -69,6 +70,7 @@ function useTabIndicator(list: RefObject<HTMLDivElement | null>, key: string) {
   }, [list, key]);
 }
 export function GlassPanel() {
+  const immersive = chrome(state => state.immersive);
   const { scene, prefs, tab, playing } = player();
   const [snap, setSnap] = useState(0),
     [idle, setIdle] = useState(false);
@@ -131,6 +133,7 @@ export function GlassPanel() {
   }, []);
   return (
     <section
+      inert={immersive}
       ref={panel}
       aria-label="Rain player"
       className={s.panel}
@@ -151,6 +154,7 @@ export function GlassPanel() {
             </small>
 
           <MixActions />
+          <button type="button" aria-label="Hide interface" title="Hide interface (H)" onClick={toggleChrome}><Icon name="hide" /></button>
           <button
             type="button"
             className={s.collapse}
