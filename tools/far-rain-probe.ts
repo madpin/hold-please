@@ -37,9 +37,10 @@ for (const name of cases) {
     for (const kv of opt("set", "").split(",").filter(Boolean)) {
       const [path, value] = kv.split("=");
       const keys = path.split(".");
-      let target: any = scene;
-      for (const k of keys.slice(0, -1)) target = target[k];
-      target[keys.at(-1)!] = Number(value);
+      const last = keys.pop() as string;
+      let target = scene as unknown as Record<string, unknown>;
+      for (const k of keys) target = target[k] as Record<string, unknown>;
+      target[last] = Number(value);
     }
     const engine = new Engine({ sampleRate: RATE, seed: scene.seed, quality });
     engine.setScene(clampScene(scene), 0);

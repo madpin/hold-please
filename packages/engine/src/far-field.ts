@@ -7,7 +7,7 @@ import { white } from "./dsp/noise";
 import { Rng } from "./dsp/rng";
 
 const TWO_PI = 6.283185307179586;
-const LOG2E = 1.4426950408889634;
+const LOG2E = Math.LOG2E;
 const DB_TO_OCTAVES = 0.16609640474436813;
 const BLOCK = 128;
 

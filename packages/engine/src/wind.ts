@@ -5,7 +5,7 @@ import { exp2 } from "./dsp/math";
 import { Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
 
-const LOG2E = 1.4426950408889634;
+const LOG2E = Math.LOG2E;
 
 import type { EventRing } from "./events";
 

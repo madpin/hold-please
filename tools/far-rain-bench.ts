@@ -4,7 +4,7 @@ import { clampScene, createDefaultScene } from "../packages/scene/src/index";
 for (const q of [0, 1, 2] as const) {
   const out: string[] = [];
   for (const x of [0, 0.5, 1]) {
-    const sc: any = structuredClone(createDefaultScene(1));
+    const sc = structuredClone(createDefaultScene(1));
     sc.rain.distance = x;
     const e = new Engine({ sampleRate: 48000, seed: 1, quality: q });
     e.setScene(clampScene(sc), 0);
