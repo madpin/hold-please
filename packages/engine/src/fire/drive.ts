@@ -51,6 +51,7 @@ export function createDrive(
       gust: 0.5,
       draft: 0.5,
     },
+    windSpeed: 0,
     windGust: 0.5,
     gust: new Float64Array(BLOCK).fill(1),
     // a=size/strength/purr duration, b=flare duration; kettle uses a,b,c,cool in bout order.
