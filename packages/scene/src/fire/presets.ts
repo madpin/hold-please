@@ -97,12 +97,17 @@ export const FIRE_PRESETS = {
     },
     5,
   ),
-  "fire/torch": firePreset("Torch", 112, {
-    fire: { housing: "torch", size: 0.25, distance: 1.8 },
-    fuel: { species: "pine", resin: 0.8 },
-    burn: { flicker: 0.9, roar: 0.8 },
-    room: { kind: "outdoors" },
-  }),
+  "fire/torch": firePreset(
+    "Torch",
+    112,
+    {
+      fire: { housing: "torch", size: 0.25, distance: 1.8 },
+      fuel: { species: "pine", resin: 0.8 },
+      burn: { flicker: 0.9, roar: 1 },
+      room: { kind: "outdoors" },
+    },
+    -2.5,
+  ),
   "fire/forge": firePreset("Forge", 113, {
     fire: { housing: "forge" },
     fuel: { coal: 0.7 },
@@ -130,13 +135,18 @@ export const FIRE_PRESETS = {
     fuel: { species: "oak" },
     life: { start: "embers", logs: 0, mode: "steady" },
   }),
-  "fire/yule-log": firePreset("Yule log", 117, {
-    fire: { size: 0.6 },
-    fuel: { species: "oak", logSize: 32 },
-    life: { arcMin: 60 },
-    room: { kind: "hall" },
-    foley: { clock: 0.4 },
-  }),
+  "fire/yule-log": firePreset(
+    "Yule log",
+    117,
+    {
+      fire: { size: 0.6 },
+      fuel: { species: "oak", logSize: 32 },
+      life: { arcMin: 60 },
+      room: { kind: "hall" },
+      foley: { clock: 0.4 },
+    },
+    0.15,
+  ),
 } satisfies Record<string, Mix>;
 
 export type FirePresetId = keyof typeof FIRE_PRESETS;
@@ -184,7 +194,7 @@ export const MIX_PRESETS = {
   "mix/hall-thunder": mixPreset(
     "Stone hall in a thunderstorm",
     { ...tinRoof, env: { ...tinRoof.env, listener: "indoors" } },
-    FIRE_PRESETS["fire/yule-log"].layers[0],
+    { ...FIRE_PRESETS["fire/yule-log"].layers[0], gain: 0 },
   ),
   "mix/campfire-drizzle": mixPreset(
     "Campfire in the drizzle",

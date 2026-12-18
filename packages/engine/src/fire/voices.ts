@@ -3,7 +3,7 @@ import { cos, exp2, LN2, pow, sin } from "../dsp/math";
 import { Rng } from "../dsp/rng";
 import type { FireBuses, FireDrive, Quality } from "./drive";
 import { SPECIES } from "./species";
-import { FIRE_EVENT_TRIM } from "./trims";
+import { FIRE_EVENT_TRIM, FIRE_THUMP_TRIM } from "./trims";
 
 export const KINDS = ["tick", "pop", "sizzle", "thump"] as const;
 // Binomial anti-alias pulse for the tick's band-pass resonator.
@@ -61,7 +61,7 @@ class Voice {
       s = SPECIES[fuel.species];
     this.type = type;
     this.started = frame;
-    this.amp = amp;
+    this.amp = type === 3 ? (FIRE_THUMP_TRIM / FIRE_EVENT_TRIM) * amp : amp;
     this.pan = pan;
     this.age = 0;
     this.rng.reset(Math.floor(u * 4294967296));

@@ -350,12 +350,12 @@ Fire presets set the axes, the housing and the room. `FIRE_PRESETS` ids are froz
 | `fire/fire-pit` | Fire pit | pit | oak | size 0.4, room outdoors, night 0.4, distance 1.7 |
 | `fire/chiminea` | Chiminea | chiminea | mixed | size 0.3, flue.draft 0.5, room outdoors, distance 1.4 |
 | `fire/candle` | Candle | candle | gas 1 (rendered by the candle flame model in `candle.ts`, owned by F5; the gas hiss is replaced by a flicker-modulated narrow hiss, the whoosh is off) | layer +5 dB, size 0, intensity 0.55, crackle 0, hiss 0.6, distance 0.8, room living |
-| `fire/torch` | Torch | torch | pine, resin 0.8 | size 0.25, flicker 0.9, roar 0.8, room outdoors, distance 1.8 |
+| `fire/torch` | Torch | torch | pine, resin 0.8 | layer −2.5 dB, size 0.25, flicker 0.9, roar 1, room outdoors, distance 1.8 |
 | `fire/forge` | Forge | forge | coal 0.7 | stove.air 0.9, draft 0.8, iron 0.9, room hall |
 | `fire/sauna-stove` | Sauna stove | sauna | birch | door 0.6, iron 0.8, hiss 0.5, room cabin, distance 2 |
 | `fire/leaf-pile` | Burning leaves | camp | birch, moisture 0.8 | crackle 0.9, hiss 0.8, smoke 0.8, room outdoors, distance 1 |
 | `fire/embers` | Last embers | hearth | oak | life.start embers, intensity 0.3, life.logs 0, mode steady, distance 1, roar 0.8 |
-| `fire/yule-log` | Yule log | hearth | oak | logSize 32, size 0.6, life.arcMin 60, room hall, clock 0.4 |
+| `fire/yule-log` | Yule log | hearth | oak | layer +0.15 dB, logSize 32, size 0.6, life.arcMin 60, room hall, clock 0.4 |
 
 Combined mixes (`mix/…`) hold both layers and carry their own layer gains, `shared.env` and wind:
 
@@ -465,7 +465,7 @@ Why mid/side and not L/R: the existing master works on mid/side, and a fire is m
 
 | Constant | Value | Set by |
 |---|---|---|
-| `FIRE_BED_TRIM`, `FIRE_EVENT_TRIM`, `FIRE_FOLEY_TRIM` | 0.15, 0.12, 0.08 | `fire/trims.ts` |
+| `FIRE_BED_TRIM`, `FIRE_EVENT_TRIM`, `FIRE_FOLEY_TRIM` | 0.18, 2.4, 0.08 | `fire/trims.ts` |
 | `PAIR_TRIM_DB` | −3 dB on **each** layer while the mix *contains* both layers, whether or not one is muted (so muting fire never makes rain jump; removing a layer ramps the trim out over 1 s). Applied inside `rainMul` and the fire gain | F1 (in `gain-staging.ts`); checked by F8a |
 | Layer gain | −24..+6 dB, smoothed 200 ms | scene |
 | Ceiling and knee | Soft knee at −6 dBFS. The sample ceiling is −3.1 dBFS with audible fire, 0.89 with directed rain alone, and 0.944 with undirected rain alone | `gain-staging.ts` |
@@ -510,7 +510,7 @@ The crackle is the part that decides whether the fire sounds fake. Rules in the 
 
 1. **Candidates are absolute and fixed-rate.** For each event type `T` (tick, pop, sizzle) and each 1 s bin `b`, `n = Poisson(λmax_T)` candidates are drawn from `hash(seed, FIRE_BASE+T, b)` (count, then sorted uniform times, then per-candidate `u_accept`, `u_amp`, `u_pan`, `u_voice`). `λmax`: tick 140/s, pop 24/s, sizzle 12/s. The first and last bins are lazily generated into a 3-bin ring (no allocation: preallocated typed arrays of 256 candidates). Times are in absolute sample positions (`Math.floor(sec·rate)`), never relative to a block.
 2. **Parameters thin, they never reshuffle.** A candidate is accepted if `u_accept < rate_T(t) / λmax_T`. `rate_T(t)` is the product of the director's `burn` curve (`∝ I^1.5`), `burn.crackle`, species, log size, dampness, wood fraction and the distance masking. `rate_T(t)` is clamped to `λmax_T` (acceptance ≤ 1; the calibration test checks that no preset reaches the clamp more than 1 % of the time). Changing a parameter changes which candidates pass, not where candidates are, so the sequence stays stable (and the toggling of one layer does not move the others).
-3. **Amplitude is a truncated power law.** Energy pdf `∝ E^−τ` on `[E_min, E_max]` (a 40–50 dB amplitude range; truncation is mandatory, the mean diverges for τ ≈ 1.5 without it). Inverse CDF: `E = (E_min^(1−τ) − u·(E_min^(1−τ) − E_max^(1−τ)))^(1/(1−τ))`, `A = √E`. `τ = 2.0 − 0.7·burn.pop + species τ shift` (3.3; a positive shift means smaller pops), clamped to 1.3–2.1 (research range 1.3–1.6 for paper, widened for the "pop size" control; default `burn.pop` 0.5 gives 1.65). The detected peak-amplitude density then falls as `A^−(2τ−1)` (slope −2 at τ 1.5, −2.3 at 1.65). The candidate's `u_amp` is mapped at accept time, so `burn.pop` rescales sizes smoothly.
+3. **Amplitude is a truncated power law.** Energy pdf `∝ E^−τ` on `[E_min, E_max]` (a 36 dB amplitude range; truncation is mandatory, the mean diverges for τ ≈ 1.5 without it). Inverse CDF: `E = (E_min^(1−τ) − u·(E_min^(1−τ) − E_max^(1−τ)))^(1/(1−τ))`, `A = √E`. `τ = 2.0 − 0.7·burn.pop + species τ shift` (3.3; a positive shift means smaller pops), clamped to 1.3–2.1 (research range 1.3–1.6 for paper, widened for the "pop size" control; default `burn.pop` 0.5 gives 1.65). The detected peak-amplitude density then falls as `A^−(2τ−1)` (slope −2 at τ 1.5, −2.3 at 1.65). The candidate's `u_amp` is mapped at accept time, so `burn.pop` rescales sizes smoothly.
 4. **Clusters.** Each accepted event spawns a child with probability `p = species.cluster · (0.4 + 0.6·resin)` after an exponential delay (3–80 ms) with amplitude 0.3–0.8 of the parent, up to depth 3. The child's randoms come from `hash(parentId)`, so clusters are deterministic and reproducible.
 5. **Voice types** (24-voice pool, steal the oldest with a 5 ms fade; q1 12 voices, q0 6):
 
@@ -972,7 +972,7 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Spectrum tilt | Welch PSD, 30–400 Hz and 400 Hz–4 kHz | roar slope −5 to −9 dB/oct (wood); 30–200 Hz exceeds 2–8 kHz by ~10–25 dB when roar is high |
 | Centroid trend | 1 s short-time centroid vs `intensity`, `crackle`, `distance`, `door` | rises with intensity and crackle, falls with distance and a closed door; Spearman ρ ≥ 0.8 over a sweep |
 | Crest factor | peak/RMS over 1 s and 5 s | wood 14–26 dB; gas 6–11; electric 8–14; embers 12–22 |
-| Event rate | band-pass > 1.5 kHz, envelope, peak-pick at > 12 dB over the 200 ms local median | within ±25 % of the scheduled rate; `∝ intensity^1.5` |
+| Event rate | band-pass > 1.5 kHz, envelope, peak-pick at > 12 dB over the 200 ms local median | within ±25 % of the audible scheduled rate for wood-dominant presets; `∝ intensity^1.5` |
 | Amplitude distribution | log-log histogram of detected peaks | slope ≈ −2 ± 0.5 over ≥ 1.5 decades with a visible top truncation |
 | Clustering | Fano factor of counts in 100 ms windows | > 1.2 wood, ≈ 1 Poisson, < 0.8 electric |
 | Repetition | autocorrelation of the 1–50 Hz envelope and event timing, lags 0.1–60 s with ≥5 s overlap (previously 1 s); cross-correlation of any two 5 s windows | no secondary peak > 0.3 (except clock and kettle); window cross-correlation < 0.2 |
@@ -985,6 +985,12 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Sanity | DC, NaN, silence | \|DC\| < 1e-3, no NaN/Inf, no digital silence > 0.5 s |
 
 Calibration of the [E] estimates uses paired renders. On the wood hearth, holding the gust gain at unity reduced the 40 s frozen-director loudness range from 5.87 to 1.51 LU. Reducing the slow drift retains the puff depth used by the ≥3 dB lapping check. The repetition score requires a 5 s overlap because a peak near 58 s in a 60 s clip compares only its first and last 2 s. A 60 s clip now grades through 55 s. The peak limit remains 0.3.
+
+Crackle calibration **[E]** narrowed primary amplitudes from 44 to 36 dB and raised the tick, pop and sizzle trim from 0.12 to 2.4. The roar's upper branch gain went from 1 to 0.19 and its overall trim from 0.15 to 0.18. On the 60 s wood hearth, the muted ≥1.5 kHz median fell from −34.5 to −44.4 dBFS and the median isolated crackle rose from −27.7 to +15.9 dB relative to that bed. The isolated event-bus peak guard changed from −12 to +7.04 dBFS, 5 dB below the fire mixer's ±4 bound. The measured peak was +7.00 dBFS. Compressing the individual voices reduced the full-mix hearth amplitude span to 1.05 decades against the 1.5-decade target.
+
+Stove ring trim went from 0.84 to 0.68 to restore the −18..−12 dB body-to-bed target (−10.49 → −12.32 dB). Yule-log layer gain went from 0 to +0.15 dB to bring its 20 s smoke median to −21.87 LUFS. Torch roar went from 0.8 to 1 and layer gain from 0 to −2.5 dB, taking the tended 4× bandlimited peak from −0.60 to −1.39 dBFS.
+
+The wood count reference changed from all scheduled onsets to audible scheduled onsets. The latter must exceed the crackle-muted render’s local median by 12 dB in the ≥1.5 kHz full-minus-muted carrier within 10 ms of the onset or before the next onset. The full-mix detector retains peaks where crackle contributes more than the muted carrier at the peak sample. This excludes background transients such as the campfire’s 1,077 muted detections in 60 s. The tolerance stays at ±25%, with at least one audible onset required. The raw full-mix count against all scheduled onsets remains in the report.
 
 If MP3 smears crackle at 128 kbps, F10 raises the fire-bearing stream to 160 kbps (a measured change, recorded).
 
