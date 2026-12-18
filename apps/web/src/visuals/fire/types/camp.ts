@@ -1,18 +1,12 @@
-// camp housing: composition, camera, light and pass list.
 import type { Housing } from "../types";
+import { outdoorFactories, outdoorPasses } from "./camp.helpers";
+
 export default {
-  camera: [0.33, 0.5, 2.5],
-  light: [0.33, 0.35, 0.1],
+  camera: [0.64, 0.5, 3],
+  light: [0.64, 0.26, 0.1],
   flame: "wood",
   bed: "logs",
   surround: "camp",
-  passes: [
-    "room",
-    "log",
-    "flame",
-    "smoke",
-    "particles",
-    "haze",
-    "fire-composite",
-  ],
+  passes: outdoorPasses,
+  factories: outdoorFactories,
 } satisfies Housing;

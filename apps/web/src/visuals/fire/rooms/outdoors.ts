@@ -1,3 +1,8 @@
-// outdoors room: procedural layers and reflectance.
 import type { Room } from "../types";
-export default { layers: [], reflectance: [0.2, 0.14, 0.1] } satisfies Room;
+import { outdoorFactories } from "../types/camp.helpers";
+
+export default {
+  layers: ["sky", "tree line", "clearing", "fire plane", "foreground"],
+  reflectance: [0.25, 0.16, 0.105],
+  create: outdoorFactories.room,
+} satisfies Room;
