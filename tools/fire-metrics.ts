@@ -334,7 +334,7 @@ function filter(x: Pcm, sr: number, hz: number, high: boolean): Pcm {
   return out;
 }
 
-function bandPass(x: Pcm, sr: number, [lo, hi]: Band) {
+export function bandPass(x: Pcm, sr: number, [lo, hi]: Band) {
   return filter(filter(x, sr, lo, true), sr, hi, false);
 }
 
@@ -1070,7 +1070,7 @@ export const FIRE_ARCHETYPES = {
   "fire/yule-log": "wood",
 } as const satisfies Record<FirePresetId, Archetype>;
 
-function measurementRender(
+export function measurementRender(
   id: FirePresetId,
   seconds: number,
   patch?: (p: FireParams) => void,
@@ -1202,7 +1202,7 @@ export async function presetMp3Checks(id: FirePresetId, seconds: number) {
 
 // Replay the wood scheduler with the same director. Excitation includes every
 // audible tick, pop and thump; sizzles are published separately.
-function crackleCount(
+export function crackleCount(
   id: FirePresetId,
   chunk: ReturnType<typeof fireDirector>,
   params = FIRE_PRESETS[id].layers[0].params,
