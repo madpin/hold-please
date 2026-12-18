@@ -229,7 +229,13 @@ export function fireBench(runs = 3, rainSeconds = 20) {
       code: 0,
       create: () => {
         const gate = new Gate(rate);
-        return { gate, block: () => void (gate.target = 0), render() {} };
+        return {
+          gate,
+          block: () => {
+            gate.target = 0;
+          },
+          render() {},
+        };
       },
     };
     components.closedFloor = report(timed(component(idle, false), blocks * 16));
