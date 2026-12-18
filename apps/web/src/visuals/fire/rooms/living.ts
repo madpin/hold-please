@@ -114,6 +114,10 @@ const create: CreatePass = (gl, sources) => {
           texture,
           0,
         );
+        if (
+          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+        )
+          throw Error("Room target is incomplete");
         width = w;
         height = h;
       }

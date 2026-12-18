@@ -3,7 +3,6 @@ import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
 import type { VisualParams } from "../params";
 import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
-
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
 import { createEvents, type FireVisualEvent } from "./events";
@@ -45,7 +44,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     raf = 0,
     paused = false,
     dead = false,
-    lost = false;
+    lost = false,
+    broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
   const textures = new Map<Pass, WebGLTexture>();
   const events = createEvents();
@@ -71,7 +71,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
           0.65 * Math.exp(-age * 12));
       uniforms.flameScale *= 1 + transient;
     }
-    if (!gl) {
+    if (!gl || broken) {
       fallback(canvas, uniforms.clear);
       return;
     }
@@ -107,21 +107,31 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       window: rain,
       reducedMotion: opts.reducedMotion ?? motion.matches,
     };
-    for (const name of housing.passes) {
-      if (name === "haze" && (tier !== 2 || frame.reducedMotion)) {
-        textures.delete("haze");
-        continue;
+    try {
+      for (const name of housing.passes) {
+        if (name === "haze" && (tier !== 2 || frame.reducedMotion)) {
+          textures.delete("haze");
+          continue;
+        }
+        const factory =
+          housing.factories?.[name] ??
+          (name === "room" ? room.create : factories[name]);
+        if (!factory) continue;
+        let pass = active.get(name);
+        if (!pass) {
+          pass = factory(gl, sources);
+          active.set(name, pass);
+        }
+        pass.draw(frame);
       }
-      const factory =
-        housing.factories?.[name] ??
-        (name === "room" ? room.create : factories[name]);
-      if (!factory) continue;
-      let pass = active.get(name);
-      if (!pass) {
-        pass = factory(gl, sources);
-        active.set(name, pass);
-      }
-      pass.draw(frame);
+    } catch (error) {
+      // A failed link or incomplete target would otherwise throw every frame.
+      console.error(error);
+      broken = true;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      release();
+      canvas.hidden = false;
+      fallback(canvas, uniforms.clear);
     }
   }
   function resize() {
@@ -172,6 +182,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   }
   function restore() {
     lost = false;
+    broken = false;
     resize();
     start();
   }
@@ -189,8 +200,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       if (
         params.room.kind !== p.room.kind ||
         housingFor(params) !== housingFor(p)
-      )
+      ) {
         release();
+        broken = false;
+      }
       params = p;
       curves = c;
       draw();

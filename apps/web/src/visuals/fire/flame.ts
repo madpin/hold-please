@@ -93,6 +93,10 @@ export function target(gl: WebGL2RenderingContext) {
           texture,
           0,
         );
+        if (
+          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+        )
+          throw Error("Fire target is incomplete");
       }
       gl.viewport(0, 0, w, h);
     },
