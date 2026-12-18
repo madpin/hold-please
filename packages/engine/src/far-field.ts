@@ -1,5 +1,5 @@
 // Far-rain field: smooth air absorption, a two-part rain cell with slow drift,
-// 20-200 Hz roughness and a frequency-dependent side image. All of it is
+// 60-600 Hz roughness and a frequency-dependent side image. All of it is
 // bypassed up to about 100 m, so near rain stays as it was.
 import { Biquad } from "./dsp/biquad";
 import { exp2, pow } from "./dsp/math";
@@ -99,7 +99,7 @@ export class FarField {
     this.innovation = poles.map((p) => Math.sqrt(1 - p * p));
     this.chains = [this.makeChain(), this.makeChain()];
     // First-order modulators leave a white-ish tail that the exp turns into an HF floor,
-    // so two more poles roll the 20-200 Hz band off steeply; scale from a seeded run.
+    // so two more poles roll the 60-600 Hz band off steeply; scale from a seeded run.
     const probe = new Rng(7);
     const chain = this.makeChain();
     let sum = 0;

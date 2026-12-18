@@ -166,7 +166,7 @@ Output volume, the sleep timer and its fade are not part of the scene. They are 
 | Path | Range | Default | Unit | What it drives |
 |---|---|---|---|---|
 | `rain.intensity` | 0–1 | 0.5 | – | Base rain rate `R = 0.2·250^i` mm/h (0.2 drizzle to 50 downpour; the default is 3.2 mm/h). The live value is `i = clamp(intensity · m(t) · (1 + 0.4·variability·wobble(t)), 0, 1)` with `m` and `wobble` from the timeline (7.2). Drives bed level, patter density, close-drop rate, drop size distribution (Marshall–Palmer Λ) and visual drop density. |
-| `rain.distance` | 0–1 | 0.25 | – | Meters `d = 2·400^x` (2 m to 800 m). Bed lowpass cutoff, bed level, reverb send, share of close drops `(1−x)²`. |
+| `rain.distance` | 0–1 | 0.25 | – | Meters `d = 2·400^x` (2 m to 800 m). Bed level, reverb send, share of close drops `(1−x)²`. Beyond 100 m: air-absorption tilt, far trim, drift and roughness (5.3.1). |
 | `rain.dropSize` | 0.5–2 | 1.0 | × | Scales mean drop diameter (Λ_eff = Λ/dropSize). 2.0 is canopy drip: fewer, bigger, lower. |
 | `rain.variability` | 0–1 | 0.35 | – | Depth of the slow intensity wobble. The director supplies a unit-depth `wobble` curve in [−1, 1] (period 5–40 s); the engine scales it by `0.4·variability` (±40 % at 1). The director never reads this value. |
 | `rain.width` | 0–1 | 0.7 | – | Side gain of bed and patter (mid/side), pan spread of close drops. |
@@ -309,16 +309,27 @@ Common building blocks: `Rng`; `Pink` (Paul Kellet 3-pole), `Brown` (leaky integ
 
 #### 5.3.1 Rain bed (far field)
 
-The sum of thousands of drops that cannot be resolved. `bed = pinkL/pinkR` plus a little brown, band-shaped to a broad hump around 1–5 kHz (high shelf −3 dB at 8 kHz, low cut 120 Hz). Below, `i` is the live intensity from 4.2.
+The sum of thousands of drops that cannot be resolved. `bed = pinkL/pinkR` plus a little brown, band-shaped to a broad hump around 1–5 kHz (high shelf −3 dB at 8 kHz, low cut 120 Hz). Below, `i` is the live intensity from 4.2 and `x` the distance slider.
 
 ```
-dm      = 2 · 400^distance                      // meters
-lp_fc   = 18000 / (1 + (dm/120)^0.8)            // 17.7 kHz @2 m, 9.6 kHz @100 m, 3.2 kHz @800 m
-gain    = (1 + dm/10)^-0.5 · level(i)           // area source: slower than 1/r
-level   = 0.25 + 0.75 · i^0.7                   // reference level in 5.3.6
-rev     = 0.08 + 0.5 · distance                 // send
-side    = rain.width · (1 - 0.4·distance)       // M/S: mid = shared noise, side = independent noise
+dm      = 2 · 400^x                              // meters
+gain    = (1 + 0.2·400^x)^-0.5 · level(i)        // area source: slower than 1/r
+level   = 0.25 + 0.75 · i^0.7                    // reference level in 5.3.6
+rev     = (0.08 + 0.5 · x) · farTrim             // send
+side    = rain.width · (1 - 0.4·x)               // M/S: mid = shared noise, side = independent noise
 ```
+
+Up to 100 m (`x = 0.653`) the bed is unchanged by the far field. Beyond it, distance acts through one quantity, the octaves beyond 100 m: `octavesBeyond100(x) = max(0, 8.644·(x − 0.653))`, which is 0 at 100 m and about 3 at 800 m. Call it `T`.
+
+- **Air-absorption tilt.** The bed and the patter go through two cascaded one-poles (`AirTilt`, a smooth f² roll-off, no resonance) whose corner is `tiltCorner(T) = 1 / (0.085e-3 · T^1.45)` Hz. The 8 kHz level against 500 Hz, relative to 25 m, falls by −8.9, −18.4 and −28.3 dB at 200, 400 and 800 m (ISO 9613-1 at 20 °C and 70 % RH gives −13, −28 and −58 dB; the model deliberately stops short of that so far rain keeps some air). It replaces the old fixed bed lowpass; the user's tone and the listener transmission filter still apply after it.
+- **Two-part rain cell.** The far field is a near-edge part (corner `tiltCorner(T)`) and a far part (corner half as high, so duller). Their levels drift slowly and power-complementary (the near part gains while the far part loses, as the edge of the shower moves toward or away from the listener), with first-order Gaussian processes at 0.04 and 0.35 Hz and a depth of `2.8·min(1, T/2)` dB. The spectrum moves, the loudness does not.
+- **Roughness.** The two parts are multiplied by log-gain noise band-limited to 60–600 Hz (depth `0.85·min(1, T/0.5)`), which gives the envelope the heavy tail (kurtosis 3.5–3.7) of real distant rain instead of filtered static (kurtosis 3.0).
+- **Frequency-dependent side coherence.** Low frequencies stay shared between the channels and a decorrelated high band opens up with distance (a 1.3 kHz high shelf on the side signal, up to +2.5 dB, and on the wet path +3.5 dB), so the inter-channel correlation at 2 kHz at 200–800 m is 0.25–0.31 and rises toward the low end. The fixed `1 − 0.4·x` side narrowing stops applying beyond the stereo ramp (`x` 0.4 to 0.75) on the rich path.
+- **Wind through the same tilt.** Wind passes through the same `AirTilt` and the far trim, so it no longer is the only high-frequency content at 800 m. The leaf-rustle gate has a 3 ms attack (its instant step was a broadband click).
+- **Far trim** of −1.4·T^1.2 dB, with `T` the octaves beyond 100 m of the user's own (base) distance. It scales bed, wind and reverb send, so the level falls monotonically from 100 m to 800 m (−22.7 to −33.1 dB RMS) instead of rising again.
+- **Loudness keeper.** A K-like weighted power follower (about 100 ms) compares the output with the undrifted mix and trims the gain (0.33–3×), so drift and roughness move the spectrum and texture but never the measured loudness.
+
+The level law, the far trim and the keeper reference follow the **base** distance. The director's distance offset (7.1) only changes the tilt, the drift depth and the roughness, so a storm that moves the rain closer or farther changes its texture, not its loudness. Quality tiers 0 and 1 get the tilt and the wind filtering only; tier 2 gets the full model (two parts, drift, roughness, decorrelated side, keeper).
 
 Intensity also raises the density of the mid-field patter, so a downpour is not just a louder hiss.
 
@@ -488,6 +499,8 @@ Estimates by counting arithmetic per output sample. They are not measurements. J
 | Reverb FDN | 80 | 80 | |
 | Env filter + master | 55 | 55 | |
 | **Total** | **≈ 454** | **≈ 1 357** | |
+
+**Far rain, measured** (`bun tools/far-rain-bench.ts`, Apple Silicon, Bun 1.4.2): tier 2 at maximum distance costs 0.051 ms per 128-frame block, against 0.024 ms before the far-field model. Tiers 0 and 1 are unchanged. The block budget is 2.67 ms.
 
 At 48 kHz that is 21.8 Mops/s typical and 65 Mops/s worst. A 128-frame block is 2.67 ms. With an assumed 0.3–1 Gops/s sustained for JIT-compiled scalar JS in a worklet, typical uses 2–7 % of the block budget and worst 7–22 %. Target: under 25 % of the block budget on a mid-range Android phone, checked by the J5 benchmark. Engine quality tiers if it does not hold:
 
@@ -1315,7 +1328,7 @@ Memory above two broadcasts and the Opus footprint are not measured (T9). Becaus
 - Rain: close-drop voice count over 60 s within Poisson 3σ of `λ_c`; `λ_c ≤ 94/s`.
 - Wetness: canopy `w` stays in [0, 1]; asphalt starts at `0.7·target`.
 - Safety: no NaN or denormals over 10 min at random parameter sweeps; peak ≤ −0.5 dBFS after the limiter; `render` allocates nothing (check with `process.memoryUsage()` delta and a `Float32Array` identity test).
-- Loudness: every preset renders to RMS within [−26, −16] dBFS; the default rain-only scene within −22 ± 2 dBFS.
+- Loudness: every preset renders to RMS within [−26, −16] dBFS (the floor is −28 dB for presets with `rain.distance > 0.7`, whose far-rain level falls by design, 5.3.1); the default rain-only scene within −22 ± 2 dBFS.
 
 **Deterministic render snapshots.** `bun run render <preset> --seed N --sec 10 --out x.wav` (the same CLI used for listening). CI keeps a golden SHA-256 of the 16-bit output per preset on Bun, plus **spectral stats** (RMS, 1/3-octave band energies, crest factor, event times) in a JSON that tolerates ±0.5 dB. A change that is intended updates the goldens in the same PR with the listening notes.
 
