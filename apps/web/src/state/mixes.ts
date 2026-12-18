@@ -3,8 +3,8 @@ import {
   type AnyScene,
   clampScene,
   lowerToV1,
-  type Mix as SceneMix,
   type Scene,
+  type Mix as SceneMix,
   SceneSchema,
   upgradeAnyScene,
 } from "@hold-please/scene";

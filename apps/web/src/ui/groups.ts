@@ -41,7 +41,7 @@ export const FIRE_TABS = [
 export type FireTab = (typeof FIRE_TABS)[number];
 
 type Table = Record<string, Parameter | Record<string, Parameter>>;
-type Control = { path: ParameterPath; param: Parameter };
+type Control = { path: string; param: Parameter };
 
 // A group may hold a parameter named `kind` (`room.kind`), so test its type.
 function isParameter(value: object): value is Parameter {
@@ -66,7 +66,8 @@ export function tabOf(path: string) {
 }
 
 export function groups(table: Table = PARAMS) {
-  const result: Record<string, Control[]> = {};
+  const result: Record<string, { path: ParameterPath; param: Parameter }[]> =
+    {};
   for (const [path, param] of entries(table))
     if (param.available) {
       const name = tabOf(path);

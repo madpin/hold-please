@@ -5,6 +5,7 @@ import {
   MixSchema,
   PARAMS,
   type Parameter,
+  type ParameterPath,
 } from "@hold-please/scene";
 import {
   FIRE_TABS,
@@ -29,7 +30,8 @@ function previousGroups(
     env: "Environment",
     director: "Director",
   };
-  const result: Record<string, { path: string; param: Parameter }[]> = {};
+  const result: Record<string, { path: ParameterPath; param: Parameter }[]> =
+    {};
   for (const [section, value] of Object.entries(table)) {
     const name = layout[section] ?? "Advanced";
     const entries: [string, Parameter][] =
@@ -39,7 +41,7 @@ function previousGroups(
     for (const [path, param] of entries)
       if (param.available) {
         result[name] ??= [];
-        result[name].push({ path, param });
+        result[name].push({ path: path as ParameterPath, param });
       }
   }
   return result;
@@ -59,7 +61,7 @@ function fire(patch: FirePatch): FireParams {
 }
 const rain = { rainLayerPresent: true };
 const noRain = { rainLayerPresent: false };
-const HOUSINGS = FIRE_PARAMS.fire.housing.values;
+const HOUSINGS = [...FIRE_PARAMS.fire.housing.values];
 const STOVE: string[] = ["stove", "sauna", "forge", "chiminea"];
 const FLUE: string[] = ["hearth", "stove", "chiminea", "forge", "sauna"];
 const KETTLE: string[] = ["hearth", "stove", "sauna"];
@@ -75,13 +77,13 @@ describe("groups()", () => {
   test("the fire table maps to the fire tabs", () => {
     const tabs = groups(FIRE_PARAMS);
     expect(Object.keys(tabs).sort()).toEqual([...FIRE_TABS].sort());
-    expect(tabs.Fire.map((c) => c.path)).toEqual([
+    expect(tabs.Fire.map((c): string => c.path)).toEqual([
       "fire.intensity",
       "fire.size",
       "fire.distance",
       "fire.housing",
     ]);
-    expect(tabs.Sound.map((c) => c.path)).toEqual([
+    expect(tabs.Sound.map((c): string => c.path)).toEqual([
       "burn.crackle",
       "burn.pop",
       "burn.roar",
@@ -93,7 +95,7 @@ describe("groups()", () => {
       "flue.length",
     ]);
     // `room.kind` is a parameter, not a group-level parameter.
-    expect(tabs.Room.map((c) => c.path)).toEqual([
+    expect(tabs.Room.map((c): string => c.path)).toEqual([
       "room.kind",
       "room.size",
       "room.windowOpen",
@@ -108,7 +110,9 @@ describe("groups()", () => {
       extra: { a: number },
       fire: { x: { ...number, available: false } },
     });
-    expect(tabs).toEqual({ Advanced: [{ path: "extra.a", param: number }] });
+    expect(tabs).toEqual({
+      Advanced: [{ path: "extra.a" as ParameterPath, param: number }],
+    });
   });
 });
 
@@ -124,7 +128,7 @@ describe("Simple and Advanced", () => {
 
   test("the simple view of the default hearth", () => {
     const simple = visibleFireParams(defaults(), noRain, { advanced: false });
-    expect(simple.map((c) => c.path)).toEqual([
+    expect(simple.map((c): string => c.path)).toEqual([
       "fire.intensity",
       "fire.size",
       "fire.distance",
@@ -204,7 +208,7 @@ describe("3.6 gating", () => {
   });
 
   test.each(HOUSINGS)("foley.night for housing %s", (housing) => {
-    for (const kind of FIRE_PARAMS.room.kind.values) {
+    for (const kind of [...FIRE_PARAMS.room.kind.values]) {
       const values = fire({ fire: { housing }, room: { kind } });
       const shown = NIGHT.includes(housing) || kind === "outdoors";
       expect(isParamVisible("foley.night", values, rain)).toBe(shown);
@@ -215,7 +219,7 @@ describe("3.6 gating", () => {
     expect(isParamVisible("room.windowOpen", defaults(), rain)).toBe(true);
     expect(isParamVisible("room.windowOpen", defaults(), noRain)).toBe(false);
     const room = fireTabControls("Room", defaults(), noRain);
-    expect(room.map((c) => c.path)).toEqual(["room.kind", "room.size"]);
+    expect(room.map((c): string => c.path)).toEqual(["room.kind", "room.size"]);
   });
 
   test("ungated parameters are always shown; unknown paths never", () => {
