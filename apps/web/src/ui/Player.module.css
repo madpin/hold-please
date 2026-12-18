@@ -278,7 +278,7 @@
     inset 0 1px #ffffff1f,
     0 2px 8px #0206094d,
     0 30px 80px #02060a73;
-  animation: rise 0.9s 0.3s var(--ease) backwards;
+  animation: rise 0.9s 0.55s var(--ease) backwards;
   transition:
     opacity 1.2s ease,
     height 0.5s var(--ease);
@@ -293,8 +293,8 @@
 .panel[data-idle="true"] {
   opacity: 0.06;
 }
-.panel:focus-within,
-.panel:hover {
+.panel[data-idle]:focus-within,
+.panel[data-idle]:hover {
   opacity: 1;
   transition-duration: var(--medium);
 }
@@ -310,10 +310,11 @@
 
 .panelTitle {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 4px;
 }
-.panelTitle > div {
+.panelTitle > small {
   flex: 1;
   min-width: 0;
 }
@@ -328,10 +329,23 @@
   color: var(--mint);
 }
 .panelTitle h1 {
-  margin-top: 6px;
-  font-size: 30px;
+  --title-max: 30px;
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--title-max);
+  height: calc(var(--title-max) * 1.08);
   line-height: 1.08;
   letter-spacing: -0.025em;
+}
+.titleProbe {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
+  font-size: var(--title-max);
 }
 .panelTitle button {
   flex: none;
@@ -574,6 +588,7 @@
   width: 18px;
 }
 .cards {
+  --card-width: clamp(132px, 40%, 168px);
   display: flex;
   gap: 10px;
   padding: 4px;
@@ -581,7 +596,6 @@
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 4px;
   scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
 }
 .cards::-webkit-scrollbar {
   display: none;
@@ -589,10 +603,10 @@
 .cards button {
   position: relative;
   isolation: isolate;
-  flex: 0 0 clamp(132px, 40%, 168px);
+  flex: 0 0 var(--card-width);
   height: 104px;
   overflow: hidden;
-  scroll-snap-align: start;
+  scroll-snap-align: center;
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-end;
@@ -611,6 +625,12 @@
 }
 .cards button:hover {
   background: #0b1418;
+}
+.cards small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cards button::after {
   content: "";
@@ -633,11 +653,58 @@
 .cards button:active {
   transform: scale(0.95);
 }
-.cards button[aria-pressed="true"] {
-  box-shadow:
-    inset 0 0 0 2px var(--mint),
-    0 0 0 3px #bfe8d626,
-    0 8px 22px #0206096b;
+.cards button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 2px solid var(--mint);
+  border-radius: inherit;
+  opacity: 0;
+  scale: 0.96;
+  transition:
+    opacity var(--medium),
+    scale var(--medium) var(--ease);
+}
+.cards button[aria-pressed="true"]::before {
+  opacity: 1;
+  scale: 1;
+}
+.inTitle,
+.outTitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.outTitle {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inTitle {
+    animation: title-in var(--medium) var(--ease);
+  }
+  .outTitle {
+    animation: title-out var(--medium) ease;
+  }
+}
+@keyframes title-in {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+    filter: blur(2px);
+  }
+}
+@keyframes title-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -3px;
+    filter: blur(2px);
+  }
 }
 .cards strong {
   font-size: 13.5px;
@@ -660,7 +727,6 @@
   overflow-x: auto;
   scrollbar-width: none;
   border-block: 1px solid var(--line);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
 }
 .tabs::-webkit-scrollbar {
   display: none;
@@ -701,6 +767,28 @@
 }
 .content {
   padding-top: 20px;
+}
+.panelTitle {
+  --i: 0;
+}
+.transport {
+  --i: 1;
+}
+.scenes {
+  --i: 2;
+}
+.tabs {
+  --i: 3;
+}
+.contentRow {
+  --i: 4;
+}
+.panelTitle,
+.transport,
+.scenes,
+.tabs,
+.contentRow {
+  animation: fade-up 0.45s calc(0.55s + var(--i) * 55ms) var(--ease) backwards;
 }
 .content[data-state="active"] {
   animation: fade-up var(--medium) var(--ease);
@@ -960,7 +1048,7 @@
   }
   .panelTitle h1 {
     margin-top: 3px;
-    font-size: 23px;
+    --title-max: 23px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -984,8 +1072,10 @@
     padding-inline: 16px;
     scroll-padding-inline: 16px;
   }
+  .cards {
+    --card-width: 41%;
+  }
   .cards button {
-    flex-basis: 41%;
     height: 92px;
   }
   .scenes {
@@ -1021,5 +1111,102 @@
   }
   .panel[data-idle="true"] {
     opacity: 1;
+  }
+}
+
+.background {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  touch-action: manipulation;
+}
+.panel[inert],
+.brand[inert] {
+  visibility: hidden;
+}
+.chip {
+  position: absolute;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: #0b161bea;
+  transition: opacity var(--medium) ease;
+}
+.chip button {
+  min-width: var(--target);
+  min-height: var(--target);
+  border-radius: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chip[data-idle="true"]:not(:has(:focus-visible)) {
+    opacity: 0.3;
+  }
+}
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .chip[data-idle="true"]:not(:has(:focus-visible)) {
+    opacity: 0.5;
+  }
+}
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .panel[data-idle="true"]:not(:focus-within):not(:hover) {
+    opacity: 0.7;
+  }
+}
+@media (pointer: coarse) {
+  .handle {
+    position: relative;
+  }
+  .handle::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 44px;
+  }
+  .sleep {
+    min-width: 44px;
+  }
+  .fields label:has(input[type="checkbox"]) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 720px) {
+  .cards button::after {
+    background: linear-gradient(
+      0deg,
+      #03080bf5,
+      #03080bc9 55%,
+      transparent 85%
+    );
+  }
+  .panelTitle h1 {
+    color: white;
+  }
+}
+.app .handle:focus-visible,
+.tabs:focus-visible,
+.content:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -3px;
+}
+
+.tabs,
+.cards {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    black var(--fl, 0px),
+    black calc(100% - var(--fr, 0px)),
+    transparent
+  );
+}
+
+@media (pointer: coarse) {
+  .content label:has(input[type="checkbox"]) {
+    min-height: 44px;
+    align-items: center;
   }
 }

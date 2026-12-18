@@ -11,6 +11,7 @@ import {
 } from "react";
 import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
+import { chrome, toggleChrome } from "../state/chrome";
 import { player, prefer } from "../state/store";
 import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
@@ -20,11 +21,13 @@ import { MixActions } from "./MixActions";
 import s from "./Player.module.css";
 import { PresetCarousel } from "./PresetCarousel";
 import { PromptBar } from "./PromptBar";
+import { SceneTitle } from "./SceneTitle";
 import { SheetHandle } from "./SheetHandle";
 import { Slider } from "./Slider";
 import { SurfaceTile } from "./SurfaceMixer";
 import { ThunderRange } from "./ThunderRange";
 import { TransportBar } from "./TransportBar";
+import { useEdgeFade } from "./useEdgeFade";
 
 const controls = groups();
 controls.Advanced ??= [];
@@ -68,12 +71,13 @@ function useTabIndicator(list: RefObject<HTMLDivElement | null>, key: string) {
   }, [list, key]);
 }
 export function GlassPanel() {
+  const immersive = chrome((state) => state.immersive);
   const { scene, prefs, tab, playing } = player();
   const [snap, setSnap] = useState(0),
     [idle, setIdle] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const tabList = useRef<HTMLDivElement>(null);
+  const tabList = useEdgeFade();
   useTabIndicator(tabList, tab);
   // Peek can't scroll, so it always shows the top: title, transport, scenes.
   useLayoutEffect(() => {
@@ -107,29 +111,24 @@ export function GlassPanel() {
         6000,
       );
     }
-    wake();
-    for (const e of [
+    const events = [
       "pointermove",
       "pointerdown",
       "keydown",
       "focusin",
       "pointerout",
-    ])
-      window.addEventListener(e, wake);
+      "touchstart",
+    ];
+    wake();
+    for (const e of events) window.addEventListener(e, wake);
     return () => {
       clearTimeout(timer);
-      for (const e of [
-        "pointermove",
-        "pointerdown",
-        "keydown",
-        "focusin",
-        "pointerout",
-      ])
-        window.removeEventListener(e, wake);
+      for (const e of events) window.removeEventListener(e, wake);
     };
   }, []);
   return (
     <section
+      inert={immersive}
       ref={panel}
       aria-label="Rain player"
       className={s.panel}
@@ -140,18 +139,24 @@ export function GlassPanel() {
       <SheetHandle panel={panel} snap={snap} setSnap={setSnap} />
       <div ref={scroller} className={s.panelScroll}>
         <header className={s.panelTitle}>
-          <div>
-            <small>
-              <span className={s.eq} data-playing={playing} aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              {playing ? "Now playing" : "Paused"}
-            </small>
-            <h1>{scene.name}</h1>
-          </div>
+          <small>
+            <span className={s.eq} data-playing={playing} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {playing ? "Now playing" : "Paused"}
+          </small>
+
           <MixActions />
+          <button
+            type="button"
+            aria-label="Hide interface"
+            title="Hide interface (H)"
+            onClick={toggleChrome}
+          >
+            <Icon name="hide" />
+          </button>
           <button
             type="button"
             className={s.collapse}
@@ -161,6 +166,7 @@ export function GlassPanel() {
           >
             <Icon name={prefs.collapsed ? "expand" : "collapse"} />
           </button>
+          <SceneTitle name={scene.name} />
         </header>
         <TransportBar />
         <div className={s.details}>
@@ -182,185 +188,191 @@ export function GlassPanel() {
               ))}
               <span className={s.indicator} aria-hidden="true" />
             </Tabs.List>
-            {Object.entries(controls).map(([name, items]) => (
-              <Tabs.Content key={name} value={name} className={s.content}>
-                <div className={name === "Surfaces" ? s.tiles : s.fields}>
-                  {name === "Advanced" && <LlmConnect />}
-                  {items.map(({ path, param }) => {
-                    const [group, key] = path.split(".");
-                    const value = key
-                      ? Reflect.get(Reflect.get(scene, group), key)
-                      : scene.seed;
-                    if (path === "thunder.spread") return null;
-                    if (path === "thunder.distance")
-                      return (
-                        <ThunderRange
+            <div className={s.contentRow}>
+              {Object.entries(controls).map(([name, items]) => (
+                <Tabs.Content key={name} value={name} className={s.content}>
+                  <div className={name === "Surfaces" ? s.tiles : s.fields}>
+                    {name === "Advanced" && <LlmConnect />}
+                    {items.map(({ path, param }) => {
+                      const [group, key] = path.split(".");
+                      const value = key
+                        ? Reflect.get(Reflect.get(scene, group), key)
+                        : scene.seed;
+                      if (path === "thunder.spread") return null;
+                      if (path === "thunder.distance")
+                        return (
+                          <ThunderRange
+                            key={path}
+                            distance={scene.thunder.distance}
+                            spread={scene.thunder.spread}
+                            onChange={setThunderRange}
+                          />
+                        );
+                      if (path === "seed")
+                        return (
+                          <div key={path}>
+                            Seed {value}{" "}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setValue(
+                                  path,
+                                  crypto.getRandomValues(new Uint32Array(1))[0],
+                                )
+                              }
+                            >
+                              Roll seed
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigator.clipboard.writeText(String(value))
+                              }
+                            >
+                              Copy seed
+                            </button>
+                          </div>
+                        );
+                      if (param.kind === "choice")
+                        return (
+                          <label key={path}>
+                            {param.label}
+                            <select
+                              value={value}
+                              onChange={(e) => setValue(path, e.target.value)}
+                            >
+                              {param.values.map((v) => (
+                                <option key={v} value={v}>
+                                  {path === "thunder.delayMode"
+                                    ? v[0].toUpperCase() + v.slice(1)
+                                    : v}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        );
+                      if (param.kind === "boolean")
+                        return (
+                          <label key={path}>
+                            {param.label}
+                            <input
+                              type="checkbox"
+                              checked={value}
+                              onChange={(e) => setValue(path, e.target.checked)}
+                            />
+                          </label>
+                        );
+                      const slider = (
+                        <Slider
                           key={path}
-                          distance={scene.thunder.distance}
-                          spread={scene.thunder.spread}
-                          onChange={setThunderRange}
+                          label={
+                            path === "thunder.rate"
+                              ? "Rate setting"
+                              : param.label
+                          }
+                          min={param.min}
+                          max={param.max}
+                          step={param.integer ? 1 : 0.01}
+                          initial={
+                            typeof param.default === "number"
+                              ? param.default
+                              : 0
+                          }
+                          value={value}
+                          text={sliderValue(path, value, param.unit)}
+                          vertical={name === "Surfaces"}
+                          onChange={(v) => setValue(path, v)}
                         />
                       );
-                    if (path === "seed")
-                      return (
-                        <div key={path}>
-                          Seed {value}{" "}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setValue(
-                                path,
-                                crypto.getRandomValues(new Uint32Array(1))[0],
-                              )
-                            }
-                          >
-                            Roll seed
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              navigator.clipboard.writeText(String(value))
-                            }
-                          >
-                            Copy seed
-                          </button>
-                        </div>
+                      if (path === "thunder.rate")
+                        return (
+                          <div key={path}>
+                            {slider}
+                            <small className={s.effective}>
+                              Effective now{" "}
+                              <strong>
+                                {scene.thunder.rate === 0
+                                  ? "off"
+                                  : quantity(
+                                      effectiveThunderRate(scene, 1),
+                                      "strikes/min",
+                                      1,
+                                    )}
+                              </strong>
+                            </small>
+                          </div>
+                        );
+                      return name === "Surfaces" ? (
+                        <SurfaceTile
+                          key={path}
+                          name={key as keyof typeof scene.surfaces}
+                          active={value > 0}
+                        >
+                          {slider}
+                        </SurfaceTile>
+                      ) : (
+                        slider
                       );
-                    if (param.kind === "choice")
-                      return (
-                        <label key={path}>
-                          {param.label}
+                    })}
+                    {name === "Thunder" && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => void previewStrike()}
+                        >
+                          Preview strike
+                        </button>{" "}
+                        <small>{previewDelayText(scene)}</small>
+                      </div>
+                    )}
+                    {name === "Advanced" && (
+                      <>
+                        <label>
+                          Quality
                           <select
-                            value={value}
-                            onChange={(e) => setValue(path, e.target.value)}
+                            value={prefs.quality}
+                            onChange={(e) =>
+                              prefer({
+                                quality: e.target.value as typeof prefs.quality,
+                              })
+                            }
                           >
-                            {param.values.map((v) => (
-                              <option key={v} value={v}>
-                                {path === "thunder.delayMode"
-                                  ? v[0].toUpperCase() + v.slice(1)
-                                  : v}
-                              </option>
+                            {["Auto", "High", "Medium", "Low"].map((x) => (
+                              <option key={x}>{x}</option>
                             ))}
                           </select>
                         </label>
-                      );
-                    if (param.kind === "boolean")
-                      return (
-                        <label key={path}>
-                          {param.label}
-                          <input
-                            type="checkbox"
-                            checked={value}
-                            onChange={(e) => setValue(path, e.target.checked)}
-                          />
+                        <label>
+                          Visuals
+                          <select
+                            value={prefs.visuals}
+                            onChange={(e) =>
+                              prefer({
+                                visuals: e.target.value as typeof prefs.visuals,
+                              })
+                            }
+                          >
+                            {["off", "calm", "full"].map((x) => (
+                              <option key={x}>{x}</option>
+                            ))}
+                          </select>
                         </label>
-                      );
-                    const slider = (
-                      <Slider
-                        key={path}
-                        label={
-                          path === "thunder.rate" ? "Rate setting" : param.label
-                        }
-                        min={param.min}
-                        max={param.max}
-                        step={param.integer ? 1 : 0.01}
-                        initial={
-                          typeof param.default === "number" ? param.default : 0
-                        }
-                        value={value}
-                        text={sliderValue(path, value, param.unit)}
-                        vertical={name === "Surfaces"}
-                        onChange={(v) => setValue(path, v)}
-                      />
-                    );
-                    if (path === "thunder.rate")
-                      return (
-                        <div key={path}>
-                          {slider}
-                          <small className={s.effective}>
-                            Effective now{" "}
-                            <strong>
-                              {scene.thunder.rate === 0
-                                ? "off"
-                                : quantity(
-                                    effectiveThunderRate(scene, 1),
-                                    "strikes/min",
-                                    1,
-                                  )}
-                            </strong>
-                          </small>
-                        </div>
-                      );
-                    return name === "Surfaces" ? (
-                      <SurfaceTile
-                        key={path}
-                        name={key as keyof typeof scene.surfaces}
-                        active={value > 0}
-                      >
-                        {slider}
-                      </SurfaceTile>
-                    ) : (
-                      slider
-                    );
-                  })}
-                  {name === "Thunder" && (
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => void previewStrike()}
-                      >
-                        Preview strike
-                      </button>{" "}
-                      <small>{previewDelayText(scene)}</small>
-                    </div>
-                  )}
-                  {name === "Advanced" && (
-                    <>
-                      <label>
-                        Quality
-                        <select
-                          value={prefs.quality}
-                          onChange={(e) =>
-                            prefer({
-                              quality: e.target.value as typeof prefs.quality,
-                            })
-                          }
-                        >
-                          {["Auto", "High", "Medium", "Low"].map((x) => (
-                            <option key={x}>{x}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Visuals
-                        <select
-                          value={prefs.visuals}
-                          onChange={(e) =>
-                            prefer({
-                              visuals: e.target.value as typeof prefs.visuals,
-                            })
-                          }
-                        >
-                          {["off", "calm", "full"].map((x) => (
-                            <option key={x}>{x}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <Slider
-                        label="Sleep fade"
-                        value={prefs.fadeSec}
-                        min={5}
-                        max={120}
-                        step={1}
-                        initial={30}
-                        text={quantity(prefs.fadeSec, "s")}
-                        onChange={(fadeSec) => prefer({ fadeSec })}
-                      />
-                    </>
-                  )}
-                </div>
-              </Tabs.Content>
-            ))}
+                        <Slider
+                          label="Sleep fade"
+                          value={prefs.fadeSec}
+                          min={5}
+                          max={120}
+                          step={1}
+                          initial={30}
+                          text={quantity(prefs.fadeSec, "s")}
+                          onChange={(fadeSec) => prefer({ fadeSec })}
+                        />
+                      </>
+                    )}
+                  </div>
+                </Tabs.Content>
+              ))}
+            </div>
           </Tabs.Root>
         </div>
       </div>

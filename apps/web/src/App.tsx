@@ -1,16 +1,19 @@
 // Rain player, synchronized backdrop and global keyboard transport.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { clock, previewStrike, toggle, visual } from "./audio/EngineHost";
 import { connectedNotice } from "./net/oauth";
+import { chrome, doubleTap, type Tap, toggleChrome } from "./state/chrome";
 import { crossfadeSeconds } from "./state/crossfade";
 import { llm } from "./state/llm";
 import { player, prefer } from "./state/store";
 import { GlassPanel } from "./ui/GlassPanel";
 import { Icon } from "./ui/Icon";
+import { ImmersiveChip } from "./ui/ImmersiveChip";
 import connection from "./ui/Llm.module.css";
 import { Onboarding } from "./ui/Onboarding";
 import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
+import { sky } from "./ui/SceneArt";
 import { Toast } from "./ui/Toast";
 import { fromScene } from "./visuals/params";
 
@@ -20,6 +23,16 @@ const Stage = lazy(() =>
 export function App() {
   const { scene, begun, notice, streamNotice, prefs, preset, transitionScene } =
     player();
+  const immersive = chrome((state) => state.immersive);
+  const previous = useRef<Tap | null>(null);
+  const [mountStage, setMountStage] = useState(false);
+  useEffect(() => {
+    // Give the entry card a paint before WebGL initialization takes the main thread.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setMountStage(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     void llm.getState().refresh();
@@ -55,6 +68,8 @@ export function App() {
         e.preventDefault();
         void toggle();
       }
+      if (e.key.toLowerCase() === "h") toggleChrome();
+      if (e.key === "Escape") chrome.setState({ immersive: false });
       if (e.key.toLowerCase() === "t") void previewStrike();
       if (e.key.toLowerCase() === "m")
         prefer({ muted: !player.getState().prefs.muted });
@@ -65,22 +80,37 @@ export function App() {
   }, []);
   return (
     <main id="rain-player" className={s.app} data-begun={begun}>
-      <Suspense fallback={null}>
-        <Stage
-          ref={visual}
-          params={params}
-          seconds={crossfadeSeconds({ preset, scene, transitionScene })}
-          clock={clock}
-          calm={prefs.visuals === "calm"}
-          quality={
-            prefs.visuals === "off"
-              ? 0
-              : ({ Auto: "auto", High: 2, Medium: 1, Low: 0 } as const)[
-                  prefs.quality
-                ]
-          }
-        />
-      </Suspense>
+      <div
+        className={s.background}
+        style={{ background: sky(preset) }}
+        onPointerUp={(e) => {
+          if (!begun || !e.isPrimary || e.button !== 0) return;
+          const tap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+          if (doubleTap(previous.current, tap)) {
+            previous.current = null;
+            toggleChrome();
+          } else previous.current = tap;
+        }}
+      >
+        {mountStage && (
+          <Suspense fallback={null}>
+            <Stage
+              ref={visual}
+              params={params}
+              seconds={crossfadeSeconds({ preset, scene, transitionScene })}
+              clock={clock}
+              calm={prefs.visuals === "calm"}
+              quality={
+                prefs.visuals === "off"
+                  ? 0
+                  : ({ Auto: "auto", High: 2, Medium: 1, Low: 0 } as const)[
+                      prefs.quality
+                    ]
+              }
+            />
+          </Suspense>
+        )}
+      </div>
       <div className={s.shade} />
       {connected && (
         <div className={connection.notice}>
@@ -90,11 +120,12 @@ export function App() {
       <Onboarding begun={begun} />
       {begun && (
         <>
-          <div className={s.brand}>
+          <div className={s.brand} inert={immersive}>
             <Icon name="rain" />
             hold-please
           </div>
           <GlassPanel />
+          {immersive && <ImmersiveChip />}
         </>
       )}
       <div
