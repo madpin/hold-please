@@ -185,7 +185,7 @@
   }
 }
 
-.dock:not(:has(input:focus, .chips:focus-within)) .chips {
+.dock:not(:focus-within) .chips {
   display: none;
 }
 .dock button:focus-visible {
