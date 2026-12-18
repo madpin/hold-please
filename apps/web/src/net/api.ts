@@ -157,3 +157,25 @@ export function connectEndpoint(input: {
 export async function disconnectLlm() {
   await request("/api/llm/connect", { method: "DELETE" });
 }
+
+const generatedScene = z.object({
+  scene: SceneSchema,
+  source: z.enum(["user", "server"]),
+  model: z.string(),
+  clamped: z.array(z.string()),
+  usage: z.record(z.string(), z.number()).optional(),
+});
+export type GeneratedScene = z.infer<typeof generatedScene>;
+
+export async function nl(prompt: string, scene?: Scene, signal?: AbortSignal) {
+  const result = generatedScene.safeParse(
+    await request("/api/nl", {
+      method: "POST",
+      body: { prompt, scene },
+      signal,
+    }),
+  );
+  if (!result.success)
+    throw new ApiError("invalid_response", "Unusable scene response", 200);
+  return result.data;
+}
