@@ -517,7 +517,7 @@ vec3 stormView(vec2 p,float hw) {
     vec3 body=mix(vec3(.03,.033,.043),mix(vec3(.25,.19,.18),vec3(.3,.28,.3),day),smoothstep(base+.08,.86,y))*(.55+.9*s.y);
     body=mix(body,body*3.+vec3(.1),day*.6);
     float ax=abs(p.x-cx-.05*A), under=.6+.22*pow(smoothstep(0.,1.05*A,ax),1.25);
-    body*=1.-.45*smoothstep(.03,0.,y-under)*smoothstep(.55,.65,y)*smoothstep(.25*A,.45*A,ax);
+    body*=1.-.45*(1.-smoothstep(0.,.03,y-under))*smoothstep(.55,.65,y)*smoothstep(.25*A,.45*A,ax);
     float near=exp(-length((p-vec2(sunX,line))*vec2(1.,1.4))*1.4);
     // Warm light only where lobes face the low sun, plus the anvil's upper lip.
     body+=sun*rim*(.05+.75*near)*(1.-.4*day)*smoothstep(base+.04,base+.12,y);
