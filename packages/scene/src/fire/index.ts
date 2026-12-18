@@ -19,13 +19,6 @@ export {
   SPECIES,
   woodFraction,
 } from "./derive";
-export {
-  FIRE_CHUNK_SECONDS,
-  type FireDirectorSlice,
-  fireDirector,
-  fireSlice,
-  fireSliceHash,
-} from "./director";
 export { type FireGenerationHint, generateFire } from "./generate";
 export {
   FIRE_GROUPS,

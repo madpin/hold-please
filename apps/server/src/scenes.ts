@@ -1,6 +1,11 @@
 // Immutable scene storage, IDs, and retention.
 
 import type { Database } from "bun:sqlite";
+import {
+  type AnyScene,
+  upgradeAnyScene,
+  upgradeScene,
+} from "@hold-please/scene";
 
 const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const DAY = 86_400;
@@ -19,6 +24,16 @@ function randomId() {
     }
   }
   return id;
+}
+
+// v2 rows parse as mixes; every other row goes through the v1 upgrade exactly as before.
+export function readStoredScene(json: string): AnyScene {
+  return isV2Row(json) ? upgradeAnyScene(json) : upgradeScene(json);
+}
+
+// Streams and Alexa only render v1 scenes; a v2 row reads as missing there.
+export function isV2Row(json: string): boolean {
+  return (JSON.parse(json) as { v?: unknown } | null)?.v === 2;
 }
 
 export function createSceneStore(db: Database, now: () => number) {
@@ -57,21 +72,27 @@ export function createSceneStore(db: Database, now: () => number) {
     },
   );
 
+  function load(id: string) {
+    if (!SCENE_ID.test(id)) return null;
+    const row = byId.get(id);
+    if (!row) return null;
+    const time = seconds();
+    if (row.last_seen_at <= time - DAY) {
+      try {
+        touch.run(time, id, time - DAY);
+      } catch {
+        // Best effort: a locked database must not fail the read; a later read retries.
+      }
+    }
+    return row.scene_json;
+  }
+
   return {
     save: write.immediate,
-    load(id: string) {
-      if (!SCENE_ID.test(id)) return null;
-      const row = byId.get(id);
-      if (!row) return null;
-      const time = seconds();
-      if (row.last_seen_at <= time - DAY) {
-        try {
-          touch.run(time, id, time - DAY);
-        } catch {
-          // Best effort: a locked database must not fail the read; a later read retries.
-        }
-      }
-      return row.scene_json;
+    load,
+    loadV1(id: string) {
+      const json = load(id);
+      return json === null || isV2Row(json) ? null : json;
     },
     prune() {
       db.run("DELETE FROM scenes WHERE last_seen_at < ?", [
