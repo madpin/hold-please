@@ -4,6 +4,7 @@ import { randomBytes } from "@noble/hashes/utils.js";
 type Metadata = {
   label: string;
   available: boolean;
+  level?: "simple" | "advanced";
   unit: string;
 };
 
