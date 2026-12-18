@@ -1058,3 +1058,6 @@
 @media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
   .chip[data-idle="true"]:not(:has(:focus-visible)) { opacity: .5; }
 }
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .panel[data-idle="true"]:not(:focus-within):not(:hover) { opacity: .7; }
+}

@@ -110,24 +110,19 @@ export function GlassPanel() {
         6000,
       );
     }
-    wake();
-    for (const e of [
+    const events = [
       "pointermove",
       "pointerdown",
       "keydown",
       "focusin",
       "pointerout",
-    ])
-      window.addEventListener(e, wake);
+      "touchstart",
+    ];
+    wake();
+    for (const e of events) window.addEventListener(e, wake);
     return () => {
       clearTimeout(timer);
-      for (const e of [
-        "pointermove",
-        "pointerdown",
-        "keydown",
-        "focusin",
-        "pointerout",
-      ])
+      for (const e of events)
         window.removeEventListener(e, wake);
     };
   }, []);
