@@ -250,18 +250,23 @@ void main() {
         float sillAcross=behindLamp*(1.-smoothstep(.143,.153,abs(pane.x+.003)));
         float sillY=pane.y+.198;
         c*=1.-sillAcross*.48*exp(-abs(sillY+.018)*94.);
-        c+=sillAcross*wood*(vec3(.23,.115,.05)*exp(-abs(sillY-.006)*240.)
+        c+=sillAcross*wood*(vec3(.13,.068,.035)*exp(-abs(sillY-.006)*240.)
                            +vec3(.065,.086,.102)*exp(-abs(sillY-.010)*420.));
         vec2 table=p-vec2(.57,-.207);
         float top=box(table,vec2(.13,.009));
         float apron=box(table+vec2(0.,.015),vec2(.119,.013));
         float legs=box(vec2(abs(table.x)-.105,table.y+.093),vec2(.007,.073));
+        vec2 feet=vec2((abs(table.x-.010)-.105)/.024,(table.y+.167)/.008);
+        vec2 castShadow=(table-vec2(.045,-.166))*vec2(7.,61.);
+        c*=1.-floorMask*(.51*exp(-dot(feet,feet))+.21*exp(-dot(castShadow,castShadow)));
         float oak=mask(min(top,min(apron,legs)),.003);
         vec3 timber=vec3(.075,.035,.017)*wood*(.72+.7*power);
         c=mix(c,timber,oak);
         c+=mask(top,.003)*exp(-abs(table.y-.007)*260.)*vec3(.24,.116,.048)*wood;
         vec2 foot=(table-vec2(.016,.006))*vec2(21.,145.);
         c*=1.-.79*exp(-dot(foot,foot));
+        c*=1.-.32*mask(top,.003)*exp(-abs(table.y-.004)*130.)*
+                 exp(-pow(abs(table.x-.038)/.051,2.));
         float base=length((stand+vec2(0.,.205))*vec2(1.,3.))-.038;
         c=mix(c,vec3(.06,.040,.024)+vec3(.19,.109,.043)*exp(-abs(base+.005)*180.),
               mask(base,.002));
@@ -270,7 +275,12 @@ void main() {
         float cone=exp(-abs(stand.x)/(.035+.26*max(0.,-stand.y)))
                    *smoothstep(-.21,-.135,stand.y)*(1.-smoothstep(-.035,-.008,stand.y));
         c+=vec3(.077,.037,.014)*cone*(1.-stem);
-        c+=vec3(.09,.048,.025)*mask(shade,.003)*exp(-abs(shade)*230.);
+        float shadeRim=mask(shade,.003)*exp(-abs(shade+.002)*190.);
+        float left=1.-smoothstep(-.037,.004,stand.x);
+        c+=shadeRim*(power*left*vec3(.29,.103,.031)
+                    +(1.-left)*vec3(.065,.092,.13));
+        c+=mask(top,.003)*vec3(.060,.078,.099)*smoothstep(.012,.13,table.x);
+        c+=stem*exp(-abs(stand.x-.002)*590.)*vec3(.032,.050,.073);
     }
     float seat=uv.y+.034*uv.x-.050-.012*noise(vec2(uv.x*7.,seed));
     vec3 upholstery=vec3(.015,.018,.023)+power*vec3(.083,.039,.017)*exp(-abs(seat)*105.);
@@ -279,7 +289,11 @@ void main() {
     float exposure=mix(1.05,1.58,smoothstep(.018,.075,dot(c,vec3(.2126,.7152,.0722))));
     if(wetWindow) {
         float shadow=1.-smoothstep(.03,.15,dot(c,vec3(.2126,.7152,.0722)));
-        c+=(ign-fract(ign+.5))*(1.3/255.)*shadow;
+        float second=fract(52.9829189*fract(dot(gl_FragCoord.yx+vec2(23.,71.),
+                                                vec2(.06711056,.00583715))));
+        // Dither at the quarter-exposure target's quantization step.
+        color=vec4(c*exposure*.25+mix(ign-.5,ign-second,shadow)/255.,1.);
+        return;
     }
     color=vec4(c*exposure*.25+(ign-.5)/255.,1.);
 }

@@ -32,35 +32,45 @@ float forest(vec2 p,float count,float base,float height) {
   }
   return 1.-smoothstep(crown-.009,crown+.009,p.y);
 }
+float bokeh(vec2 center, float radius) {
+  float r=length((uv-center)*vec2(.65,1.))/radius;
+  return .62*(1.-smoothstep(.48,1.30,r))+.38*exp(-r*r*.32);
+}
 void main() {
   vec2 drift=vec2(time*.013,0.);
   vec2 cloud=uv*vec2(2.8,8.4)+drift;
   float folds=cloudBank(cloud+vec2(.65*noise(cloud*.47),1.2*noise(cloud*.62)));
   float band=smoothstep(.22,.77,folds+.12*sin(uv.y*17.+folds*3.));
-  float horizonGlow=exp(-abs(uv.y-.44)*4.5);
+  float horizonGlow=exp(-abs(uv.y-.36)*6.2);
+  float flashSide=.28+.72*smoothstep(.15,.95,uv.x*.82+uv.y*.42);
   vec3 sky=mix(zenith*.44,horizon*vec3(.69,.78,.85),horizonGlow);
   sky*=mix(.48,1.36,band);
-  sky+=strike*vec3(.23,.32,.49)*(.18+.82*band)*(.45+.55*horizonGlow);
-  float farTrees=forest(uv,17.,.35,.105);
-  sky=mix(sky,vec3(.041,.065,.089)+strike*.028,farTrees*.83);
-  float closeTrees=forest(vec2(uv.x+.14,uv.y),8.,.14,.20);
-  sky=mix(sky,vec3(.016,.029,.035),closeTrees);
-  float roof=.253-.20*abs(uv.x-.70);
-  float house=smoothstep(.43,.445,uv.x)*(1.-smoothstep(.93,.945,uv.x))
-    *(1.-smoothstep(roof-.006,roof+.006,uv.y));
-  sky=mix(sky,vec3(.024,.031,.038)+strike*.073*exp(-abs(uv.y-roof)*70.),house);
-  vec2 bulb=(uv-vec2(.621,.177))*vec2(94.,128.);
-  vec2 windowLight=(uv-vec2(.80,.189))*vec2(88.,107.);
-  vec2 street=(uv-vec2(.28,.28))*vec2(74.,85.);
-  sky+=vec3(.91,.42,.13)*(.56*exp(-dot(bulb,bulb))+.28*exp(-dot(windowLight,windowLight))
-       +.55*exp(-dot(street,street))+.075*exp(-length(street)*.24));
+  sky+=strike*flashSide*vec3(.35,.47,.68)*(.22+.78*band)*(.45+.55*horizonGlow);
+  float ridge=.32+.044*noise(vec2(uv.x*4.,8.));
+  sky=mix(sky,vec3(.095,.125,.153)+strike*.059*flashSide,
+          .73*(1.-smoothstep(ridge-.034,ridge+.034,uv.y)));
+  float crowns=forest(uv,16.,.28,.15);
+  sky=mix(sky,vec3(.038,.062,.074)+strike*flashSide*.044,crowns*.86);
+  vec3 village=vec3(1.,.51,.22)*(bokeh(vec2(.20,.29),.010)*.51+
+          bokeh(vec2(.32,.288),.006)*.29+bokeh(vec2(.59,.314),.008)*.35);
+  village+=vec3(.49,.67,.78)*bokeh(vec2(.42,.302),.007)*.20;
+  sky+=village;
+  float branches=forest(vec2(uv.x+.14,uv.y),7.,.07,.20);
+  sky=mix(sky,vec3(.015,.028,.033),branches*.91);
+  float eave=.13+.34*uv.x-.52*abs(uv.x-.80);
+  float chimney=min(smoothstep(.73,.741,uv.x),1.-smoothstep(.773,.783,uv.x))
+               *(1.-smoothstep(.443,.453,uv.y));
+  float roof=max(chimney,1.-smoothstep(eave-.006,eave+.006,uv.y));
+  float tin=exp(-abs(uv.y-eave+.010)*85.)*(.42+.58*flashSide);
+  sky=mix(sky,vec3(.018,.030,.043)+(.044+.14*strike)*tin,roof);
+  sky+=vec3(.87,.41,.13)*bokeh(vec2(.86,.185),.013)*.34;
   vec2 streak=vec2(uv.x*56.+uv.y*8.,uv.y*4.+time*1.8);
   sky+=.026*pow(noise(streak),5.)*(.6+strike);
-  vec2 mirror=reflectionOrigin+(vec2(.47,.35)-uv)*vec2(.31,-.34);
+  vec2 mirror=reflectionOrigin+(vec2(.32,.39)-uv)*vec2(.31,-.34);
   vec3 reflected=.46*texture(room,mirror).rgb
     +.27*texture(room,mirror+vec2(.026,.015)).rgb
     +.27*texture(room,mirror-vec2(.026,.015)).rgb;
-  float grazing=.12+.34*pow(1.-uv.x,2.);
+  float grazing=.050+.17*pow(1.-uv.x,2.);
   vec3 reflectedFire=(texture(flameMap,mirror).rgb*.5+
        texture(flameMap,mirror+vec2(.012,.008)).rgb*.25+
        texture(flameMap,mirror-vec2(.012,.008)).rgb*.25);

@@ -92,7 +92,15 @@ export function createRainWindow(
     draw(frame) {
       const room = frame.textures.get("room");
       const flame = frame.textures.get("flame");
-      if (!flame || !room || !frame.window || frame.room !== living) return;
+      const interior = frame.textures.get("fire-composite");
+      if (
+        !interior ||
+        !flame ||
+        !room ||
+        !frame.window ||
+        frame.room !== living
+      )
+        return;
       const width = gl.drawingBufferWidth;
       const height = gl.drawingBufferHeight;
       const { x, y, w, h, cx, cy, sx, sy } = windowRegion(width, height, frame);
@@ -113,7 +121,7 @@ export function createRainWindow(
           .slice(0, end)
           .replace(
             "void main() {",
-            "uniform sampler2D roomMap, flameMap;\nuniform vec2 hearthOrigin, hearthSpan;\nvoid main() {",
+            "uniform sampler2D interiorMap;\nuniform vec2 hearthOrigin, hearthSpan;\nvec2 paneCoordinates() { return uv; }\nvoid shadeWater(vec2 uv) {",
           );
         const source = model + sources["window-lens"];
         glass = program(
@@ -157,18 +165,17 @@ export function createRainWindow(
       gl.generateMipmap(gl.TEXTURE_2D);
       glass.use();
       gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, room);
-      gl.uniform1i(glass.loc("roomMap"), 2);
-      gl.uniform1i(glass.loc("flameMap"), 1);
+      gl.bindTexture(gl.TEXTURE_2D, interior);
+      gl.uniform1i(glass.loc("interiorMap"), 2);
       gl.uniform2f(
         glass.loc("hearthOrigin"),
         housing.light[0],
-        housing.light[1] + 0.045,
+        housing.light[1] + 0.09 / (sy * height),
       );
       gl.uniform2f(
         glass.loc("hearthSpan"),
-        0.21 / Math.max(1, width / height),
-        0.23 * Math.min(1, width / height),
+        0.95 / (sx * width),
+        0.86 / (sy * height),
       );
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1f(glass.loc("time"), time % 1000);
@@ -179,7 +186,7 @@ export function createRainWindow(
       gl.uniform1f(glass.loc("mass"), p.mass);
       gl.uniform1f(glass.loc("wind"), p.windSpeed * p.windDirection);
       gl.uniform1f(glass.loc("strike"), flash);
-      gl.uniform1f(glass.loc("unit"), 1.1);
+      gl.uniform1f(glass.loc("unit"), 0.81);
       gl.uniform1f(glass.loc("layoutSeed"), p.variant * 39.7);
       gl.uniform2f(glass.loc("safe"), 1, 1);
       while (weather.hits[0] && frame.time - weather.hits[0].at > 3)
@@ -204,9 +211,13 @@ export function createRainWindow(
       gl.uniform2f(finish.loc("halfPane"), ...livingPane.half);
       gl.uniform1f(finish.loc("skew"), livingPane.skew);
       gl.uniform1f(finish.loc("strike"), flash);
+      gl.uniform1f(finish.loc("rain"), p.intensity);
+      gl.uniform1f(finish.loc("time"), time % 1000);
       if (!flash) {
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(x, y, w, h);
+        const mx = Math.ceil(0.038 / sx);
+        const my = Math.ceil(0.034 / sy);
+        gl.scissor(x - mx, y - my, w + 2 * mx, h + 2 * my);
       }
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
