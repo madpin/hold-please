@@ -339,22 +339,22 @@ Fire presets set the axes, the housing and the room. `FIRE_PRESETS` ids are froz
 
 | Preset id | Name | Housing | Fuel | Key values |
 |---|---|---|---|---|
-| `fire/wood-hearth` | Wood hearth (hero) | hearth | mixed wood | crackle 0.6, moisture 0.15, room living, intensity 0.6 |
-| `fire/wood-stove` | Wood stove | stove | oak | door 0.4, iron 0.6, room cabin |
+| `fire/wood-hearth` | Wood hearth (hero) | hearth | mixed wood | crackle 0.6, moisture 0.15, room living, intensity 0.6, distance 1.7 |
+| `fire/wood-stove` | Wood stove | stove | oak | door 0.4, iron 0.6, room cabin, distance 1.65 |
 | `fire/stove-open` | Stove, door open | stove | mixed | door 1, air 0.6 |
 | `fire/gas-log` | Gas log | wall | gas 1 | crackle 0.1, hiss 0.5, roar 0.4, moisture 0 |
 | `fire/coal-grate` | Coal fire | hearth | coal 0.9, gas 0.1 (sums to 1) | crackle 0.5, roar 0.5, intensity 0.55 |
 | `fire/electric-flame` | Electric flame | wall | electric 1 | room living, intensity 0.5, tint amber |
-| `fire/campfire` | Campfire | camp | mixed wood | size 0.45, distance 3, moisture 0.3, night 0.5, room outdoors |
-| `fire/bonfire` | Bonfire | camp | pine | size 0.85, intensity 0.9, distance 8, pop 0.7, room outdoors |
-| `fire/fire-pit` | Fire pit | pit | oak | size 0.4, room outdoors, night 0.4 |
-| `fire/chiminea` | Chiminea | chiminea | mixed | size 0.3, flue.draft 0.5, room outdoors |
-| `fire/candle` | Candle | candle | gas 1 (rendered by the candle flame model in `candle.ts`, owned by F5; the gas hiss is replaced by a flicker-modulated narrow hiss, the whoosh is off) | size 0, intensity 0.25, crackle 0, hiss 0.2, distance 0.8, room living |
-| `fire/torch` | Torch | torch | pine, resin 0.8 | size 0.25, flicker 0.9, roar 0.8, room outdoors |
+| `fire/campfire` | Campfire | camp | mixed wood | size 0.45, distance 1.75, moisture 0.3, night 0.5, room outdoors |
+| `fire/bonfire` | Bonfire | camp | pine | size 0.85, intensity 0.9, distance 2.5, pop 0.7, roar 0.8, room outdoors |
+| `fire/fire-pit` | Fire pit | pit | oak | size 0.4, room outdoors, night 0.4, distance 1.7 |
+| `fire/chiminea` | Chiminea | chiminea | mixed | size 0.3, flue.draft 0.5, room outdoors, distance 1.4 |
+| `fire/candle` | Candle | candle | gas 1 (rendered by the candle flame model in `candle.ts`, owned by F5; the gas hiss is replaced by a flicker-modulated narrow hiss, the whoosh is off) | layer +5 dB, size 0, intensity 0.55, crackle 0, hiss 0.6, distance 0.8, room living |
+| `fire/torch` | Torch | torch | pine, resin 0.8 | size 0.25, flicker 0.9, roar 0.8, room outdoors, distance 1.8 |
 | `fire/forge` | Forge | forge | coal 0.7 | stove.air 0.9, draft 0.8, iron 0.9, room hall |
-| `fire/sauna-stove` | Sauna stove | sauna | birch | door 0.6, iron 0.8, hiss 0.5, room cabin |
-| `fire/leaf-pile` | Burning leaves | camp | birch, moisture 0.8 | crackle 0.9, hiss 0.8, smoke 0.8, room outdoors |
-| `fire/embers` | Last embers | hearth | oak | life.start embers, intensity 0.3, life.logs 0, mode steady |
+| `fire/sauna-stove` | Sauna stove | sauna | birch | door 0.6, iron 0.8, hiss 0.5, room cabin, distance 2 |
+| `fire/leaf-pile` | Burning leaves | camp | birch, moisture 0.8 | crackle 0.9, hiss 0.8, smoke 0.8, room outdoors, distance 1 |
+| `fire/embers` | Last embers | hearth | oak | life.start embers, intensity 0.3, life.logs 0, mode steady, distance 1, roar 0.8 |
 | `fire/yule-log` | Yule log | hearth | oak | logSize 32, size 0.6, life.arcMin 60, room hall, clock 0.4 |
 
 Combined mixes (`mix/…`) hold both layers and carry their own layer gains, `shared.env` and wind:
@@ -365,7 +365,7 @@ Combined mixes (`mix/…`) hold both layers and carry their own layer gains, `sh
 | `mix/cabin-storm` | Cabin in a storm | `fire/wood-stove` + `distant-thunderstorm` | listener `indoors`, room cabin, wind 0.45, thunder 4 km |
 | `mix/hall-thunder` | Stone hall in a thunderstorm | `fire/yule-log` + `tin-roof-night`, thunder on | listener `indoors`, room hall |
 | `mix/campfire-drizzle` | Campfire in the drizzle | `fire/campfire` + `drizzle-leaves` | listener `open`, rain −8 dB |
-| `mix/sleepy-embers` | Sleepy embers | `fire/wood-hearth` in `sleep` mode (60 min) + soft rain | listener `indoors`, rain −10 dB, cat purr 0.3 |
+| `mix/sleepy-embers` | Sleepy embers | `fire/wood-hearth` in `sleep` mode (60 min) + soft rain | listener `indoors`, rain intensity 0.45 at −14 dB, wind speed 0, fire distance 2.5 m, cat purr 0.3 |
 
 `generateFire(seed, hint?)` draws a point: a housing, a fuel blend (a Dirichlet-like draw with wood favoured), species, size and moisture from beta-shaped distributions, a room consistent with the housing (outdoor housings get `outdoors`), and a name from two word lists ("Amber Hearth", "Slow Pine Stove"). Tests: 1000 seeds all validate, none is silent, and the loudness stays within the preset bounds (4.2).
 
@@ -465,10 +465,10 @@ Why mid/side and not L/R: the existing master works on mid/side, and a fire is m
 
 | Constant | Value | Set by |
 |---|---|---|
-| `FIRE_BED_TRIM`, `FIRE_EVENT_TRIM`, `FIRE_FOLEY_TRIM` | start at 0.05, 0.12, 0.08 **[E]**; each is exported from its own component file (`bed.ts`, `crackle.ts`, `foley/index.ts`) | F3, F4, F7 create them; F8a may change the constant's value (value-only edit, the one allowed cross-job edit) to hit the targets below |
+| `FIRE_BED_TRIM`, `FIRE_EVENT_TRIM`, `FIRE_FOLEY_TRIM` | 0.15, 0.12, 0.08 | `fire/trims.ts` |
 | `PAIR_TRIM_DB` | −3 dB on **each** layer while the mix *contains* both layers, whether or not one is muted (so muting fire never makes rain jump; removing a layer ramps the trim out over 1 s). Applied inside `rainMul` and the fire gain | F1 (in `gain-staging.ts`); checked by F8a |
 | Layer gain | −24..+6 dB, smoothed 200 ms | scene |
-| Ceiling and knee | unchanged: `LIMITER_KNEE` 0.5012 (−6 dB), `LIMITER_CEILING` 0.944, `DIRECTED_HEADROOM` 0.89 − knee | – |
+| Ceiling and knee | Soft knee at −6 dBFS. The sample ceiling is −3.1 dBFS with audible fire, 0.89 with directed rain alone, and 0.944 with undirected rain alone | `gain-staging.ts` |
 
 **Loudness targets** (measured with `tests/audio/loudness.ts`, the BS.1770 K-weighted 3 s short-term loudness the repo already uses, first 3 s skipped). Reference measured on master (30 s renders, medians): the nine rain presets lie between −22.5 and −15.4 LUFS with a median of about −20, and their sample peaks between −10.6 and −3.5 dBFS.
 

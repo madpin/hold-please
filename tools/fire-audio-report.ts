@@ -373,7 +373,7 @@ const speed = {
 const method =
   "48 kHz stereo, quality 2, 128 frames, preset seed and director timelines. Level percentiles use the rain fixture convention (3 s sliding means of 400 ms K-weighted LUFS, 100 ms hop, initial 3 s skipped). Peaks include startup. The inter-sample peak is a 4× cubic interpolation estimate. Limiter engagement counts channel samples above the limiter knee. Isolated layers retain their preset gains and paired trim. The fire target is −20 LUFS and the rain reference is the same directed rain scene at unity gain.";
 const documents = [
-  "# F8a fireplace audio measurements\n",
+  "# Fireplace audio measurements\n",
   method,
   section(
     "Preset summary",
