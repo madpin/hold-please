@@ -55,7 +55,7 @@ void main() {
     }
 
     float opening=max(abs(p.x+.022)-.25,max(p.y-.274,.033-p.y));
-    if(opening<.025 && p.y>.031) {
+    if(opening<.025) {
         float back=cover(opening,.011);
         vec3 soot=masonry(p,vec2(.092,.044),key*.24);
         soot*=.46+.47*exp(-p.y*9.);

@@ -100,13 +100,13 @@ void main() {
         vec2 d=vec2(.71,.059);
         vec2 e=vec2(-.80,-.122);
         vec2 f=vec2(.44,-.300);
-        bed.rgb*=1.-.76*contact(p,a,b,r*.94);
+        bed.rgb*=1.-.76*(1.-coal)*contact(p,a,b,r*.94);
         vec4 back=oakLog(p,a,b,r*.95,seed+7.,state,.023)*(1.-coal);
         bed=back+bed*(1.-back.a);
-        bed.rgb*=1.-.72*contact(p,c,d,r*.91);
+        bed.rgb*=1.-.72*(1.-coal)*contact(p,c,d,r*.91);
         vec4 middle=oakLog(p,c,d,r*.89,seed+23.,state,.010)*(1.-coal);
         bed=middle+bed*(1.-middle.a);
-        bed.rgb*=1.-.55*contact(p,e,f,r*1.16);
+        bed.rgb*=1.-.55*(1.-coal)*contact(p,e,f,r*1.16);
         vec4 front=oakLog(p,e,f,r*1.16,seed+47.,state,.005)*(1.-coal);
         bed=front+bed*(1.-front.a);
     }
