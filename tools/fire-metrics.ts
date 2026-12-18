@@ -1171,3 +1171,333 @@ export async function presetMp3Checks(id: FirePresetId, seconds: number) {
     toMono(decoded.left, decoded.right),
   );
 }
+
+// Replay the wood scheduler with the same director. Excitation includes every
+// audible tick, pop and thump; sizzles are published separately.
+function crackleCount(
+  id: FirePresetId,
+  chunk: ReturnType<typeof fireDirector>,
+  params = FIRE_PRESETS[id].layers[0].params,
+) {
+  const voice = new FireVoice(
+    { rate: SAMPLE_RATE, seed: chunk.seed, quality: 2 },
+    FIRE_COMPONENTS.filter((c) => c.id === "crackle"),
+  );
+  voice.setParams(params, 0);
+  voice.timeline.push(chunk, 0);
+  const events: FireEngineEvent[] = [];
+  let count = 0;
+  const ctx = {
+    frame: 0,
+    timeSec: 0,
+    windGust: 0.5,
+    rainPresent: false,
+    rainLevel: 0,
+    layerGain: 1,
+    quality: 2 as const,
+  };
+  for (; ctx.frame < chunk.t1 * SAMPLE_RATE; ctx.frame += 128) {
+    ctx.timeSec = ctx.frame / SAMPLE_RATE;
+    voice.block(ctx);
+    count += voice.drive.excite.count;
+    events.length = 0;
+    voice.ring.drain(events);
+    for (const e of events) if (e.kind === "sizzle") count++;
+  }
+  return count;
+}
+
+type ReportMetric = Row & { preset: string; domain: string };
+type Domain = "PCM" | "MP3";
+function audioRow(
+  check: string,
+  value: unknown,
+  expected: string,
+  pass: boolean,
+): Row {
+  return { check, value, expected, pass };
+}
+
+async function domains(
+  pcm: { left: Float32Array; right: Float32Array },
+  delay: number | null,
+) {
+  const entries: [Domain, { left: Float32Array; right: Float32Array }][] = [
+    ["PCM", pcm],
+  ];
+  if (delay !== null) entries.push(["MP3", await decodedChannels(pcm, delay)]);
+  return entries;
+}
+
+function measuredEvents(x: Pcm) {
+  return detectEvents(x, SAMPLE_RATE).times;
+}
+
+function eventTimingPeak(times: number[], seconds: number) {
+  const rate = 100,
+    counts = new Float64Array(seconds * rate);
+  for (const time of times)
+    counts[Math.min(counts.length - 1, Math.floor(time * rate))]++;
+  const avg = mean(counts);
+  for (let i = 0; i < counts.length; i++) counts[i] -= avg;
+  if (!times.length) return null;
+  let peak = 0;
+  for (let lag = 10; lag <= Math.min(6000, counts.length - rate); lag++) {
+    let cross = 0,
+      a = 0,
+      b = 0;
+    for (let i = lag; i < counts.length; i++) {
+      const first = counts[i - lag],
+        second = counts[i];
+      cross += first * second;
+      a += first * first;
+      b += second * second;
+    }
+    if (a * b) peak = Math.max(peak, cross / Math.sqrt(a * b));
+  }
+  return peak;
+}
+
+export async function runFireArchetypeReport() {
+  const seconds = 60;
+  const delay = Bun.which("ffmpeg") ? await streamDelay() : null;
+  const codec = {
+    encoder: "wasm-media-encoders (production stereo CBR)",
+    bitrateKbps: STREAM_MP3_KBPS,
+    decoder: "ffmpeg",
+    alignmentSamples: delay,
+    status:
+      delay === null ? "skipped (ffmpeg decoder unavailable)" : "measured",
+    spectrumBasis:
+      "A ±1 dB limit permits a power ratio of 0.79–1.26 across the 2–8 kHz crackle band, well inside the 16 kHz tick ceiling.",
+  };
+  const results: ReportMetric[] = [];
+  const append = (preset: string, domain: string, rows: Row[]) => {
+    for (const row of rows) results.push({ preset, domain, ...row });
+  };
+  for (const id of Object.keys(FIRE_ARCHETYPES) as FirePresetId[]) {
+    const archetype = FIRE_ARCHETYPES[id];
+    const pcm = measurementRender(id, seconds);
+    const scheduled = archetype === "wood" ? crackleCount(id, pcm.chunk) : null;
+    const original = toMono(pcm.left, pcm.right);
+    for (const [domain, signal] of await domains(pcm, delay)) {
+      const x = domain === "PCM" ? original : toMono(signal.left, signal.right);
+      const rows = runArchetypeChecks(signal, SAMPLE_RATE, archetype);
+      const events = measuredEvents(x);
+      if (scheduled !== null) {
+        const error =
+          Math.abs(events.length - scheduled) / Math.max(1, scheduled);
+        rows.push(
+          audioRow(
+            "Detected vs scheduled wood onsets",
+            { detected: events.length, scheduled, relativeError: error },
+            "relative error ≤ 0.25",
+            error <= 0.25,
+          ),
+        );
+      }
+      const repeat = eventTimingPeak(events, seconds);
+      const clock = FIRE_PRESETS[id].layers[0].params.foley.clock > 0;
+      rows.push({
+        check: "Event timing autocorrelation (10 ms bins)",
+        value: { peak: repeat, events: events.length },
+        expected: clock ? null : "peak ≤ 0.3",
+        pass: repeat === null || clock ? null : repeat <= 0.3,
+      });
+      if (domain === "MP3") append(id, "codec", await codecRows(original, x));
+      append(id, domain, rows);
+    }
+  }
+
+  type Sweep = "intensity" | "crackle" | "distance" | "door";
+  const controls: Record<Sweep, number[]> = {
+    intensity: [0.2, 0.4, 0.6, 0.8, 1],
+    crackle: [0, 0.25, 0.5, 0.75, 1],
+    distance: [1, 2, 4, 6, 8],
+    door: [0, 0.25, 0.5, 0.75, 1],
+  };
+  for (const [name, values] of Object.entries(controls) as [
+    Sweep,
+    number[],
+  ][]) {
+    const id = name === "door" ? "fire/wood-stove" : "fire/wood-hearth";
+    const centroids: Record<Domain, number[]> = { PCM: [], MP3: [] };
+    const rates: Record<Domain, number[]> = { PCM: [], MP3: [] };
+    const first: Partial<Record<Domain, Pcm>> = {};
+    for (const value of values) {
+      const pcm = measurementRender(id, seconds, (p) => {
+        if (name === "door") p.stove.door = value;
+        else if (name === "crackle") p.burn.crackle = value;
+        else p.fire[name] = value;
+      });
+      for (const [domain, signal] of await domains(pcm, delay)) {
+        const x = toMono(signal.left, signal.right);
+        centroids[domain].push(mean(shortTimeCentroid(x, SAMPLE_RATE)));
+        if (name === "intensity" || name === "distance")
+          rates[domain].push(measuredEvents(x).length / seconds);
+        if (name !== "door" && name !== "distance") continue;
+        if (value === values[0]) first[domain] = x;
+        const initial = first[domain];
+        if (value !== values[values.length - 1] || !initial) continue;
+        if (name === "door") {
+          const measure = doorCheck(initial, x, SAMPLE_RATE);
+          append(id, domain, [
+            audioRow(
+              "Closed door high-band change (dB)",
+              measure.highDeltaDb,
+              "≤ −6 dB",
+              measure.highDeltaDb <= -6,
+            ),
+            audioRow(
+              "Closed door body resonances (Hz)",
+              {
+                count: measure.bodyResonancesHz.length,
+                hz: measure.bodyResonancesHz,
+              },
+              "≥ 1 resonance at 80–1200 Hz",
+              measure.bodyResonancesHz.length > 0,
+            ),
+          ]);
+        } else {
+          const m = distanceCheck(initial, x, SAMPLE_RATE);
+          append(id, domain, [
+            audioRow(
+              "1 m to 8 m energy change (dB)",
+              m.energyDeltaDb,
+              "−20 to −16 dB",
+              m.energyDeltaDb >= -20 && m.energyDeltaDb <= -16,
+            ),
+            audioRow(
+              "1 m to 8 m event rate (Hz)",
+              rates[domain],
+              "8 m < 1 m",
+              m.eventRateDown,
+            ),
+            audioRow(
+              "1 m to 8 m centroid (Hz)",
+              centroids[domain],
+              "8 m < 1 m",
+              m.centroidDown,
+            ),
+          ]);
+        }
+      }
+    }
+    for (const domain of ["PCM", "MP3"] as const) {
+      if (!centroids[domain].length) continue;
+      const rho =
+        spearman(values, centroids[domain]) * (name === "distance" ? -1 : 1);
+      append(id, domain, [
+        audioRow(
+          `${name} centroid sweep`,
+          {
+            settings: values,
+            centroidsHz: centroids[domain],
+            directionalRho: rho,
+          },
+          "directional Spearman ρ ≥ 0.8",
+          rho >= 0.8,
+        ),
+      ]);
+      if (name === "intensity") {
+        const normalized = rates[domain].map((r, i) => r / values[i] ** 1.5);
+        const scale = percentile(normalized, 0.5);
+        const maxError = Math.max(
+          ...normalized.map((r) => Math.abs(r / scale - 1)),
+        );
+        append(id, domain, [
+          audioRow(
+            "Event rate vs intensity^1.5",
+            {
+              settings: values,
+              ratesHz: rates[domain],
+              maxRelativeError: maxError,
+            },
+            "≤ 0.25 error around median proportionality coefficient",
+            maxError <= 0.25,
+          ),
+        ]);
+      }
+    }
+  }
+
+  const roar = measurementRender("fire/wood-hearth", seconds, (p) => {
+    p.burn.roar = 1;
+  });
+  for (const [domain, signal] of await domains(roar, delay)) {
+    const psd = welchPsd(toMono(signal.left, signal.right), SAMPLE_RATE);
+    const contrast =
+      10 *
+      Math.log10(
+        bandEnergy(psd, ...THRESHOLDS.roar.lowBand) /
+          bandEnergy(psd, ...THRESHOLDS.roar.highBand),
+      );
+    append("fire/wood-hearth", domain, [
+      audioRow(
+        "High roar band contrast (dB)",
+        contrast,
+        "10 to 25 dB",
+        contrast >= 10 && contrast <= 25,
+      ),
+    ]);
+  }
+
+  const sleep = measurementRender("fire/embers", 610, (p) => {
+    p.life.mode = "sleep";
+    p.life.sleepMin = 10;
+  });
+  const curves = sleep.chunk.curves.burn ?? [];
+  const endBurn = curves.find(([t]) => t === 600)?.[1];
+  append("fire/embers", "director", [
+    audioRow("Sleep burn floor at 600 s", endBurn, "0.08", endBurn === 0.08),
+  ]);
+  const sleepRates: Record<Domain, number[]> = { PCM: [], MP3: [] },
+    sleepCentroids: Record<Domain, number[]> = { PCM: [], MP3: [] };
+  // Keep the entire 610 s render continuous. Bound decoder buffers to one minute.
+  for (let sec = 0; sec < 610; sec += 60) {
+    const from = sec * SAMPLE_RATE,
+      end = Math.min(610, sec + 60) * SAMPLE_RATE;
+    const clip = {
+      left: sleep.left.subarray(from, end),
+      right: sleep.right.subarray(from, end),
+    };
+    for (const [domain, signal] of await domains(clip, delay)) {
+      const trace = lifecycleTrend(
+        toMono(signal.left, signal.right),
+        SAMPLE_RATE,
+      );
+      sleepRates[domain].push(...trace.eventRates);
+      sleepCentroids[domain].push(...trace.centroids);
+    }
+  }
+  for (const domain of ["PCM", "MP3"] as const) {
+    if (!sleepRates[domain].length) continue;
+    for (const [label, trace, slack] of [
+      ["event rate (Hz)", sleepRates[domain], 0.1],
+      ["centroid (Hz)", sleepCentroids[domain], 0],
+    ] as const) {
+      const worst = Math.max(
+        ...trace.slice(1).map((v, i) => v - 1.1 * trace[i]),
+      );
+      append("fire/embers", domain, [
+        audioRow(
+          `Sleep ${label} in 10 s windows`,
+          { trace, maxExcess: worst },
+          `next ≤ 1.1 × previous + ${slack}`,
+          worst <= slack,
+        ),
+      ]);
+    }
+  }
+  return {
+    mapping: FIRE_ARCHETYPES,
+    seconds,
+    codec,
+    results,
+    limitations: [
+      "Clock and kettle may produce a periodic signal. Event-timing correlation is ungraded when the detector yields no events.",
+      "Coal grate uses the embers proxy, candle the gas proxy, and the forge the stove proxy. The scheduled-onset comparison counts wood voices only.",
+      "Sleep uses a continuous 610 s render and the minimum 10 minute sleep arc. MP3 sleep trends use delay-aligned encodes in successive one-minute sections.",
+    ],
+  };
+}
