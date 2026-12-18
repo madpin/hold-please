@@ -90,7 +90,7 @@ export class ImpactBank {
     this.end = frame + this.pcm.length;
   }
 
-  samples = silence;
+  samples: Float32Array = silence;
   offset = 0;
 
   // Return a contiguous PCM or silence span for a caller-owned mix loop.
