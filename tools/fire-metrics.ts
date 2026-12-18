@@ -1,4 +1,20 @@
 // Offline fireplace audio measurements and WAV reporting.
+import {
+  createMp3Encoder,
+  SAMPLE_RATE,
+  STREAM_MP3_KBPS,
+} from "../apps/server/src/stream/mp3";
+import { Engine } from "../packages/engine/src";
+import type { FireEngineEvent } from "../packages/engine/src/fire/events";
+import { FIRE_COMPONENTS } from "../packages/engine/src/fire/registry";
+import { FireVoice } from "../packages/engine/src/fire/voice";
+import {
+  FIRE_PRESETS,
+  type FireParams,
+  type FirePresetId,
+  fireDirector,
+  fireSlice,
+} from "../packages/scene/src";
 import { percentile } from "../tests/audio/loudness";
 import { spectrum } from "./audio-analysis";
 
@@ -1007,4 +1023,151 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
+}
+
+export const FIRE_ARCHETYPES = {
+  "fire/wood-hearth": "wood",
+  "fire/wood-stove": "stove",
+  "fire/stove-open": "stove",
+  "fire/gas-log": "gas",
+  "fire/coal-grate": "embers",
+  "fire/electric-flame": "electric",
+  "fire/campfire": "wood",
+  "fire/bonfire": "wood",
+  "fire/fire-pit": "wood",
+  "fire/chiminea": "wood",
+  "fire/candle": "gas",
+  "fire/torch": "wood",
+  "fire/forge": "stove",
+  "fire/sauna-stove": "stove",
+  "fire/leaf-pile": "wood",
+  "fire/embers": "embers",
+  "fire/yule-log": "wood",
+} as const satisfies Record<FirePresetId, Archetype>;
+
+function measurementRender(
+  id: FirePresetId,
+  seconds: number,
+  patch?: (p: FireParams) => void,
+  startSec = 0,
+) {
+  const mix = structuredClone(FIRE_PRESETS[id]);
+  const params = mix.layers[0].params;
+  patch?.(params);
+  const chunk = fireDirector(fireSlice(mix.seed, params), startSec, seconds);
+  const engine = new Engine({
+    sampleRate: SAMPLE_RATE,
+    seed: mix.seed,
+    startSec,
+  });
+  engine.setMix(mix, 0);
+  engine.pushFireTimeline(chunk);
+  const left = new Float32Array(seconds * SAMPLE_RATE),
+    right = new Float32Array(left.length);
+  for (let at = 0; at < left.length; at += 128) {
+    const n = Math.min(128, left.length - at);
+    engine.render(left.subarray(at, at + n), right.subarray(at, at + n), n);
+  }
+  return { left, right, chunk };
+}
+
+async function decodeStream(left: Float32Array, right: Float32Array) {
+  const encoder = await createMp3Encoder();
+  const bytes = Buffer.concat([encoder.encode(left, right), encoder.flush()]);
+  const proc = Bun.spawnSync(
+    [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-xerror",
+      "-f",
+      "mp3",
+      "-i",
+      "pipe:0",
+      "-f",
+      "f32le",
+      "-ac",
+      "2",
+      "pipe:1",
+    ],
+    { stdin: bytes, maxBuffer: (left.length + 4096) * 8 },
+  );
+  if (proc.exitCode !== 0)
+    throw new Error(`ffmpeg MP3 decode failed: ${proc.stderr.toString()}`);
+  const data = proc.stdout;
+  if (data.length % 8) throw new Error("Partial stereo frame from ffmpeg");
+  const frames = new Float32Array(
+    data.buffer,
+    data.byteOffset,
+    data.length / 4,
+  );
+  return frames;
+}
+
+async function streamDelay() {
+  const impulse = new Float32Array(8192);
+  impulse[2048] = 0.8;
+  const decoded = await decodeStream(impulse, impulse);
+  let largest = 0;
+  for (let i = 0; i < decoded.length; i += 2)
+    if (Math.abs(decoded[i]) > Math.abs(decoded[largest])) largest = i;
+  return largest / 2 - 2048;
+}
+
+async function decodedChannels(
+  pcm: { left: Float32Array; right: Float32Array },
+  delay: number,
+) {
+  const decoded = await decodeStream(pcm.left, pcm.right);
+  if (delay < 0 || decoded.length / 2 < pcm.left.length + delay)
+    throw new Error("MP3 alignment exceeds decoded length");
+  const channel = (ch: number) =>
+    Float32Array.from(
+      { length: pcm.left.length },
+      (_, i) => decoded[2 * (i + delay) + ch],
+    );
+  return { left: channel(0), right: channel(1) };
+}
+
+async function codecRows(pcm: Pcm, decoded: Pcm): Promise<Row[]> {
+  const check = await mp3Check(pcm, SAMPLE_RATE, () => decoded);
+  const before = bandEnergyDb(pcm, SAMPLE_RATE, 2000, 8000);
+  const after = bandEnergyDb(decoded, SAMPLE_RATE, 2000, 8000);
+  const delta = after - before;
+  return [
+    {
+      check: "Median crest change (dB)",
+      value: check.crestDeltaDb,
+      expected: "≤ 2 dB",
+      pass: check.crestDeltaDb <= THRESHOLDS.mp3.crestDb,
+    },
+    {
+      check: "Event count relative error",
+      value: check.relativeCountError,
+      expected: "≤ 0.15",
+      pass: check.relativeCountError <= THRESHOLDS.mp3.relativeCountError,
+    },
+    {
+      check: "2–8 kHz energy change (dB)",
+      value: delta,
+      expected: "absolute change ≤ 1 dB",
+      pass: Math.abs(delta) <= 1,
+    },
+  ];
+}
+
+export const MP3_CI_PRESETS: FirePresetId[] = [
+  "fire/wood-hearth",
+  "fire/campfire",
+  "fire/wood-stove",
+  "fire/gas-log",
+  "fire/electric-flame",
+];
+export async function presetMp3Checks(id: FirePresetId, seconds: number) {
+  const pcm = measurementRender(id, seconds);
+  const decoded = await decodedChannels(pcm, await streamDelay());
+  return codecRows(
+    toMono(pcm.left, pcm.right),
+    toMono(decoded.left, decoded.right),
+  );
 }
