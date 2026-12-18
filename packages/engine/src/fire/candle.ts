@@ -10,12 +10,15 @@ export function createCandle(init: FireComponentInit): FireComponent {
   const noise = init.rng(0, 0),
     motion = init.rng(0, 1);
   // A damped resonator with zeros at DC and Nyquist isolates the wick hiss.
-  const omega = (2 * Math.PI * 2550) / rate;
+  const stride = rate >= 32000 ? 2 : 1;
+  const wickRate = rate / stride;
+  const flutterPole = 1 - Math.exp((-BLOCK * 12) / rate);
+  const omega = (2 * Math.PI * 2550) / wickRate;
   const alpha = Math.sin(omega) / 2.8;
   const input = alpha / (1 + alpha);
   const feedback = (2 * Math.cos(omega)) / (1 + alpha);
   const decay = (1 - alpha) / (1 + alpha);
-  const breathPole = 1 - Math.exp((-2 * Math.PI * 440) / rate);
+  const breathPole = 1 - Math.exp((-2 * Math.PI * 440) / wickRate);
   let x1 = 0,
     x2 = 0,
     y1 = 0,
@@ -39,7 +42,7 @@ export function createCandle(init: FireComponentInit): FireComponent {
           d.frame + rate * (draught ? 0.09 : 0.18 + 0.7 * motion.uniform());
         target = draught ? -0.85 : motion.uniform() - 0.5;
       }
-      flutter += (1 - Math.exp((-BLOCK * 12) / rate)) * (target - flutter);
+      flutter += flutterPole * (target - flutter);
       const level =
         FIRE_CANDLE_TRIM *
         fuel.gas *
@@ -51,20 +54,48 @@ export function createCandle(init: FireComponentInit): FireComponent {
       width = burn.width * 0.22;
     },
     render(d, bus) {
-      for (let i = 0; i < BLOCK; i++) {
+      let prevInput = x1,
+        olderInput = x2,
+        prevHiss = y1,
+        olderHiss = y2;
+      let breathState = breath,
+        level = gain;
+      const mid = bus.air.mid,
+        side = bus.air.side;
+      for (let i = 0; i < BLOCK; i += stride) {
         const x = 2 * noise.uniform() - 1;
         const hiss =
-          input * (x - x2) + feedback * y1 - decay * y2 + 1e-20 - 1e-20;
-        breath = breath + breathPole * (hiss - breath) + 1e-20 - 1e-20;
-        gain += gainStep;
-        const level = gain * gate.gain[i] * d.gust[i];
-        bus.air.mid[i] += level * (hiss + 0.12 * breath);
-        bus.air.side[i] += level * width * (hiss - y1);
-        x2 = x1;
-        x1 = x;
-        y2 = y1;
-        y1 = hiss;
+          input * (x - olderInput) +
+          feedback * prevHiss -
+          decay * olderHiss +
+          1e-20 -
+          1e-20;
+        breathState =
+          breathState + breathPole * (hiss - breathState) + 1e-20 - 1e-20;
+        const air = hiss + 0.12 * breathState;
+        const spread = width * (hiss - prevHiss);
+        if (stride === 2) {
+          level += gainStep;
+          const g = level * gate.gain[i] * d.gust[i];
+          mid[i] += g * (0.5 * (prevHiss + hiss) + 0.12 * breathState);
+          side[i] += g * 0.5 * width * (hiss - olderHiss);
+        }
+        const last = i + stride - 1;
+        level += gainStep;
+        const g = level * gate.gain[last] * d.gust[last];
+        mid[last] += g * air;
+        side[last] += g * spread;
+        olderInput = prevInput;
+        prevInput = x;
+        olderHiss = prevHiss;
+        prevHiss = hiss;
       }
+      gain = level;
+      breath = breathState;
+      x1 = prevInput;
+      x2 = olderInput;
+      y1 = prevHiss;
+      y2 = olderHiss;
     },
   };
 }
