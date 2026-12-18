@@ -5,9 +5,9 @@ out vec4 color;
 uniform vec3 zenith, horizon;
 uniform vec4 shelter;
 uniform bool hasBolt;
-uniform float boltX[17],forkA[5],forkB[5],foliage,city;
+uniform float boltX[17],forkA[5],forkB[5];
 uniform int forkRowA,forkRowB;
-uniform float time, aspect, variant, day, evening, cloud, strike, storm, forest, meadow;
+uniform float time, aspect, variant, day, strike, storm, forest, meadow, roof, street;
 #ifdef LITE
 #define OCT 3
 #define LAYERS 3
@@ -70,9 +70,9 @@ vec3 bokeh(vec2 p, float line, float spread, float lamps, float seed, float amou
       float dist=length(d)/r;
       if(dist>1.2) continue;
       float poly=1.;
-      if(i==LAYERS-1 && r>.36) {
+      if(i==LAYERS-1 && r>.42) {
         float seg=.8976, a=atan(d.y,d.x)+h5*6.283;
-        poly=mix(1.,cos(seg*.5)/cos(mod(a,seg)-seg*.5),.5);
+        poly=mix(1.,cos(seg*.5)/cos(mod(a,seg)-seg*.5),.2);
       }
       float nd=dist/poly;
       float edge=.07+.05*layer;
@@ -202,48 +202,6 @@ vec3 stormCloud(vec2 p, float lightning) {
   c+=lightning*vec3(.72,.8,1.)*(pow(smoothstep(.35,.85,d),1.6)*1.4+.08);
   return c;
 }
-vec3 stormView(vec2 p, float hw) {
-  float line=.2;
-  vec3 c=mix(vec3(.2,.18,.19),vec3(.045,.055,.08),smoothstep(line,.8,p.y));
-  c+=vec3(.95,.55,.32)*exp(-(p.y-line)*10.)*(.3+.45*(1.-smoothstep(-.8,.2,p.x/hw)));
-  float deck=fbm(p*vec2(1.6,5.)+vec2(time*.004,2.));
-  c*=.75+.4*deck;
-  float sc=mix(.6,1.,smoothstep(.2,.8,hw));
-  float x0=-.18*hw;
-  float dx=p.x-x0-.04*(p.y-line);
-  float t=smoothstep(mix(.7,.56,smoothstep(.2,.8,hw)),.84,p.y);
-  float waist=(.2-.08*sin(3.1416*clamp((p.y-line)/.42,0.,1.)))*sc;
-  float w=mix(waist,(dx<0. ? .6 : 1.08)*hw,pow(t,dx<0. ? 1.8 : 1.4));
-  float top=.86+.025*exp(-pow(dx/(.12*sc),2.))+.012*dx/hw;
-  float sdf=max(abs(dx)-w,max(line+.045-p.y,p.y-top));
-  vec2 q=p-vec2(x0,0.);
-  float lumpy=fbm(q*vec2(10.,8.)+vec2(0.,time*.008));
-  sdf+=(.05+.04*sc)*(lumpy-.5)*(1.-.6*t)-.03*sc*(1.-abs(2.*noise(q*vec2(26.,20.))-1.))*(1.-t);
-  float mass=1.-smoothstep(-.01,.01,sdf);
-  float inner=fbm(q*vec2(6.,7.)+3.);
-  vec3 body=mix(vec3(.05,.055,.075),vec3(.24,.24,.27),inner*smoothstep(line,.66,p.y));
-  float lit=(1.-smoothstep(-.2,.02,q.x+.05*(lumpy-.5)))*smoothstep(.25,.75,p.y)*.6+smoothstep(.8,.87,p.y)*.35;
-  body+=vec3(.82,.52,.38)*lit*(.3+.5*inner)*(1.-smoothstep(-.06,0.,sdf+.02));
-  body*=.75+.25*smoothstep(-.1,-.01,sdf);
-#ifndef LITE
-  vec2 bq=q*vec2(13.,10.)+5.;
-  float relief=fbm(bq)-fbm(bq+vec2(.16,-.1));
-  body+=vec3(.75,.55,.45)*clamp(relief*4.,0.,1.)*.25*smoothstep(line+.05,.5,p.y)*(1.-.5*t);
-  body*=1.-.2*clamp(-relief*4.,0.,1.);
-#endif
-  vec2 core=q-vec2(.02*sin(time*.37),.45+.07*sin(time*.23));
-  float glow=exp(-length(core*vec2(4.,3.)))*smoothstep(.3,.8,inner);
-  body+=vec3(.6,.68,1.)*glow*(strike*1.8+.06*smoothstep(.6,1.,noise(vec2(time*.5,7.))));
-  c=mix(c,body,mass);
-  float curtain=(1.-smoothstep(.0,.06,abs(q.x+.1*(p.y-line))-.2*sc))*step(line,p.y)*(1.-smoothstep(.25,.3,p.y));
-  float streaks=noise(vec2((q.x+(p.y-line)*.3)*55.,p.y*3.));
-  c=mix(c,vec3(.1,.11,.14),curtain*(.4+.45*streaks));
-  float edge=line+.006*noise(vec2(p.x*60.,1.))+.012*noise(vec2(p.x*9.,4.));
-  vec3 ground=mix(vec3(.008,.01,.012),c*.3,smoothstep(line-.1,line,p.y)*.6);
-  c=mix(ground,c,smoothstep(edge-.002,edge+.002,p.y));
-  c+=bokeh(p*2.4,(line-.005)*2.4,.25,.25,37.,1.)*.7*(1.-smoothstep(line,line+.02,p.y));
-  return c;
-}
 vec3 windowView(vec2 p, float hw) {
   float line=.34;
   vec3 c=stormCloud(p,strike)+vec3(.3,.17,.11)*exp(-(p.y-line)*6.)*.55;
@@ -270,114 +228,281 @@ vec3 windowView(vec2 p, float hw) {
   c+=bokeh(p,.2,.6,.3,51.,1.)*.4;
   return c;
 }
-void main() {
-  float comp=max(max(storm,forest),max(meadow,shelter.y));
-  vec2 p0=vec2((uv.x-.5)*aspect,uv.y);
-  vec2 p=p0+vec2((variant-.5)*.8,(variant-.5)*.34*(1.-comp));
-  float hw=min(aspect*.5,.8);
-  vec2 sky=p+vec2(.12*sin(5.*p.y),.046*sin(5.*p.x+2.7*p.y)+.018*sin(12.*p.x));
-  float weather=.62*noise(sky*vec2(3.2,9.)+vec2(.004*time,8.))
-                +.27*noise(sky*vec2(7.,23.))+.11*noise(sky*vec2(18.,49.));
-  float skyMix=smoothstep(.32,1.,p.y+.13*(weather-.5));
-  vec3 c=mix(horizon,zenith,skyMix);
-  float dusk=clamp((horizon.r-horizon.b)*2.,0.,1.);
-  vec2 sun=p-vec2(-.14,.42);
-  float shaft=exp(-length(sun*vec2(2.4,6.)));
-  float cloudBank=smoothstep(.35,.66,weather+.14*sin(8.*p.y+2.*p.x));
-  if(comp<.999) {
-    c*=mix(.36,1.12,cloudBank)*(1.-.32*cloud);
-    c+=vec3(.95,1.,1.02)*day*exp(-length((p-vec2(-.18*aspect,.63))*vec2(2.4,3.8))*1.8);
-    c+=vec3(.3,.34,.3)*day*smoothstep(.50,.81,weather)*smoothstep(.24,.74,p.y);
-    c+=mix(vec3(.12,.18,.22),vec3(1.1,.45,.16),dusk)*shaft;
-    c+=dusk*vec3(.3,.08,.12)*exp(-abs(p.y-.58+weather*.045)*8.);
-    float veil=smoothstep(.35,.68,weather+.13*sin(9.*p.y+2.4*p.x));
-    c*=mix(.48,1.18,veil);
-    c+=mix(vec3(.04,.09,.13),vec3(.7,.2,.12),dusk)*exp(-abs(p.y-.52)*7.)*(.25+veil);
-    vec3 sunset=mix(vec3(1.2,.36,.1),vec3(.5,.1,.2),smoothstep(.42,.70,p.y));
-    sunset=mix(sunset,vec3(.075,.05,.2),smoothstep(.62,.95,p.y));
-    vec3 sunrise=mix(vec3(.99,.56,.42),vec3(.13,.24,.42),smoothstep(.43,.88,p.y));
-    vec3 twilightSky=mix(sunrise,sunset,smoothstep(-1.,1.,evening));
-    twilightSky*=mix(.45,1.08,veil);
-    twilightSky+=vec3(2.,.95,.45)*exp(-length((p-vec2(-.15*aspect,.52))*vec2(12.,17.)))*(.3+veil);
-    twilightSky=mix(vec3(dot(twilightSky,vec3(.21,.72,.07))),twilightSky,.32);
-    c=mix(c,twilightSky,abs(evening)*.92);
-    float woods=max(foliage,day);
-    float coast=noise(vec2(p.x*3.1+variant*7.,13.));
-    float street=.21+.13*variant+woods*(.14*coast-.05);
-    c=mix(c,c*vec3(.8,1.,.9),foliage);
-    for(int j=0;j<2;j++) {
-      float layer=float(j), grid=18.-8.*layer;
-      float block=floor(p.x*grid);
-      float skyline=.36+.045*layer+.075*hash(vec2(block,layer+floor(variant*5.)+71.))
-                   +.085*abs(p.x)+.046*sin(p.x*4.+layer);
-      skyline=mix(skyline,.36+.13*noise(vec2(p.x*10.,layer))+.06*noise(vec2(p.x*29.,layer))+.024*noise(vec2(p.x*84.,layer))+.06*weather+.15*foliage*sin(p.x*3.+variant*12.),woods);
-      float crowns=noise(vec2(p.x*(34.+18.*layer),variant*19.+layer));
-      skyline+=woods*(.035*(crowns-.5)+.095*(1.-layer));
-      vec3 facade=mix(vec3(.012,.018,.03),vec3(.03,.075,.045)*(1.+1.3*weather),woods)
-                  +.07*horizon*(1.-layer);
-      float canopy=noise(vec2(p.x*28.,p.y*14.)+variant*21.);
-      facade+=woods*(1.-layer)*mix(.07,.18,canopy)*horizon;
-      facade*=mix(1.,.70+.68*canopy,woods);
-      c=mix(c,facade,1.-smoothstep(skyline-.004,skyline+.004,p.y));
-    }
-    // Receding windows establish scale behind the out-of-focus foreground lamps.
-    vec2 windowGrid=p*vec2(94.,105.);
-    float pane=hash(floor(windowGrid)+16.);
-    float facadeMask=1.-smoothstep(.38,.47+.10*abs(p.x),p.y);
-    vec2 windowD=abs(fract(windowGrid)-.5);
-    c+=mix(vec3(.91,.46,.16),vec3(.4,.6,.72),pane)
-       *step(.77,pane)*(1.-smoothstep(.09,.30,windowD.x))*(1.-smoothstep(.06,.22,windowD.y))
-       *facadeMask*(1.-woods)*.65;
-    vec3 water=mix(vec3(.006,.012,.018)+day*vec3(.08,.11,.1),horizon*(.16+.14*day),clamp(p.y/street,0.,1.));
-    water+=woods*horizon*(.03+.1*coast)*noise(vec2(p.x*6.,p.y*96.));
-    float below=1.-smoothstep(street-.012,street+.008,p.y);
-    c=mix(c,water,below);
-    float lampPower=(1.-day)*(1.-.85*foliage)*mix(.3,1.1,city)*(1.-.5*cloud);
-    c+=vec3(1.,.55,.25)*lampPower*.12*exp(-abs(p.y-street)*30.)*city;
-    c+=bokeh(p,street,1.,mix(.35,1.,city)*(1.-woods*.7),floor(variant*37.),mix(1.,1.9,city))*lampPower*(1.-below*.6);
-    if(below>.01) {
-      float ripples=noise(vec2(p.x*45.,p.y*165.));
-      vec2 m=vec2(p.x+(ripples-.5)*.012,street+(street-p.y)*.3);
-      c+=bokeh(m,street,1.,mix(.35,1.,city)*(1.-woods*.7),floor(variant*37.),mix(1.,1.9,city))*lampPower*below*(.25+.35*ripples)*(1.-smoothstep(.0,street,street-p.y)*.6);
-    }
-    // A near streetlamp anchors the perspective and casts a broken reflection.
-    vec2 lamp=vec2(-.29*aspect,.67);
-    vec2 ld=p-lamp;
-    float pole=exp(-abs(ld.x+.072-.014*(p.y-lamp.y))*420.)
-               *smoothstep(.18,.22,p.y)*(1.-smoothstep(.66,.68,p.y));
-    float arm=exp(-abs(ld.y+.045*pow(clamp(-ld.x/.08,0.,1.),2.))*300.)
-              *smoothstep(-.08,-.067,ld.x)*(1.-smoothstep(0.,.01,ld.x));
-    c*=1.-.52*max(pole,arm)*(1.-woods);
-    float lampDisc=length(ld*vec2(1.,1.24));
-    float housing=length((ld-vec2(0.,.013))*vec2(.74,2.6));
-    c*=1.-.78*(1.-woods)*(1.-smoothstep(.017,.023,housing));
-    vec3 sodium=vec3(1.,.5,.18);
-    c+=sodium*(1.-woods)*(.5*exp(-length(ld*vec2(5.,3.))*2.)
-         +1.5*exp(-lampDisc*62.)+2.2*(1.-smoothstep(.010,.015,lampDisc)));
-    float streetGlint=exp(-abs(ld.x+.02*sin(p.y*134.))/(.027+.045*max(0.,1.-p.y/street)));
-    c+=sodium*(1.-woods)*streetGlint*(1.-smoothstep(.02,street,p.y))*(.2+.65*weather);
+float smin(float a,float b,float k) {
+  float h=clamp(.5+.5*(b-a)/k,0.,1.);
+  return mix(b,a,h)-k*h*(1.-h);
+}
+// Motivated light: hot core, scattering halo in wet air, wide atmospheric bloom.
+float light(vec2 d,float s) {
+  float r=length(d);
+  return 3.2*(1.-smoothstep(s*.55,s,r))+.9*exp(-r/s*1.3)+.22*exp(-r/s*.28);
+}
+float mistBank(vec2 p,float y,float h) {
+  return (1.-smoothstep(0.,h,abs(p.y-y)))*(.5+.5*fbm(vec2(p.x*2.2+time*.01,p.y*7.)));
+}
+vec3 skyDome(vec2 p,float line,float drift) {
+  vec3 c=mix(horizon*1.2,zenith*.75,smoothstep(line,1.,p.y));
+  return c*(.5+.7*smoothstep(.3,.8,fbm(p*vec2(1.5,4.)+vec2(time*drift,7.))));
+}
+// Wet-road reflection of a light at screen x: a vertical smear broken by ripples.
+float smear(vec2 p,float x,float line,float w) {
+  float z=line-p.y;
+  float rip=noise(vec2(p.x*70.,p.y*260.));
+  return exp(-abs(p.x-x+(rip-.5)*.02*z)/(w+.05*z))*(.35+.65*rip)*smoothstep(0.,.015,z)*exp(-z*3.);
+}
+vec3 cityView(vec2 p,float hw) {
+  float line=.34, lit=1.-.8*day;
+  vec3 sodium=vec3(1.,.5,.18);
+  vec3 c=skyDome(p,line,.004)+sodium*.3*exp(-(p.y-line)*6.)*lit;
+  for(int j=0;j<2;j++) {
+    float fj=float(j);
+    float bx=p.x*mix(7.,3.6,fj)+variant*9.+fj*4.3;
+    float id=floor(bx), h=hash(vec2(id,fj+3.)), fx=fract(bx);
+    float top=line+mix(.05,.11,fj)*(.4+1.3*h*h)+mix(.015,.04,fj)*step(.75,hash(vec2(id,7.)))*step(abs(fx-.5),.1);
+    vec3 face=mix(c*.5+sodium*.04*lit,vec3(.005,.006,.01),.35+.6*fj);
+    // Window cells stay several pixels wide at half resolution so they never alias into a lattice.
+    vec2 w=vec2(fx*floor(4.+5.*h),(p.y-line)*mix(64.,40.,fj)), cell=floor(w);
+    float shape=(1.-smoothstep(.2,.38,abs(fract(w.x)-.5)))*(1.-smoothstep(.16,.36,abs(fract(w.y)-.5)));
+    float on=step(mix(.6,.72,fj),hash(cell+id*13.+fj));
+    vec3 wc=mix(vec3(1.,.64,.3),vec3(.6,.78,1.),step(.8,hash(cell+id)));
+    face+=wc*on*shape*mix(.5,1.5,fj)*(.4+hash(cell.yx+id))*lit*step(line+.006,p.y)*step(p.y,top-.012);
+    c=mix(c,face,1.-smoothstep(top-.002,top+.002,p.y));
   }
-  if(forest>.001) c=mix(c,forestView(p0,hw),forest);
-  if(meadow>.001) c=mix(c,meadowView(p0,hw),meadow);
-  if(storm>.001) c=mix(c,stormView(p0,hw),storm);
-  if(shelter.y>.001) c=mix(c,windowView(p0,hw),shelter.y);
-  c*=1.-shelter.x*.48*smoothstep(.82,.99,p.y);
-  float road=1.-smoothstep(.20,.35,p.y);
-  c=mix(c,c*vec3(.38,.45,.56)+vec3(.004,.006,.013),shelter.z*(.25+.70*road));
-  float dash=.17+.060*pow(2.*abs(uv.x-.5),2.);
-  c=mix(c,vec3(.010,.019,.027),shelter.z*(1.-smoothstep(dash,dash+.009,p.y)));
-  vec2 head=p-vec2((fract(time*.08+.32)-.5)*aspect,.30);
-  c+=shelter.z*vec3(2.4,2.05,1.52)*exp(-length(vec2(abs(head.x)-.042,head.y)*vec2(.82,1.65))*49.);
-  c+=shelter.z*(vec3(.95,.025,.009)*exp(-abs(p.y-dash)*320.)
-    +vec3(2.,.035,.012)*exp(-length((p-vec2((.5-fract(time*.10+.74))*aspect,.37))*vec2(12.,84.))));
-  float canvasFold=exp(-abs(p.y-.87+.55*abs(p.x+.09))*20.);
-  float treeX=p.x*6.+.75*noise(vec2(p.x*4.,1.));
-  float tree=.22+.26*hash(vec2(floor(treeX),3.))-.54*abs(fract(treeX)-.5)+.019*sin(104.*p.y+floor(treeX)*2.);
-  vec3 fabric=mix(vec3(.22,.11,.07),vec3(1.,.7,.48),weather+.21*shaft);
-  fabric*=mix(.16,1.,smoothstep(tree-.014,tree+.016,p.y))*(1.-.52*canvasFold);
-  c=mix(c,fabric,shelter.w);
+  vec3 road=vec3(.004,.006,.01)+(sodium*.22*lit+horizon*.25)*exp(-(line-p.y)*9.);
+  float ripple=noise(vec2(p.x*50.,p.y*180.));
+  road*=.7+.5*ripple;
+  for(int k=0;k<3;k++) {
+    float fk=float(k);
+    vec3 nc=k==0 ? vec3(1.,.1,.4) : k==1 ? vec3(.12,.72,1.) : vec3(1.,.52,.1);
+    vec2 at=vec2((fk-1.)*.62*hw+.06*(variant-.5),line+.07+.035*fk);
+    vec2 sz=k==2 ? vec2(.03,.008) : vec2(.009,.03);
+    vec2 d=p-at;
+    float box=max(abs(d.x)-sz.x,abs(d.y)-sz.y);
+    c+=nc*(1.6*exp(-abs(box)*500.)+.8*(1.-smoothstep(-.002,.002,box))+.45*exp(-length(d)*26.)+.12*exp(-length(d)*6.))*lit;
+    road+=nc*smear(p,at.x,line,sz.x)*1.4*lit;
+  }
+  for(int k=0;k<8;k++) {
+    float fk=float(k), side=k<4 ? -1. : 1., z=1.+1.7*mod(fk,4.);
+    vec2 at=vec2(side*.42/z,line+.2/z);
+    c+=sodium*light(p-at,.006+.012/z)*lit*.8;
+    road+=sodium*smear(p,at.x,line,.004/z)*lit*1.1;
+  }
+  float z=max(line-p.y,0.);
+  for(int k=0;k<4;k++) {
+    float fk=float(k), s=vec4(-1.15,-.6,.5,1.05)[k];
+    float trail=exp(-abs(p.x-s*z*1.5)/(.0015+.012*z))*(.65+.35*sin(log(z+.02)*11.-time*(s<0. ? 2.5 : -1.8)+fk*2.));
+    road+=(s<0. ? vec3(2.2,2.,1.7) : vec3(2.2,.08,.04))*trail*smoothstep(0.,.03,z)*lit*.9;
+  }
+  c=mix(c,road,1.-smoothstep(line-.003,line+.002,p.y));
+  c=mix(c,sodium*.18*lit+horizon*.45,mistBank(p,line+.015,.05)*.45);
+  c+=bokeh(p,line+.02,1.2,1.,floor(variant*37.),1.6)*lit*.8;
+  return c;
+}
+vec3 roofView(vec2 p,float hw) {
+  vec2 moon=vec2(.42*hw,.8);
+  float md=length((p-moon)*vec2(1.,1.1));
+  vec2 sp=p*vec2(1.6,3.4)+vec2(time*.005,1.);
+  float w=fbm(sp), w2=fbm(sp+normalize(moon-p)*vec2(.05,.1));
+  float dens=smoothstep(.4,.7,w);
+  vec3 c=mix(vec3(.03,.045,.08),vec3(.01,.015,.03),smoothstep(.3,1.,p.y));
+  c+=vec3(.22,.28,.4)*exp(-md*2.5)*(1.-.6*dens);
+  c=mix(c,vec3(.015,.018,.028)+vec3(.1,.12,.17)*exp(-md*3.),dens*.85);
+  // Silver lining: cloud edges facing the moon catch its light.
+  c+=vec3(.7,.8,1.)*clamp((w-w2)*8.,0.,1.)*smoothstep(.25,.6,w)*exp(-md*2.)*1.5;
+  c+=vec3(.9,.93,1.)*(3.*(1.-smoothstep(.02,.026,md))+.5*exp(-md*14.))*(1.-dens*.9);
+#ifndef LITE
+  float ang=atan(p.x-moon.x,moon.y-p.y);
+  c+=vec3(.25,.3,.42)*smoothstep(.55,.9,noise(vec2(ang*7.,time*.02)))*exp(-md*1.8)*(1.-dens)*step(p.y,moon.y)*.35;
+#endif
+  float hills=.33+.04*fbm(vec2(p.x*2.5+variant*5.,2.));
+  c=mix(c,vec3(.01,.013,.02)+c*.15,1.-smoothstep(hills-.004,hills+.004,p.y));
+  c=mix(c,vec3(.05,.065,.1),mistBank(p,.33,.05)*.45);
+  c+=bokeh(p*1.8,.31*1.8,.2,.9,61.,1.)*.45*smoothstep(.22,.3,p.y)*(1.-smoothstep(.31,.36,p.y));
+  float s=mix(.62,1.,smoothstep(.2,.8,hw));
+  vec2 g=(p-vec2(.48*hw,.0))/s;
+  float house=min(max(abs(g.x)-.11,g.y-.36),max(g.y-.47+abs(g.x)*.95,abs(g.x)-.13));
+  vec2 win=vec2(-.03,.3);
+  vec2 wd=g-win;
+  vec3 warm=vec3(1.,.6,.28);
+  float pane=max(abs(wd.x)-.024,abs(wd.y)-.03);
+  float mullion=min(abs(wd.x),abs(wd.y))-.0025;
+  vec3 wall=vec3(.006,.006,.009)+warm*.06*exp(-length(wd)*10.);
+  wall=mix(wall,warm*(2.4-1.8*smoothstep(-.03,.03,wd.y))*step(0.,mullion),1.-smoothstep(-.002,.002,pane));
+  c=mix(c,wall,1.-smoothstep(-.002,.002,house));
+  c+=warm*(.35*exp(-length(wd)*18.)+.08*exp(-length(wd)*4.));
+  float ridge=.24-.05*p.x/max(hw,.3)+.003*sin(p.x*3.);
+  float below=ridge-p.y;
+  float u=(p.x+.6*below)/(below+.1)*14.;
+  float corr=.5+.5*cos(u*6.283);
+  vec3 tin=vec3(.005,.006,.009)+vec3(.018,.022,.03)*corr;
+  tin+=vec3(.5,.6,.8)*pow(corr,8.)*exp(-below*5.)*.4*(1.-.5*dens);
+  tin+=warm*pow(corr,4.)*exp(-abs(p.x-(.48*hw+win.x*s))*20.)*exp(-below*2.5)*.9;
+  c=mix(c,tin,smoothstep(-.002,.002,below));
+  c+=vec3(.5,.6,.8)*exp(-abs(below)*260.)*.5;
+  float cx=-.45*hw, cr=.24-.05*cx/max(hw,.3);
+  float chim=max(abs(p.x-cx)-.032*s,max(p.y-cr-.12*s,cr-.05-p.y));
+  chim=min(chim,max(abs(p.x-cx)-.04*s,abs(p.y-cr-.12*s)-.008*s));
+  float mast=max(abs(p.x-cx-.012*s)-.0035,max(p.y-cr-.3*s,cr+.1*s-p.y));
+  for(int k=0;k<3;k++) {
+    float fk=float(k);
+    mast=min(mast,max(abs(p.y-cr-(.2+.04*fk)*s)-.003,abs(p.x-cx-.012*s)-(.07-.018*fk)*s));
+  }
+  float sil=1.-smoothstep(-.002,.002,min(chim,mast));
+  c=mix(c,vec3(.006,.005,.006)+vec3(.3,.36,.5)*exp(-abs(p.x-cx-.032*s)*300.)*step(chim,0.)*.5,sil);
+  return c;
+}
+vec3 porchView(vec2 p,float hw) {
+  float line=.34;
+  vec3 c=skyDome(p,line,.005)*.8;
+  c+=vec3(.6,.7,.95)*strike*.6*smoothstep(line,.85,p.y);
+  float far=line+.05+.06*fbm(vec2(p.x*4.+variant*5.,3.))+.03*noise(vec2(p.x*16.,1.));
+  c=mix(c,vec3(.01,.016,.014)+c*.2,1.-smoothstep(far-.004,far+.004,p.y));
+  c=mix(c,horizon*.3+vec3(.02,.03,.03),mistBank(p,line+.02,.05)*.55);
+  vec2 yl=vec2(.4*hw,.37);
+  vec3 warm=vec3(1.,.62,.3);
+  float lawn=1.-smoothstep(line-.004,line+.002,p.y);
+  vec3 grass=vec3(.004,.009,.006)+warm*exp(-length((p-vec2(yl.x,.25))*vec2(1.,3.2))*5.)*.4*(.55+.45*noise(p*vec2(40.,130.)));
+  grass+=warm*smear(p,yl.x,line,.01)*.5;
+  c=mix(c,grass,lawn);
+  float hedge=.2+.05*fbm(vec2(p.x*6.+variant*3.,4.));
+  c=mix(c,vec3(.003,.006,.004)+warm*.05*exp(-abs(p.x-yl.x)*6.),1.-smoothstep(hedge-.005,hedge+.005,p.y));
+  c*=1.-.85*exp(-abs(p.x-yl.x-.001)*900.)*step(p.y,yl.y)*step(.2,p.y);
+  c+=warm*light(p-yl,.009)*.9;
+#ifdef LITE
+  for(int k=0;k<4;k++) {
+#else
+  for(int k=0;k<9;k++) {
+#endif
+    float fk=float(k), h=hash(vec2(fk,3.3));
+    vec2 at=vec2((h*2.-1.)*hw*.9+.03*sin(time*.4+fk),.12+.2*hash(vec2(fk,8.))+.02*sin(time*.6+fk*2.));
+    float blink=smoothstep(.55,1.,sin(time*(.5+h)+fk*3.));
+    c+=vec3(.8,1.,.3)*(2.*exp(-length(p-at)*260.)+.25*exp(-length(p-at)*50.))*blink*(1.-day);
+  }
+  c+=bokeh(p,line,.7,.8,71.,.8)*.4;
+  return c;
+}
+vec3 carView(vec2 p,float hw) {
+  float line=.42;
+  vec3 c=skyDome(p,line,.003)*.6+vec3(1.,.5,.2)*.18*exp(-(p.y-line)*8.);
+  float tree=line+.04+.05*fbm(vec2(p.x*3.,9.));
+  c=mix(c,vec3(.006,.008,.012),1.-smoothstep(tree-.004,tree+.004,p.y));
+  float z=max(line-p.y,0.);
+  vec3 road=vec3(.004,.006,.009)+vec3(.5,.3,.2)*.06*exp(-z*8.);
+  float dash=step(.55,fract(.5/(z+.02)-time*1.6));
+  road+=vec3(.9,.8,.5)*.5*exp(-abs(p.x+.55*z)/(.0015+.008*z))*dash;
+  vec3 white=vec3(2.4,2.15,1.8), red=vec3(2.4,.08,.03), sodium=vec3(1.,.5,.18);
+  for(int k=0;k<2;k++) {
+    float fk=float(k), ph=fract(time*.11+fk*.5), zz=mix(9.,.7,ph*ph);
+    vec2 at=vec2(-.33/zz,line-.03/zz);
+    for(int e=0;e<2;e++) {
+      vec2 l=at+vec2((float(e)-.5)*.07/zz,0.);
+      vec2 d=p-l;
+      c+=white*(light(d,.004+.01/zz)*.8+.35*exp(-abs(d.y)*500.)*exp(-abs(d.x)*7.));
+      road+=white*smear(p,l.x,line,.003/zz)*.5;
+    }
+  }
+  vec2 ahead=vec2(.05+.012*sin(time*.27),line-.012);
+  float brake=.75+.25*smoothstep(.6,.9,noise(vec2(time*.3,4.)));
+  for(int e=0;e<2;e++) {
+    vec2 l=ahead+vec2((float(e)-.5)*.05,0.);
+    c+=red*light(p-l,.006)*.8*brake;
+    road+=red*smear(p,l.x,line,.004)*.9*brake;
+  }
+  for(int k=0;k<4;k++) {
+    float fk=float(k), ph=fract(time*.18+fk*.25), zz=mix(7.,.45,ph), side=mod(fk,2.)*2.-1.;
+    vec2 at=vec2(side*.55/zz,line+.3/zz);
+    c+=sodium*light(p-at,.005+.012/zz)*.7*smoothstep(1.,.85,ph);
+    road+=sodium*smear(p,at.x,line,.004/zz)*.5;
+  }
+  c=mix(c,road,1.-smoothstep(line-.003,line+.002,p.y));
+  c=mix(c,horizon*.3+sodium*.08,mistBank(p,line+.01,.05)*.45);
+  c+=bokeh(p,line+.02,1.,.9,floor(variant*37.)+5.,1.2)*.6;
+  return c;
+}
+vec3 tentView(vec2 p,float hw) {
+  float line=.3;
+  vec3 c=mix(vec3(.17,.15,.18),vec3(.04,.06,.1),smoothstep(line,.95,p.y));
+  c+=vec3(.45,.26,.16)*exp(-(p.y-line)*7.)*.3;
+  c*=.75+.4*fbm(p*vec2(1.5,4.)+vec2(time*.004,2.));
+  float far=line+.1+.05*fbm(vec2(p.x*3.+variant*4.,1.))+.025*fbm(vec2(p.x*16.,2.));
+  c=mix(c,mix(c,vec3(.05,.06,.08),.6),1.-smoothstep(far-.004,far+.004,p.y));
+  c=mix(c,vec3(.15,.14,.16),mistBank(p,line+.07,.06)*.55);
+  float crowns=line+.04+.09*fbm(vec2(p.x*5.+variant*3.,7.))+.03*noise(vec2(p.x*24.,4.));
+  c=mix(c,vec3(.008,.011,.013),1.-smoothstep(crowns-.006,crowns+.006,p.y));
+  c=mix(c,vec3(.09,.085,.095),(1.-smoothstep(0.,.22,p.y))*.4);
+  c+=vec3(1.,.55,.22)*exp(-length((p-vec2(-.08,.04))*vec2(1.,3.))*4.)*.3;
+  return c;
+}
+vec3 stormView(vec2 p,float hw) {
+  float line=.14;
+  vec3 c=mix(vec3(.32,.19,.15),vec3(.03,.04,.07),smoothstep(line,.62,p.y));
+  c+=vec3(.9,.45,.22)*exp(-(p.y-line)*14.)*.5;
+  c*=.8+.35*fbm(p*vec2(1.2,6.)+vec2(time*.003,4.));
+  float s=mix(.62,1.,smoothstep(.2,.8,hw));
+  float x0=-.12*hw;
+  vec2 q=vec2((p.x-x0)/s,p.y);
+  float sd=1e3;
+  for(int k=0;k<6;k++) {
+    float fk=float(k);
+    vec2 cen=vec2(.035*sin(fk*2.3+1.)+.01*fk,.36+.07*fk);
+    sd=smin(sd,length((q-cen)*vec2(1.,1.15))-(.15-.011*fk),.06);
+  }
+  // Anvil: a flat sheet sheared downwind, thinning toward its tip; capped so its edges stay on narrow screens.
+  float A=min(.8*hw/s,.66), xl=-.35*A;
+  float t=clamp((q.x-xl)/(A-xl),0.,1.);
+  float th=mix(.065,.016,t*t);
+  vec2 ad=vec2(abs(q.x-(A+xl)*.5)-(A-xl)*.5,abs(q.y-.8+th)-th);
+  float anvil=length(max(ad,0.))+min(max(ad.x,ad.y),0.)-.02;
+  sd=smin(sd,anvil,.1);
+  sd=smin(sd,length(q-vec2(.03,.79))-.055,.05);
+  float top=smoothstep(.66,.76,q.y);
+  sd+=.06*(fbm(q*vec2(7.,6.)+vec2(time*.006,0.))-.5)+.02*(noise(q*24.)-.5)+.03*top*(fbm(vec2(q.x*3.,q.y*28.))-.5);
+  float mass=1.-smoothstep(-.025-.02*top,.02+.015*top,sd);
+  float inner=fbm(q*vec2(5.,6.)+3.);
+  vec3 body=mix(vec3(.03,.034,.048),vec3(.3,.29,.31),smoothstep(.24,.85,q.y))*(.55+.7*inner);
+  float edge=smoothstep(-.07,0.,sd);
+  body+=vec3(1.,.55,.3)*edge*(.35+.65*smoothstep(.1,-.3,q.x))*smoothstep(.3,.8,q.y)*.7;
+  body+=vec3(.9,.6,.45)*top*.25*(1.-edge*.5);
+  body*=1.-.35*smoothstep(.55,.66,q.y)*(1.-top)*smoothstep(.1,.3,q.x);
+#ifndef LITE
+  vec2 bq=q*vec2(13.,10.)+5.;
+  float relief=fbm(bq)-fbm(bq+vec2(.16,-.1));
+  body+=vec3(.75,.55,.45)*clamp(relief*4.,0.,1.)*.22*smoothstep(.3,.6,q.y);
+  body*=1.-.2*clamp(-relief*4.,0.,1.);
+#endif
+  vec2 core=q-vec2(.05+.05*sin(time*.37),.47+.12*sin(time*.23));
+  float glow=exp(-length(core*vec2(3.5,3.)))*smoothstep(.3,.8,inner);
+  float flicker=.05*smoothstep(.75,1.,noise(vec2(time*1.3,7.)));
+  body+=vec3(.62,.7,1.)*(glow*(strike*2.2+flicker)+strike*.5*top*inner);
+  c=mix(c,body,mass);
+  float cx=.1*(q.y-line);
+  float curtain=(1.-smoothstep(.1,.17,abs(q.x-cx)))*smoothstep(line-.01,line+.02,q.y)*(1.-smoothstep(.2,.3,q.y));
+  float streaks=noise(vec2((q.x+q.y*.25)*45.,q.y*2.));
+  c=mix(c,vec3(.08,.085,.11)+vec3(.5,.55,.8)*strike*.2,curtain*(.45+.4*streaks));
+  float virga=(1.-smoothstep(.04,.1,abs(q.x-.45*A-.08*(q.y-.5))))*smoothstep(.45,.6,q.y)*(1.-smoothstep(.62,.68,q.y));
+  c=mix(c,body*.8,virga*.3*(.5+.5*streaks));
+  float ground=1.-smoothstep(line-.002,line+.002,p.y+.004*noise(vec2(p.x*40.,1.)));
+  vec3 plain=mix(vec3(.006,.007,.009),vec3(.25,.14,.1)*.3,smoothstep(line-.08,line,p.y));
+  c=mix(c,plain,ground);
+  c=mix(c,vec3(.28,.18,.15),exp(-abs(p.y-line-.008)*50.)*.3);
+  c+=bokeh(p*2.4,(line-.005)*2.4,.25,.25,37.,1.)*.6*ground;
+  return c;
+}
+void main() {
+  vec2 p=vec2((uv.x-.5)*aspect,uv.y);
+  float hw=min(aspect*.5,.8);
+  vec3 c=vec3(0.);
+  if(street>.001) c+=street*cityView(p,hw);
+  if(roof>.001) c+=roof*roofView(p,hw);
+  if(forest>.001) c+=forest*forestView(p,hw);
+  if(meadow>.001) c+=meadow*meadowView(p,hw);
+  if(storm>.001) c+=storm*stormView(p,hw);
+  if(shelter.x>.001) c+=shelter.x*porchView(p,hw);
+  if(shelter.y>.001) c+=shelter.y*windowView(p,hw);
+  if(shelter.z>.001) c+=shelter.z*carView(p,hw);
+  if(shelter.w>.001) c+=shelter.w*tentView(p,hw);
   float framed=max(storm,shelter.y);
-  c+=strike*vec3(.8,.87,1.1)*(.10+.46*uv.y+.18*cloudBank)*(1.-.75*framed);
+  c+=strike*vec3(.8,.87,1.1)*(.1+.42*uv.y)*(1.-.75*framed)*(1.-.6*max(shelter.z,shelter.w));
   if(hasBolt && uv.y>.46 && uv.y<.98){
     float t=(uv.y-.46)/.52*16.;
     int i=min(15,int(t));

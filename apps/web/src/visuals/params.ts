@@ -19,6 +19,8 @@ export interface VisualParams {
   storm?: number;
   forest?: number;
   meadow?: number;
+  roof?: number;
+  street?: number;
 }
 export const defaults: Required<VisualParams> = {
   intensity: 0.5,
@@ -37,20 +39,31 @@ export const defaults: Required<VisualParams> = {
   storm: 0,
   forest: 0,
   meadow: 0,
+  roof: 0,
+  street: 0,
 };
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-/** Continuous open-air composition weights; zero under any shelter. */
+/** Continuous open-air composition weights (summing to one); zero under any shelter. */
 export function compositions(scene: Scene) {
-  if (scene.env.listener !== "open" || scene.env.space === "street")
-    return { storm: 0, forest: 0, meadow: 0 };
+  const none = { storm: 0, forest: 0, meadow: 0, roof: 0, street: 0 };
+  if (scene.env.listener !== "open") return none;
+  if (scene.env.space === "street") return { ...none, street: 1 };
   const plants = scene.surfaces.plants;
   const storm = smooth(0.45, 0.75, scene.rain.distance);
   const forest = smooth(0.55, 0.8, plants * scene.rain.closeness) * (1 - storm);
   const meadow = smooth(0.5, 0.75, plants) * (1 - forest) * (1 - storm);
-  return { storm, forest, meadow };
+  const rest = Math.max(0, 1 - storm - forest - meadow);
+  const roof = smooth(0.5, 0.8, scene.surfaces.metal) * rest;
+  // Whatever is left (including the default scene) is the night street hero.
+  return { storm, forest, meadow, roof, street: rest - roof };
+}
+/** Drop scale relative to the viewport height: narrow screens get drops sized
+ * to their short side, so a phone frame matches the desktop one. */
+export function dropUnit(width: number, height: number) {
+  return clamp(Math.min(width, height) / Math.max(1, height), 0.5, 1);
 }
 export const clamp = (n: number, min = 0, max = 1) =>
   Math.max(min, Math.min(max, n));

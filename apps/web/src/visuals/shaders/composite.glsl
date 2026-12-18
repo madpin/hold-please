@@ -5,7 +5,11 @@ out vec4 color;
 uniform sampler2D scene, glow0, glow1, glow2;
 uniform bool bloomEnabled;
 uniform float frame,grain,strike;
-float hash(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+float hash(vec2 p){
+ vec3 a=fract(p.xyx*vec3(.1031,.11369,.13787));
+ a+=dot(a,a.yzx+19.19);
+ return fract((a.x+a.y)*a.z);
+}
 void main(){
  vec3 c=texture(scene,uv).rgb*4.;
  if(strike>0.){
@@ -25,6 +29,8 @@ void main(){
  c*=1.45;
  c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);
  c*=mix(vec3(.985,1.,1.02),vec3(1.02,1.,.97),smoothstep(.2,.8,dot(c,vec3(.2126,.7152,.0722))));
- vec2 p=gl_FragCoord.xy+mod(frame,127.);
- color=vec4(c+(hash(p)-hash(p.yx+51.32))/255.+(hash(floor(p*.7))-.5)*grain*(1.4-dot(c,vec3(.2126,.7152,.0722))),1.);
+ // Per-pixel white noise: a structured or fractionally quantized hash beats against the CSS upscale into a dot grid.
+ vec2 p=gl_FragCoord.xy+mod(frame,61.)*vec2(17.,29.);
+ float n=hash(p);
+ color=vec4(c+(n-hash(p+71.3))/255.+(n-.5)*grain*(1.4-dot(c,vec3(.2126,.7152,.0722))),1.);
 }
