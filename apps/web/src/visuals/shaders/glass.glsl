@@ -147,7 +147,7 @@ void main() {
     float spill=exp(-abs(ld.y+.055)*60.)*(1.-smoothstep(.05,.1,abs(ld.x)));
     vec3 ghost=vec3(1.,.62,.3)*(.3*exp(-length(ld)*6.)+.32*(1.-smoothstep(-.012,.012,shade))+.5*spill
       +.12*exp(-length((f-lampAt+vec2(.0,.14))*vec2(3.,6.))));
-    ghost+=vec3(.35,.2,.12)*.18*smoothstep(.6,0.,uv.y)*(1.-smoothstep(.0,.9,abs(f.x-lampAt.x)));
+    ghost+=vec3(.35,.2,.12)*.18*(1.-smoothstep(0.,.6,uv.y))*(1.-smoothstep(.0,.9,abs(f.x-lampAt.x)));
     wet+=ghost*room*.45;
     float bar=.011;
     float cols=hw<.4 ? 0. : hw*.5;

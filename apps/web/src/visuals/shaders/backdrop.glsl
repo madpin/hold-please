@@ -192,7 +192,7 @@ vec3 meadowView(vec2 p, float hw) {
   leaves=max(leaves,b2);
   vec3 leafCol=mix(vec3(.015,.045,.012),vec3(.3,.5,.1),lit*lit*1.3);
   c=mix(c,leafCol,leaves*.96);
-  c+=bokeh(p,.82,1.,0.,23.,1.)*.4*smoothstep(.5,.95,uv.y)*smoothstep(.6,.05,uv.x);
+  c+=bokeh(p,.82,1.,0.,23.,1.)*.4*smoothstep(.5,.95,uv.y)*(1.-smoothstep(.05,.6,uv.x));
   return c;
 }
 vec3 stormCloud(vec2 p, float lightning) {
@@ -205,7 +205,7 @@ vec3 stormCloud(vec2 p, float lightning) {
 vec3 stormView(vec2 p, float hw) {
   float line=.2;
   vec3 c=mix(vec3(.2,.18,.19),vec3(.045,.055,.08),smoothstep(line,.8,p.y));
-  c+=vec3(.95,.55,.32)*exp(-(p.y-line)*10.)*(.3+.45*smoothstep(.2,-.8,p.x/hw));
+  c+=vec3(.95,.55,.32)*exp(-(p.y-line)*10.)*(.3+.45*(1.-smoothstep(-.8,.2,p.x/hw)));
   float deck=fbm(p*vec2(1.6,5.)+vec2(time*.004,2.));
   c*=.75+.4*deck;
   float sc=mix(.6,1.,smoothstep(.2,.8,hw));
@@ -222,8 +222,8 @@ vec3 stormView(vec2 p, float hw) {
   float mass=1.-smoothstep(-.01,.01,sdf);
   float inner=fbm(q*vec2(6.,7.)+3.);
   vec3 body=mix(vec3(.05,.055,.075),vec3(.24,.24,.27),inner*smoothstep(line,.66,p.y));
-  float lit=smoothstep(.02,-.2,q.x+.05*(lumpy-.5))*smoothstep(.25,.75,p.y)*.6+smoothstep(.8,.87,p.y)*.35;
-  body+=vec3(.82,.52,.38)*lit*(.3+.5*inner)*smoothstep(.0,-.06,sdf+.02);
+  float lit=(1.-smoothstep(-.2,.02,q.x+.05*(lumpy-.5)))*smoothstep(.25,.75,p.y)*.6+smoothstep(.8,.87,p.y)*.35;
+  body+=vec3(.82,.52,.38)*lit*(.3+.5*inner)*(1.-smoothstep(-.06,0.,sdf+.02));
   body*=.75+.25*smoothstep(-.1,-.01,sdf);
 #ifndef LITE
   vec2 bq=q*vec2(13.,10.)+5.;
