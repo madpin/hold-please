@@ -113,8 +113,7 @@ test("gates stove, flue, kettle, and night controls by housing and room", () => 
     const params = { ...base, fire: { ...base.fire, housing } };
     const allows = (path: string) =>
       isParamApplicable(path, params, { hasRain: false });
-    expect(allows("stove.door")).toBe(housing === "stove");
-    for (const path of ["stove.iron", "stove.air"]) {
+    for (const path of ["stove.door", "stove.iron", "stove.air"]) {
       expect(allows(path)).toBe(
         ["stove", "sauna", "forge", "chiminea"].includes(housing),
       );

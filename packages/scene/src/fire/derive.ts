@@ -184,10 +184,9 @@ export function isParamApplicable(
   { hasRain }: { hasRain: boolean },
 ): boolean {
   const { housing } = params.fire;
-  if (path === "stove.door") return housing === "stove";
   if (path.startsWith("stove.")) return STOVE_HOUSINGS.has(housing);
   if (path.startsWith("flue.")) return HOUSINGS[housing].hasFlue;
-  if (WOOD_PATHS.has(path)) return fuelSum(params.fuel) < 0.9;
+  if (WOOD_PATHS.has(path)) return woodFraction(params.fuel) > 0.1;
   if (path === "look.tint") return params.fuel.electric > 0.1;
   if (path === "foley.kettle") return KETTLE_HOUSINGS.has(housing);
   if (path === "foley.night")

@@ -70,7 +70,7 @@ export const FIRE_PRESETS = {
     room: { kind: "outdoors" },
   }),
   "fire/fire-pit": firePreset("Fire pit", 109, {
-    fire: { housing: "pit" },
+    fire: { housing: "pit", size: 0.4 },
     fuel: { species: "oak" },
     room: { kind: "outdoors" },
     foley: { night: 0.4 },
