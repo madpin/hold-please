@@ -9,17 +9,30 @@ void main() {
     float plaster=cloud(p*9.)*.58+grit(p)*.42;
     vec3 c=vec3(.045,.048,.056)*(.51+.49*plaster)+
         vec3(.44,.278,.175)*key*(.23+.46*plaster);
+    vec2 wallHit=vec2(lean*.53,.070);
+    float warmWash=fall((p-wallHit)*vec2(6.6,6.1));
+    float facing=exp(-.26*sq(p.x*3.1));
+    c+=vec3(.39,.133,.035)*fire.y*warmWash*warmWash*facing*
+        (.73+.27*plaster)*(1.-.55*gutter);
+    float height=(.118+.064*fire.x+.034*fire.z)*(1.-.67*gutter)*(.91+.14*flutter);
     vec2 window=p-vec2(.55,.21);
     float glass=box(window,vec2(.235,.29));
     float sash=min(abs(window.x)-.008,abs(window.y-.07)-.007);
     float aboveHorizon=smoothstep(-.25,.25,window.y);
     vec3 sky=mix(vec3(.086,.126,.184),vec3(.029,.049,.097),aboveHorizon);
     sky*=.66+.48*cloud(window*vec2(4.,11.)+5.);
-    vec2 reflected=window-vec2(-.109,-.067);
-    float ghost=exp(-sq(reflected.x/.029)-sq(reflected.y/.079));
-    float glow=fall(reflected*vec2(12.,8.));
-    vec3 pane=(sky+fire.y*vec3(.24,.088,.023)*(.76*ghost+.38*glow*glow))*
-        (1.-.25*edge(glass,86.));
+    vec3 eye=vec3((vec2(.5)-view.zw)*view.xy/fire.w,1.48);
+    vec3 flameCentre=vec3(.008+.34*lean,.005+.47*height,.30);
+    vec3 windowCentre=vec3(.55,.21,0.);
+    vec3 mirrorNormal=normalize(vec3(-.51,0.,.86));
+    vec3 virtualFlame=windowCentre+reflect(flameCentre-windowCentre,mirrorNormal);
+    float reflectionScale=eye.z/max(.1,eye.z-virtualFlame.z);
+    vec2 reflected=p-mix(eye.xy,virtualFlame.xy,reflectionScale);
+    float reflectionRadius=max(.020,height*reflectionScale*.61);
+    float ghost=exp(-sq(reflected.x/(.012+.05*reflectionRadius))-sq(reflected.y/reflectionRadius));
+    float scatter=exp(-dot(reflected,reflected)/(.0045+.55*reflectionRadius*reflectionRadius));
+    vec3 reflectedFire=vec3(.73,.294,.086)*fire.x*(1.-.43*gutter)*(.62*ghost+.16*scatter);
+    vec3 pane=(sky+reflectedFire)*(1.-.25*edge(glass,86.));
     vec3 frame=vec3(.030,.027,.029)+key*.23*edge(glass-.019,136.);
     frame+=vec3(.029,.032,.041)*edge(sash-.004,180.)*cover(glass,.011);
     c=mix(c,mix(pane,frame,cover(sash,.004)),cover(glass-.027,.011));
@@ -42,16 +55,30 @@ void main() {
         c=mix(c,table,cover(p.y-rear,.017));
     }
 
-    float saucer=oval(p-vec2(.003,-.226),vec2(.128,.026));
-    float well=oval(p-vec2(.003,-.219),vec2(.104,.015));
-    float foot=oval(p-vec2(.002,-.251),vec2(.061,.012));
-    float handle=abs(oval(p-vec2(.128,-.223),vec2(.049,.018)))-.004;
+    vec2 dishPoint=p-vec2(.005,-.230);
+    float saucer=oval(dishPoint,vec2(.119,.027));
+    float well=oval(dishPoint-vec2(0.,.006),vec2(.104,.016));
+    float foot=oval(dishPoint+vec2(0.,.026),vec2(.056,.012));
+    float handle=abs(oval(p-vec2(.121,-.225),vec2(.048,.016)))-.004;
     float brass=min(min(saucer,foot),handle);
-    float polish=.15+.85*exp(-sq((p.x+.032)/.059))*smoothstep(-.255,-.225,p.y);
-    float glint=(edge(saucer+.002,426.)*.63+edge(well,267.)*.37)*polish;
-    vec3 patina=mix(vec3(.064,.046,.023),vec3(.24,.133,.051),grit(p));
-    vec3 tray=patina*(.6+1.12*length(key))+key*vec3(1.,.65,.24)*glint*2.14;
-    tray*=1.-.73*exp(-sq(p.x/.069)-sq((p.y+.229)/.009));
+    float grounded=max(exp(-sq(dishPoint.x/.11)-sq((dishPoint.y+.024)/.014)),
+        .7*exp(-sq((dishPoint.x-.123)/.040)-sq((dishPoint.y+.013)/.010)));
+    c*=1.-.76*grounded;
+    float bowlShade=smoothstep(-.028,.005,dishPoint.y);
+    float polish=.23+.77*exp(-sq((dishPoint.x+.034)/.066));
+    float glint=edge(saucer+.002,426.)*.63+edge(well,267.)*.37;
+    vec3 patina=mix(vec3(.056,.039,.025),vec3(.19,.109,.045),grit(p));
+    vec3 tray=patina*(.42+.69*bowlShade+1.12*length(key));
+    tray+=key*vec3(1.,.64,.25)*glint*polish*1.78;
+    float puddle=oval(dishPoint-vec2(.012,.006),vec2(.072,.013));
+    puddle+=.0036*(noise(dishPoint*vec2(102.,210.))-.5);
+    float meniscus=edge(puddle+.0015,350.)*smoothstep(-.013,.018,dishPoint.y);
+    vec3 liquid=mix(vec3(.093,.063,.029),vec3(.40,.244,.079),bowlShade);
+    liquid*=.42+1.26*length(key);
+    liquid+=key*vec3(.78,.45,.16)*meniscus*1.42;
+    tray=mix(tray,liquid,cover(puddle,.002));
+    float waxContact=exp(-sq(dishPoint.x/.051)-sq((dishPoint.y-.003)/.006));
+    tray*=1.-.88*waxContact;
     c=mix(c,tray,cover(brass,.0024));
 
     float top=-.019+.004*sin(p.x*125.)+.003*noise(p*59.);
@@ -77,7 +104,6 @@ void main() {
 
     float wick=segment(p,vec2(-.002,-.019),vec2(.008,.015))-.0026;
     c=mix(c,vec3(.06,.029,.016)+vec3(.87,.19,.023)*edge(p.y-.013,210.)*fire.x,cover(wick,.0012));
-    float height=(.118+.064*fire.x+.034*fire.z)*(1.-.67*gutter)*(.91+.14*flutter);
     float y=(p.y-.005)/height;
     float bend=clamp(y,0.,1.2);
     float x=p.x-.008-lean*bend*bend;

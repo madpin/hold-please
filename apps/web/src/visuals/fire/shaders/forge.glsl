@@ -1,6 +1,6 @@
 vec3 coalBed(vec2 q,float pulse) {
-    vec2 grid=q*vec2(92.,161.);
-    grid+=.42*vec2(noise(grid*.71),noise(grid*.64+17.));
+    vec2 grid=q*vec2(69.,120.);
+    grid+=.72*vec2(noise(grid*.51),noise(grid*.61+17.));
     vec4 stone=pebbleField(grid);
     float grain=grit(q);
     float height=smoothstep(.011,.29,stone.z);
@@ -14,7 +14,7 @@ vec3 coalBed(vec2 q,float pulse) {
     vec3 clinker=mix(vec3(.029,.023,.020),vec3(.22,.179,.149),grain*stone.w);
     clinker*=.59+face*(.69+.47*lit);
     clinker+=temperature(lit*.67)*sq(lit)*(.12+.26*face)*buried;
-    float ash=smoothstep(.27,.58,length(q*vec2(2.1,8.)))*grain;
+    float ash=smoothstep(.26,.64,length(q*vec2(2.1,9.)))*grain*stone.w;
     clinker+=vec3(.14,.12,.099)*ash*face*(.75-.32*stone.w);
     return mix(cracks,clinker,smoothstep(.009,.17,stone.z)*.97);
 }
@@ -31,18 +31,27 @@ void main() {
     c*=1.-.76*exp(-sq((p.x-.035)/.31)-sq((p.y+.276)/.049));
     c=mix(c,masonry(p,vec2(.115,.046),key*.82),cover(base,.003));
     c=mix(c,masonry(p+vec2(.05,.024),vec2(.116,.046),key*.32),cover(baseSide,.003));
-    vec2 hearth=p-vec2(-.007,.014);
-    float bed=oval(hearth,vec2(.242,.061))+.008*(cloud(hearth*28.)-.5);
-    float front=oval(hearth+vec2(.002,.021),vec2(.259,.067));
-    float frontCover=cover(front,.003);
-    c=mix(c,metal(p,front,length(key)*1.1),frontCover);
-    float pit=oval(hearth+vec2(0.,.002),vec2(.249,.064));
-    c=mix(c,vec3(.038,.020,.013),cover(pit,.004));
-    if(bed<.009) {
-        float hotHalo=exp(-sq(hearth.x/.093)-sq((hearth.y-.013)/.034));
-        vec3 coals=coalBed(hearth,pulse)+fire.x*hotHalo*vec3(.93,.29,.059)*(.48+.65*pulse);
-        coals*=.48+.52*smoothstep(-.047,.015,hearth.y);
-        c=mix(c,coals,cover(bed,.005));
+    vec2 hearth=p-vec2(-.008,.009);
+    vec2 pitFace=vec2(hearth.x+.32*hearth.y,hearth.y);
+    float rimWidth=.245+.41*pitFace.y;
+    float basin=max(abs(pitFace.x)-rimWidth,max(pitFace.y-.068,-pitFace.y-.058));
+    float inner=max(abs(pitFace.x)-rimWidth+.023,max(pitFace.y-.043,-pitFace.y-.030));
+    float coalRise=.023+.033*fall((pitFace-vec2(-.024,.027))*vec2(8.,13.));
+    float ridge=coalRise+.022*(cloud(pitFace*vec2(27.,48.))-.46);
+    float bed=max(abs(pitFace.x)-rimWidth+.033,max(pitFace.y-ridge,-pitFace.y-.047));
+    vec3 rimStone=masonry(pitFace,vec2(.127,.045),key*.94);
+    rimStone*=.57+.43*smoothstep(-.058,-.014,pitFace.y);
+    rimStone+=key*vec3(.25,.113,.035)*edge(inner+.001,109.)*
+        (.36+.64*grit(pitFace));
+    c=mix(c,rimStone,cover(basin,.003));
+    c=mix(c,vec3(.031,.018,.012)+key*.10*edge(inner,57.),cover(inner,.005));
+    if(bed<.011){
+        float core=fall((pitFace-vec2(-.017,.020))*vec2(11.,33.));
+        vec3 coals=coalBed(pitFace,pulse);
+        coals+=vec3(.88,.273,.045)*fire.x*sq(core)*(.49+.76*pulse);
+        float occlusion=1.-.65*edge(inner-.002,74.)*smoothstep(.006,.036,abs(pitFace.y));
+        coals*=occlusion*(.35+.65*smoothstep(-.047,.031,pitFace.y));
+        c=mix(c,coals,cover(bed,.006));
     }
 
     float opening=max(abs(p.x+.022)-.25,max(p.y-.274,.033-p.y));
@@ -62,19 +71,13 @@ void main() {
     float ascending=smoothstep(-.012,.037,p.y+.029*(ashEdge-.45));
     c+=flame*vent*(.60+.88*pulse)*fire.x*ascending;
     c+=warm((p-vec2(-.024,.018))*vec2(14.,21.),.44)*cover(bed,.019)*.63;
-    for(int i=0;i<5;i++){
-        float j=float(i);
-        float id=hash(vec2(j,95.));
-        vec2 lump=p-vec2(-.121+.045*j+.024*id,.004+.009*id);
-        float char=oval(lump,vec2(.013+.010*id,.007+.009*id))+.003*(grit(lump)-.52);
-        float face=smoothstep(-.010,.012,lump.y);
-        vec3 clinker=vec3(.043,.027,.019)*(1.+2.8*grit(lump))+
-            key*vec3(.94,.44,.112)*face*(.27+.54*id);
-        c=mix(c,clinker,cover(char,.0028));
-    }
+    float rimMask=cover(basin,.004)*cover(abs(pitFace.y+.055+.024*pitFace.x)-.018,.004);
+    float bevel=edge(pitFace.y+.042+.024*pitFace.x,215.);
+    vec3 lipStone=masonry(pitFace+vec2(.024,-.041),vec2(.103,.061),key*.77);
+    lipStone*=.62+.43*smoothstep(-.074,-.039,pitFace.y);
+    lipStone+=key*vec3(.65,.29,.097)*bevel*(.36+.64*grit(pitFace));
+    c=mix(c,lipStone,rimMask);
     c+=sparks(p-vec2(-.020,.044),.39,.53,.50+.49*pulse)*vent*fire.x;
-    float frontLip=cover(abs(front)-.003,.003)*cover(hearth.y+.037,.008);
-    c+=key*vec3(.32,.147,.059)*frontLip;
 
     vec2 pipePoint=p-vec2(-.073,.50);
     float pipe=box(pipePoint,vec2(.055,.185));
@@ -99,6 +102,17 @@ void main() {
     steel*=1.-.45*cover(rivet-.001,.002);
     steel+=key*.58*edge(rivet,349.)*cover(abs(hoodPoint.x)-.19,.006);
     c=mix(c,steel,cover(min(hood,flange),.0025));
+
+    vec2 socket=p-vec2(-.073,.337);
+    float socketFace=box(socket,vec2(.063,.023));
+    float ringRim=oval(socket-vec2(0.,.019),vec2(.064,.013));
+    float flanged=min(socketFace,ringRim);
+    float socketShade=edge(socket.y+.021,123.)*cover(abs(socket.x)-.082,.013);
+    c*=1.-.57*socketShade;
+    vec3 flangeMetal=flue*.81+key*vec3(.39,.17,.052)*edge(ringRim+.002,228.);
+    float pin=length(vec2(abs(socket.x)-.051,socket.y+.005))-.0037;
+    flangeMetal+=key*.47*edge(pin,360.);
+    c=mix(c,flangeMetal,cover(flanged,.0025));
 
     vec2 tools=p-vec2(.416,.223);
     float rail=box(tools,vec2(.123,.009));
@@ -129,8 +143,12 @@ void main() {
     c*=1.-.68*exp(-sq((a.x+.018)/.181)-sq((a.y+.287)/.044));
     c=mix(c,blockSide,cover(stump,.006));
     c=mix(c,blockTop,cover(roundBlock,.0035));
-    float shadow=edge(a.y+.082,115.)*cover(abs(a.x-.018)-.120,.027);
-    c*=1.-.74*shadow;
+    float stumpTop=cover(roundBlock,.0035);
+    float contact=exp(-sq((a.x-.022)/.117)-sq((a.y+.084)/.011));
+    float castShade=exp(-sq((a.x-.066)/.100)-sq((a.y+.107+.19*(a.x-.022))/.023));
+    c*=1.-stumpTop*clamp(.98*contact+.74*castShade,0.,.92);
+    c+=steelLight*vec3(.31,.123,.039)*stumpTop*edge(roundBlock+.002,153.)*
+        (1.-.87*castShade)*(1.-smoothstep(-.14,.048,a.x));
     vec3 anvilSteel=metal(a,anvil,length(steelLight)*1.64);
     anvilSteel+=vec3(.66,.38,.175)*steelLight.r*
         (edge(a.y-.086,153.)*cover(abs(a.x+.017)-.167,.032)+.28*edge(anvil+.002,238.));

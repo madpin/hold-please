@@ -25,15 +25,21 @@ vec4 oakLog(vec2 p,vec2 a,vec2 b,float thickness,float id,vec3 state,float fuzz)
     grain.y+=.46*noise(grain*.64+13.)+.14*q.x;
     float flaky=noise(grain*vec2(3.1,8.5));
     float split=edge(noise(grain*vec2(1.71,7.3))-.49,34.);
+    vec2 warp=vec2(noise(grain*.91),noise(grain*.73+17.))-.5;
+    vec4 plate=pebbleField(grain*vec2(1.9,1.35)+warp*.87);
+    float fissure=edge(plate.z,12.)*(.25+.75*noise(grain*4.8));
+    float raised=smoothstep(.021,.22,plate.z);
     float ash=pow(noise(grain*.76+19.),2.)*(.46+.76*state.b);
     float char=cloud(grain*vec2(.72,1.2));
-    vec3 graphite=mix(vec3(.042,.032,.026),vec3(.182,.162,.139),ash*(.65+.54*flaky));
-    vec3 bark=mix(graphite,vec3(.166,.099,.056),smoothstep(.59,.87,char+.09*flaky)*.53);
-    float light=max(.10,.74*cylinder+.57*v);
-    bark*=vec3(.69,.64,.65)+(1.1+.92*state.r)*light*vec3(1.,.51,.25);
-    bark*=.78+.22*flaky-.31*split;
-    float hotSeam=smoothstep(.57,.81,char+.14*flaky)*split;
-    bark+=vec3(.67,.124,.015)*hotSeam*state.r*(.32+.68*cylinder);
+    vec3 graphite=mix(vec3(.029,.024,.021),vec3(.183,.168,.148),ash*(.53+.67*flaky));
+    vec3 bark=mix(graphite,vec3(.169,.100,.053),smoothstep(.59,.87,char+.09*flaky)*.43);
+    float lighting=max(.10,.62*cylinder+.61*v-.37*plate.x+.28*plate.y);
+    bark*=vec3(.64,.62,.65)+(1.29+.92*state.r)*lighting*vec3(1.,.51,.25);
+    bark*=(.73+.27*flaky-.27*split)*(.49+.51*raised);
+    float patches=smoothstep(.35,.68,char+.18*flaky);
+    float hotSeam=max(.25*split,fissure)*patches*(.44+.66*plate.w);
+    bark+=vec3(.97,.229,.031)*hotSeam*state.r*(.32+.68*cylinder);
+    bark+=vec3(.22,.077,.024)*state.r*raised*pow(max(0.,v),2.1)*(.33+.67*flaky);
 
     vec2 end=vec2(capX+.22,v+.10);
     float angle=atan(end.y,end.x);
@@ -70,14 +76,20 @@ void main() {
         color=vec4(0.);
         return;
     }
-    vec4 chip=pebbleField(p*vec2(25.,29.)+vec2(noiseEdge,0.));
-    float face=smoothstep(.011,.15,chip.z);
-    float cavities=smoothstep(.44,.80,noise(p*6.+8.));
-    float warmth=state.r*fall((p-vec2(.01,-.047))*vec2(.94,2.44));
-    vec3 ember=vec3(2.00*pow(warmth,2.),.38*pow(warmth,3.),.027)*
-        (1.-.83*face)*cavities*(.43+.75*chip.w);
-    vec3 slag=mix(vec3(.035,.025,.018),vec3(.137,.101,.072),chip.w*face);
-    slag*=.48+.38*grit(p)+.52*state.b;
+    vec2 rubble=p*vec2(25.,31.);
+    rubble+=.71*vec2(noise(rubble*.48),noise(rubble*.51+78.));
+    vec4 chip=pebbleField(rubble);
+    float face=smoothstep(.013,.18,chip.z);
+    float variation=noise(p*vec2(7.5,12.5)+8.);
+    float warmth=state.r*fall((p-vec2(.01,-.079))*vec2(.87,2.25));
+    float hot=clamp(warmth*(.65+.65*chip.w)+.23*variation,0.,1.0);
+    float light=hot*(.29+.71*smoothstep(.18,.79,variation+.29*chip.w));
+    float crevice=edge(chip.z,11.+8.*chip.w);
+    float flecks=smoothstep(.72,.91,noise(rubble*2.9)+.23*variation);
+    vec3 ember=vec3(2.30*pow(light,1.8),.64*pow(light,2.8),.06*pow(light,4.0));
+    ember*=.22+.78*crevice+.88*flecks;
+    vec3 slag=mix(vec3(.046,.032,.024),vec3(.166,.130,.092),chip.w*face);
+    slag*=(.48+.38*grit(p)+.52*state.b)*(.68+.57*max(0.,chip.y));
     vec4 bed=vec4((ember+slag)*bank,bank);
 
     if(coal<1.) {
@@ -94,7 +106,7 @@ void main() {
         bed.rgb*=1.-.72*contact(p,c,d,r*.91);
         vec4 middle=oakLog(p,c,d,r*.89,seed+23.,state,.010)*(1.-coal);
         bed=middle+bed*(1.-middle.a);
-        bed.rgb*=1.-.74*contact(p,e,f,r*1.16);
+        bed.rgb*=1.-.55*contact(p,e,f,r*1.16);
         vec4 front=oakLog(p,e,f,r*1.16,seed+47.,state,.005)*(1.-coal);
         bed=front+bed*(1.-front.a);
     }

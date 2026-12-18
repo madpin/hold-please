@@ -1,10 +1,47 @@
 vec3 saunaWood(vec2 q,vec3 key,float spacing) {
     float row=floor(q.y/spacing);
-    float gap=(.5-abs(fract(q.y/spacing)-.5))*spacing;
-    float joint=smoothstep(.0012,.0045,gap);
-    float bevel=edge(gap-.005,249.)*step(.5,fract(q.y/spacing));
-    vec3 wood=timber(q+vec2(0.,.061*row))*(.72+.44*hash(vec2(row,6.)));
-    return wood*(vec3(.12,.111,.109)+key*(.91+.43*bevel))*(.26+.74*joint);
+    float plank=hash(vec2(row,6.));
+    float seam=(.5-abs(fract(q.y/spacing)-.5))*spacing;
+    float joint=smoothstep(.0016,.0048,seam);
+    float bevel=edge(seam-.004,265.)*step(.5,fract(q.y/spacing));
+    vec3 wood=timber(q+vec2(.73*plank,.053*row))*(.60+.68*plank);
+    return wood*(vec3(.11,.105,.106)+key*(.91+.51*bevel))*(.19+.81*joint);
+}
+vec3 saunaRocks(vec2 p,vec3 key) {
+    vec3 rocks=vec3(.035,.031,.028);
+    float grain=grit(p);
+    for(int i=0;i<20;i++){
+        float id=float(i);
+        float row=floor(id/5.);
+        float col=mod(id,5.);
+        float tone=hash(vec2(id,3.));
+        float r=.023+.027*hash(vec2(id,93.));
+        vec2 centre=vec2(-.121+.059*col+.021*(tone-.5)+.011*mod(row,2.),
+                         .105-.063*row+.028*(hash(vec2(id,45.))-.5));
+        vec2 q=p-centre;
+        if(abs(q.x)>r*1.41 || abs(q.y)>r*1.35) continue;
+        float angle=tone*5.7;
+        vec2 n=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*q;
+        n+=.010*(vec2(noise(p*95.+id),noise(p*84.-id))-.5);
+        vec2 axes=vec2(r*(.84+.24*tone),r*(.58+.42*hash(vec2(id,24.))));
+        float bevel=oval(n,axes);
+        float angularFace=(abs(n.x)+.91*abs(n.y))-r*(1.12+.18*tone);
+        float shape=max(bevel,angularFace)+r*.14*(grain-.46);
+        float contact=cover(shape-.005,.006);
+        rocks*=1.-.68*contact;
+        float normalZ=sqrt(max(.0,1.-dot(n/axes,n/axes)*.77));
+        vec3 normal=normalize(vec3(q/r,normalZ*.78+.12));
+        float face=max(.06,dot(normal,vec3(-.26,-.46,.85)));
+        float heat=fall((centre-vec2(-.008,-.064))*vec2(8.7,11.))*
+            (.18+.82*fire.x)*(.27+.77*hash(vec2(id,64.)));
+        vec3 stone=mix(vec3(.046,.044,.043),vec3(.186,.163,.136),tone);
+        stone*=(.39+.74*face)*(.58+.65*grain);
+        float hotSide=smoothstep(-.30,.52,-q.y/r+.36*normal.x);
+        stone+=vec3(.67,.138,.022)*heat*(hotSide*.44+edge(shape+.002,145.)*.41);
+        stone+=key*vec3(.24,.17,.106)*face*.29;
+        rocks=mix(rocks,stone,cover(shape,.0025));
+    }
+    return rocks;
 }
 void main() {
     vec2 p=scenePoint();
@@ -22,34 +59,47 @@ void main() {
     c*=1.-.61*edge(p.y-floorLine,96.);
     float benchX=mix(.336,.498,smoothstep(.72,1.51,view.x));
     for(int i=0;i<2;i++){
-        float y=-.114+float(i)*.152;
+        float level=float(i);
+        float y=-.114+level*.152;
         vec2 q=vec2(p.x-benchX,p.y-y-.055*p.x);
-        float extent=mix(.266,.229,float(i));
+        float extent=mix(.266,.229,level);
         float projection=.035+.103*q.x;
         float top=max(abs(q.x)-extent,max(-q.y,q.y-projection-.046));
-        float fascia=max(abs(q.x)-extent,max(q.y,-q.y-.042));
-        float leg=box(q+vec2(.15,.087),vec2(.019,.093));
-        float brace=segment(q,vec2(-.15,-.037),vec2(-.088,-.142))-.011;
+        float fascia=max(abs(q.x)-extent,max(q.y,-q.y-.035));
+        float left=abs(q.x+.148)-.015;
+        float right=abs(q.x-.154)-.015;
+        float post=min(left,right);
+        float bottom=-.119-.098*level;
+        float leg=max(post,max(q.y+.022,bottom-q.y));
+        float brace=segment(q,vec2(-.15,-.037),vec2(-.088,-.134))-.010;
         vec3 benchKey=warm((p-vec2(.017,.041))*vec2(2.42,3.8),.48);
-        float shadow=cover(fascia-.029,.022)*exp(-9.*max(0.,-.041-q.y));
-        c*=1.-.72*shadow;
-        c=mix(c,saunaWood(q.yx,benchKey*.59,.061)*.52,cover(min(leg,brace),.003));
-        vec3 side=saunaWood(q,benchKey*.66,.042)*(.53+.47*smoothstep(-.044,-.004,q.y));
+        float under=cover(fascia-.029,.022)*exp(-9.*max(0.,-.041-q.y));
+        float contact=exp(-sq((q.y-bottom+.010)/.018))*
+            exp(-sq(max(0.,post)/.039));
+        c*=1.-clamp(.65*under+.81*contact,0.,.9);
+        c=mix(c,saunaWood(q.yx,benchKey*.66,.061)*.60,cover(min(leg,brace),.003));
+        vec3 side=saunaWood(q,benchKey*.70,.036)*(.51+.49*smoothstep(-.035,-.004,q.y));
         c=mix(c,side,cover(fascia,.003));
         vec2 slatUv=vec2(q.x,q.y-.108*q.x);
-        vec3 slats=saunaWood(slatUv,benchKey*1.52,.021);
-        slats+=benchKey*.21*edge(q.y-.001,182.);
-        c=mix(c,slats,cover(top,.003));
+        float junction=abs(fract(slatUv.y/.022)-.5)*.022;
+        float plank=smoothstep(.0012,.0030,junction);
+        vec3 slats=saunaWood(slatUv,benchKey*1.61,.022);
+        slats+=benchKey*.33*edge(junction-.0032,326.);
+        c*=1.-.36*cover(top-.005,.006)*(1.-plank);
+        c=mix(c,slats,cover(top,.003)*plank);
     }
-    c*=1.-.87*exp(-sq(p.x/.205)-sq((p.y+.217)/.052));
+    float stoveContact=exp(-sq((p.y+.243)/.019))*max(exp(-sq((p.x+.100)/.042)),
+        exp(-sq((p.x-.104)/.046)));
+    float stoveCast=exp(-sq((p.x-.028)/.232)-sq((p.y+.233+.18*p.x)/.049));
+    c*=1.-clamp(.81*stoveContact+.78*stoveCast,0.,.96);
     vec2 stack=p-vec2(-.048,.344);
-    float flue=box(stack,vec2(.037,.240));
+    float flue=box(stack,vec2(.036,.260));
     float roundness=sqrt(max(0.,1.-sq(stack.x/.038)));
     float weld=edge(stack.y+.126,310.)+edge(stack.y-.118,290.);
     vec3 matte=vec3(.039,.042,.044)*(.54+.68*roundness+.22*grit(p))+
         vec3(.43,.198,.064)*fire.y*edge(stack.x+.012,46.)*exp(-max(0.,stack.y+.20)*6.);
     matte+=vec3(.079,.067,.053)*weld*(.46+.54*roundness);
-    c=mix(c,matte,cover(flue,.0025)*(1.-smoothstep(.47,.57,p.y)));
+    c=mix(c,matte,cover(flue,.0025)*(1.-smoothstep(.33,.56,p.y)));
     float foot=min(box(p-vec2(-.099,-.209),vec2(.019,.032)),
                    box(p-vec2(.104,-.209),vec2(.018,.032)));
     float stove=max(abs(p.x)-(.142+.077*(p.y+.07)),max(p.y-.116,-p.y-.2));
@@ -59,38 +109,23 @@ void main() {
     c=mix(c,iron,cover(body,.003));
     float cage=cover(grate,.0024);
     if(cage>.001){
-        vec2 cell=p*vec2(27.,22.);
-        cell+=.42*vec2(noise(cell*.8+1.),noise(cell*.91+12.));
-        vec4 pebble=pebbleField(cell);
-        float roundEdge=length(pebble.xy*vec2(.91,1.08))-(.36+.30*pebble.w);
-        float stipple=.026*(noise(p*148.)-.47);
-        float gap=min(pebble.z,-roundEdge+stipple);
-        float pit=1.-smoothstep(.005,.15,gap);
-        float shape=smoothstep(.009,.31,gap);
-        float heat=fall((p-vec2(.003,-.062))*vec2(8.7,13.))*(.12+.94*fire.x);
-        float ember=heat*(.19+.81*pow(pebble.w,1.6));
-        vec3 normal=normalize(vec3(pebble.xy*1.46,.36+.65*shape));
-        float facing=max(.03,dot(normal,vec3(-.32,-.48,.81)));
-        vec3 stone=mix(vec3(.047,.046,.043),vec3(.16,.145,.12),pebble.w);
-        stone*=(.36+.72*facing)*(.68+.52*grit(p));
-        stone+=vec3(1.02,.244,.042)*ember*(.013+.43*pit+.19*facing);
-        stone*=.39+.61*smoothstep(-.063,.078,gap);
+        vec3 stone=saunaRocks(p,key);
+        float ember=fall((p-vec2(0.,-.059))*vec2(9.,13.))*fire.x;
         vec2 wire=vec2(p.x+p.y*.47,p.x-p.y*.47)*74.;
-        float mesh=abs(fract(wire.x)-.5);
-        mesh=min(mesh,abs(fract(wire.y)-.5));
-        float weave=smoothstep(.022,.071,mesh);
-        vec3 filament=vec3(.046,.044,.042)+vec3(.16,.073,.024)*ember*edge(mesh-.039,21.);
+        float mesh=min(abs(fract(wire.x)-.5),abs(fract(wire.y)-.5));
+        float weave=smoothstep(.024,.068,mesh);
+        vec3 filament=vec3(.042,.041,.039)+vec3(.16,.073,.024)*ember*edge(mesh-.039,21.);
         c=mix(c,mix(filament,stone,weave),cage);
     }
     float collar=oval(p-vec2(0.,.122),vec2(.150,.029));
     vec3 rim=metal(p,collar,length(key))+
         vec3(.29,.145,.057)*fire.y*edge(collar+.002,315.)*smoothstep(.104,.137,p.y);
     c=mix(c,rim,cover(collar,.0024));
-    for(int i=0;i<8;i++){
+    for(int i=0;i<7;i++){
         float id=float(i);
         float stoneId=hash(vec2(id,92.));
-        vec2 position=vec2(-.113+id*.032,.134+.026*stoneId);
-        float r=.012+.016*hash(vec2(id,15.));
+        vec2 position=vec2(-.108+id*.035+.011*(stoneId-.5),.132+.031*stoneId);
+        float r=.011+.022*hash(vec2(id,15.));
         vec2 q=p-position;
         float cap=oval(q+vec2(.003*noise(p*160.+id)),vec2(r,r*(.58+.29*stoneId)));
         vec3 rocky=vec3(.093,.084,.073)*(.54+.57*grit(p))*(.58+.46*stoneId);
@@ -123,19 +158,19 @@ void main() {
             if(i>=count) break;
             float depth=(float(i)+.5)/float(count)-.5;
             float y=max(0.,rise);
-            float drift=.23*y+depth*(.062+.27*y);
+            float drift=.31*y+depth*(.065+.36*y)+.035*sin(.64*t+depth*3.)*smoothstep(.01,.18,y);
             float curl=(noise(vec2(y*7.7-t*.59,17.+depth*4.))-.5)*(.027+.44*y);
             float x=p.x-drift-curl;
-            float width=.029+.30*y;
+            float width=.036+.38*y;
             vec2 flow=vec2(x*19.+depth*4.1,y*13.-t*.97);
             float sheet=cloud(flow+vec2(noise(flow*.77),depth));
             float filaments=smoothstep(.29,.83,sheet);
             density+=exp(-sq(x/width))*filaments*(1.-.48*depth)/float(count);
         }
-        float opacity=density*pulse*(.46+.72*detail.y)*(.74+.59*fuel.x)*
+        float opacity=density*pulse*(.60+.85*detail.y)*(.74+.59*fuel.x)*
             smoothstep(-.006,.032,rise)*(1.-smoothstep(.12,.48,rise));
         vec3 scatter=mix(vec3(.187,.181,.177),vec3(.57,.351,.174),exp(-max(0.,rise)*8.));
-        c=mix(c,scatter+key*.56,clamp(opacity,0.,.74));
+        c=mix(c,scatter+key*.56,clamp(opacity,0.,.68));
     }
     float foreground=uv.x-.95+.42*(uv.y-.12);
     c=mix(c,vec3(.027,.021,.020),smoothstep(-.012,.025,foreground)*cover(uv.y-.17,.04));

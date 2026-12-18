@@ -12,8 +12,8 @@ void main() {
     if(hasHearth) {
         float chimney=max(abs(p.x)-.317,-p.y-.155);
         float body=max(abs(p.x)-.374,max(p.y-.418,-p.y-.183));
-        float chimneyMask=cover(chimney,.051)*smoothstep(.38,.47,p.y)*.55;
-        float jamb=cover(body,.023);
+        float chimneyMask=cover(chimney,.051)*smoothstep(.38,.47,p.y)*.36;
+        float jamb=cover(body,.038);
         vec3 hearth=texture(hearthRoom,uv).rgb*4.;
         vec2 shift=vec2(.004,.003)*smoothstep(.249,.58,p.y);
         vec3 farMasonry=(texture(hearthRoom,uv+shift).rgb+
@@ -24,10 +24,18 @@ void main() {
         float arch=archway(p,.232,.105);
         float roundedReturn=edge(arch-.022,58.)*smoothstep(-.18,-.087,p.y);
         c+=warm((p-lamp)*vec2(4.,3.),.41)*roundedReturn*
-            vec3(.38,.22,.102)*(.44+.56*cloud(p*29.));
+            vec3(.71,.34,.134)*(.56+.44*cloud(p*29.));
         float occlusion=exp(-sq(p.x/.292)-sq((p.y+.136)/.057));
         c*=1.-.56*occlusion;
         c*=1.-.33*edge(p.y+.189,67.)*cover(abs(p.x)-.36,.055);
+        float floorMask=cover(p.y+.190,.020);
+        float travel=max(0.,-.19-p.y);
+        vec2 pool=vec2((p.x-.023-lamp.x)/(.30+.50*travel),travel/.31);
+        float bounce=fall(pool*1.49);
+        float mottled=.61+.39*cloud(p*vec2(61.,47.));
+        c+=vec3(.38,.158,.049)*fire.y*floorMask*bounce*mottled*(1.-.52*occlusion);
+        float flank=cover(abs(p.x)-.404,.091)*smoothstep(.04,.26,p.y);
+        c+=vec3(.25,.099,.026)*fire.y*flank*fall((p-lamp)*vec2(3.4,4.1));
 
     }
     float nearEdge=uv.y+.055*uv.x-.083;

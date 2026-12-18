@@ -47,10 +47,21 @@ vec3 metal(vec2 p,float d,float illumination) {
         vec3(.71,.32,.11)*illumination*(.055+.48*edge(d+.002,205.))*(.62+.49*pits);
 }
 vec3 timber(vec2 p) {
-    float grain=noise(vec2(p.x*7.,p.y*310.)+3.*noise(p*vec2(3.,35.)));
-    float ribbons=sin(p.y*196.+8.*noise(p*vec2(2.4,29.))+
-        4.*noise(p*vec2(3.,73.)));
-    return vec3(.42,.25,.13)*(.52+.28*grain+.14*ribbons+.32*grit(p));
+    vec2 block=p*vec2(2.9,9.3);
+    vec2 cell=floor(block);
+    vec2 knotPoint=.24+.49*vec2(hash(cell+17.),hash(cell-31.));
+    vec2 knot=(fract(block)-knotPoint)*vec2(.70,1.9);
+    float knotDistance=length(knot);
+    float burl=exp(-5.4*knotDistance);
+    float slow=noise(p*vec2(4.,16.));
+    float warped=p.y+.021*slow+.006*noise(p*vec2(11.,45.))+.024*burl*knot.y;
+    float fibers=noise(vec2(p.x*7.7,warped*268.)+vec2(0.,2.8*slow));
+    float sweep=noise(vec2(p.x*2.9,warped*74.));
+    float rings=.5+.5*cos(knotDistance*43.+4.*slow);
+    float grain=.53+.32*fibers+.23*sweep+.11*grit(p);
+    grain*=1.-burl*(.28+.18*rings);
+    vec3 tint=mix(vec3(.29,.156,.073),vec3(.46,.29,.151),slow);
+    return tint*grain;
 }
 vec3 temperature(float hot) {
     return mix(vec3(1.28,.115,.014),vec3(3.6,1.75,.49),smoothstep(.04,.77,hot))+
