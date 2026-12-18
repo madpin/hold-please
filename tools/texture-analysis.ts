@@ -4,7 +4,7 @@ const BLOCK = 128;
 
 // In-place radix-2 FFT with a cached twiddle table (the shared one recomputes cos/sin per butterfly).
 const twiddles = new Map<number, Float64Array>();
-function fft(real: Float64Array, imag: Float64Array): void {
+export function fft(real: Float64Array, imag: Float64Array): void {
   const size = real.length;
   let table = twiddles.get(size);
   if (!table) {
