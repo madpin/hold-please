@@ -60,8 +60,8 @@ export function createStove(init: FireComponentInit): FireComponent {
   const doorAlpha = alpha(0.2),
     tempAlpha = alpha(35),
     draftAlpha = alpha(0.8);
-  const airHigh = 1 - Math.exp((-2 * Math.PI * 600) / rate);
-  const airLow = 1 - Math.exp((-2 * Math.PI * 150) / rate);
+  const airHigh = 1 - exp2((-2 * Math.PI * 600) / (rate * LN2));
+  const airLow = 1 - exp2((-2 * Math.PI * 150) / (rate * LN2));
   let temperature = Number.NaN,
     heatLast = 0,
     slope = 0,
