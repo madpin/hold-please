@@ -3,10 +3,10 @@ import { createDefaultScene, PARAMS, PRESETS } from "@hold-please/scene";
 import { useLayoutEffect } from "react";
 import { loadScene } from "../audio/EngineHost";
 import { player } from "../state/store";
-import { useEdgeFade } from "./useEdgeFade";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
 import { SceneArt } from "./SceneArt";
+import { useEdgeFade } from "./useEdgeFade";
 
 const base = createDefaultScene(0);
 const surfaces = Object.keys(
@@ -42,14 +42,15 @@ function reveal(preset: string) {
   const r = strip.getBoundingClientRect();
   strip.scrollTo({
     left: strip.scrollLeft + c.left - r.left + (c.width - r.width) / 2,
-    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "instant"
+      : "smooth",
   });
 }
 function select(index: number) {
   const [preset, scene] = presets[index];
   player.setState({ preset, scene, notice: `Scene loaded: ${scene.name}` });
   loadScene();
-
 }
 export function PresetCarousel() {
   const cards = useEdgeFade();

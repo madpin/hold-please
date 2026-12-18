@@ -269,4 +269,7 @@
     animation: none;
   }
 }
-.header .close:focus-visible { outline: 2px solid #bfe8d6; outline-offset: 2px; }
+.header .close:focus-visible {
+  outline: 2px solid #bfe8d6;
+  outline-offset: 2px;
+}

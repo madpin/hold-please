@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 import s from "./Player.module.css";
 
 export function ImmersiveChip() {
-  const playing = player(state => state.playing);
+  const playing = player((state) => state.playing);
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     let timer = 0;
@@ -15,7 +15,10 @@ export function ImmersiveChip() {
       const start = performance.now();
       setIdle(false);
       clearTimeout(timer);
-      timer = window.setTimeout(() => setIdle(chipIdle(performance.now() - start)), idleDelay + 1);
+      timer = window.setTimeout(
+        () => setIdle(chipIdle(performance.now() - start)),
+        idleDelay + 1,
+      );
     }
     const events = ["pointermove", "pointerdown", "keydown", "focusin"];
     wake();
@@ -25,8 +28,18 @@ export function ImmersiveChip() {
       for (const event of events) window.removeEventListener(event, wake);
     };
   }, []);
-  return <div className={s.chip} data-idle={idle}>
-    <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={() => void toggle()}><Icon name={playing ? "pause" : "play"} /></button>
-    <button type="button" onClick={toggleChrome}>Show</button>
-  </div>;
+  return (
+    <div className={s.chip} data-idle={idle}>
+      <button
+        type="button"
+        aria-label={playing ? "Pause" : "Play"}
+        onClick={() => void toggle()}
+      >
+        <Icon name={playing ? "pause" : "play"} />
+      </button>
+      <button type="button" onClick={toggleChrome}>
+        Show
+      </button>
+    </div>
+  );
 }

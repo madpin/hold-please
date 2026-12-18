@@ -1,6 +1,6 @@
 // Immersive control and timing tests.
 import { expect, test } from "bun:test";
-import { chrome, toggleChrome, doubleTap, chipIdle } from "./chrome";
+import { chipIdle, chrome, doubleTap, toggleChrome } from "./chrome";
 
 test("chrome toggles and returns to the player", () => {
   toggleChrome();
