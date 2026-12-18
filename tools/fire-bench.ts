@@ -72,6 +72,11 @@ function component(spec: FireComponentSpec, forceOpen: boolean, roar = 1) {
   const drive = createDrive(rate, seed, quality, false);
   drive.I = drive.p.fire.intensity;
   drive.p.burn.roar = roar;
+  // The closed-bed fixture needs every bed source off, not only the roar.
+  if (roar === 0) {
+    drive.p.burn.hiss = 0;
+    drive.p.fuel.moisture = 0;
+  }
   const buses = createBuses();
   // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
   return () => {
