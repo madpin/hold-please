@@ -68,7 +68,7 @@ export async function streamScene(
     );
   }
   const id = requestedId.replace(/\.mp3$/, "");
-  const json = scenes.load(id);
+  const json = scenes.loadV1(id);
   if (json === null)
     return context.json(
       { error: { code: "not_found", message: "Scene not found" } },

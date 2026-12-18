@@ -1,6 +1,6 @@
 // Scene descriptions and share-page HTML metadata.
 
-import { PARAMS, type Scene } from "@hold-please/scene";
+import { type AnyScene, PARAMS, type Scene } from "@hold-please/scene";
 
 export function describeScene(scene: Scene) {
   const intensity = scene.rain.intensity;
@@ -32,7 +32,59 @@ export function describeScene(scene: Scene) {
   return `${parts.join(", ")}.`;
 }
 
-export function sharePage(html: Response, scene: Scene, url: string) {
+type Loose = Record<string, Record<string, unknown> | undefined>;
+
+const HOUSING: Record<string, string> = {
+  hearth: "Hearth",
+  stove: "Stove",
+  wall: "Wall fire",
+  pit: "Fire pit",
+  chiminea: "Chiminea",
+  camp: "Campfire",
+  candle: "Candle",
+  torch: "Torch",
+  forge: "Forge",
+  sauna: "Sauna stove",
+};
+
+// Describes any stored scene; v1 text is unchanged, v2 names its layers ("Hearth and rain").
+export function describeAnyScene(scene: AnyScene) {
+  if (scene.v === 1) return describeScene(scene);
+  const layers = scene.layers.filter((layer) => !layer.mute);
+  const fire = layers.find((layer) => layer.type === "fire");
+  const rain = layers.find((layer) => layer.type === "rain");
+  const names: string[] = [];
+  const details: string[] = [];
+  if (fire) {
+    const params = fire.params as unknown as Loose;
+    const housing = String(params.fire?.housing ?? "hearth");
+    names.push(HOUSING[housing] ?? "Fire");
+    const fuels = ["gas", "coal", "electric"].filter(
+      (key) => Number(params.fuel?.[key] ?? 0) >= 0.5,
+    );
+    details.push(`${fuels[0] ?? "wood"} fire`);
+    const distance = Number(params.fire?.distance);
+    if (Number.isFinite(distance)) details.push(`${distance} m away`);
+  }
+  if (rain) {
+    names.push("rain");
+    const intensity = Number(
+      (rain.params as unknown as Loose).rain?.intensity ?? 0.5,
+    );
+    details.push(
+      intensity < 0.3
+        ? "light rain"
+        : intensity < 0.6
+          ? "steady rain"
+          : "heavy rain",
+    );
+  }
+  if (names.length === 0) return "Silence.";
+  const head = names.join(" and ");
+  return `${head.charAt(0).toUpperCase()}${head.slice(1)}: ${details.join(", ")}.`;
+}
+
+export function sharePage(html: Response, scene: AnyScene, url: string) {
   const escapeHtml = Bun.escapeHTML;
   return new HTMLRewriter()
     .on(
@@ -48,7 +100,7 @@ export function sharePage(html: Response, scene: Scene, url: string) {
         element.append(
           `<title>${escapeHtml(scene.name)}</title>` +
             `<meta property="og:title" content="${escapeHtml(scene.name)}">` +
-            `<meta property="og:description" content="${escapeHtml(describeScene(scene))}">` +
+            `<meta property="og:description" content="${escapeHtml(describeAnyScene(scene))}">` +
             `<meta property="og:url" content="${escapeHtml(url)}">`,
           { html: true },
         );

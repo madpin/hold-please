@@ -67,6 +67,10 @@ export function parseConfig(env: Record<string, string | undefined>) {
     env.TRUST_PROXY_HOPS ?? "1",
   );
   const maxRenders = nonNegativeInteger("MAX_RENDERS", env.MAX_RENDERS ?? "2");
+  const maxRenderUnits = nonNegativeInteger(
+    "MAX_RENDER_UNITS",
+    env.MAX_RENDER_UNITS ?? String(maxRenders),
+  );
   const maxListeners = nonNegativeInteger(
     "MAX_LISTENERS",
     env.MAX_LISTENERS ?? "50",
@@ -86,6 +90,10 @@ export function parseConfig(env: Record<string, string | undefined>) {
     (publicUrl.protocol !== "https:" || publicUrl.port)
   )
     throw new Error("Alexa requires an HTTPS PUBLIC_URL on port 443");
+  const fire = env.FIRE_ENABLED ?? "0";
+  if (fire !== "0" && fire !== "1") {
+    throw new Error("FIRE_ENABLED must be 0 or 1");
+  }
   const streamOpus = env.STREAM_OPUS ?? "1";
   if (streamOpus !== "0" && streamOpus !== "1") {
     throw new Error("STREAM_OPUS must be 0 or 1");
@@ -123,6 +131,8 @@ export function parseConfig(env: Record<string, string | undefined>) {
     secretGenerated,
     trustProxyHops,
     maxRenders,
+    maxRenderUnits,
+    fire: fire === "1",
     maxListeners,
     timelineCacheEntries: nonNegativeInteger(
       "TIMELINE_CACHE_ENTRIES",

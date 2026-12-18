@@ -75,6 +75,8 @@ describe("parseConfig", () => {
       nodeEnv: "production",
       port: 3100,
       maxRenders: 0,
+      maxRenderUnits: 0,
+      fire: false,
       maxListeners: 7,
       streamOpus: false,
       timelineCacheEntries: 16,
@@ -119,9 +121,31 @@ describe("parseConfig", () => {
     },
   );
 
-  test.each(["MAX_RENDERS", "MAX_LISTENERS"])("validates %s", (key) => {
-    for (const value of ["", "-1", "1.5", "1e2", "9007199254740992"])
-      expect(() => parseConfig({ [key]: value })).toThrow(key);
+  test.each(["MAX_RENDERS", "MAX_RENDER_UNITS", "MAX_LISTENERS"])(
+    "validates %s",
+    (key) => {
+      for (const value of ["", "-1", "1.5", "1e2", "9007199254740992"])
+        expect(() => parseConfig({ [key]: value })).toThrow(key);
+    },
+  );
+
+  test("FIRE_ENABLED defaults to off and accepts only 0 or 1", () => {
+    expect(parseConfig({}).fire).toBe(false);
+    expect(parseConfig({ FIRE_ENABLED: "0" }).fire).toBe(false);
+    expect(parseConfig({ FIRE_ENABLED: "1" }).fire).toBe(true);
+    for (const value of ["", "true", "2", " 1", "yes"])
+      expect(() => parseConfig({ FIRE_ENABLED: value })).toThrow(
+        "FIRE_ENABLED",
+      );
+  });
+
+  test("MAX_RENDER_UNITS follows MAX_RENDERS unless set", () => {
+    expect(parseConfig({}).maxRenderUnits).toBe(2);
+    expect(parseConfig({ MAX_RENDERS: "5" }).maxRenderUnits).toBe(5);
+    expect(
+      parseConfig({ MAX_RENDERS: "5", MAX_RENDER_UNITS: "3" }).maxRenderUnits,
+    ).toBe(3);
+    expect(parseConfig({ MAX_RENDER_UNITS: "3" }).maxRenders).toBe(2);
   });
 
   test("accepts zero trusted proxies", () => {

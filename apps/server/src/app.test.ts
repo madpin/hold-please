@@ -116,6 +116,7 @@ test("serves the health endpoint, the SPA and static assets with appropriate cac
     renders: 0,
     listeners: 0,
     opusListeners: 0,
+    fire: false,
   });
 
   for (const path of [

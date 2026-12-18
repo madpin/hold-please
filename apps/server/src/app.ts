@@ -4,11 +4,12 @@ import type { Database } from "bun:sqlite";
 import { createHmac, hkdfSync } from "node:crypto";
 import { join } from "node:path";
 import {
-  canonicalSceneJSON,
+  canonicalMixJSON,
   DIRECTOR_VERSION,
-  hashScene,
+  hashMix,
+  listPresets,
   PRESETS,
-  upgradeScene,
+  upgradeAnyScene,
 } from "@hold-please/scene";
 import { type Context, Hono } from "hono";
 import { serveStatic } from "hono/bun";
@@ -34,10 +35,16 @@ import {
   validateEndpoint,
   validEndpointKey,
 } from "./llm/safe-fetch";
-import { describeScene, sharePage } from "./metadata";
+import { describeAnyScene, describeScene, sharePage } from "./metadata";
 import { createNlRoute } from "./nl/route";
 import { createLimiter } from "./rate-limit";
-import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
+import { configRoute } from "./routes/config";
+import {
+  createSceneStore,
+  readStoredScene,
+  SCENE_MAX_BYTES,
+  startRetention,
+} from "./scenes";
 import { logError, securityHeaders } from "./security";
 import { BroadcastRegistry } from "./stream/broadcast";
 import { streamScene } from "./stream/route";
@@ -69,6 +76,7 @@ type Env = {
   Variables: { body: unknown };
 };
 type Options = {
+  fire?: boolean;
   alexaEnabled?: boolean;
   alexaSkillId?: string;
   alexaVerification?: VerificationDeps;
@@ -177,6 +185,7 @@ function unsafeStaticPath(pathname: string) {
 }
 
 export function createApp({
+  fire = false,
   alexaEnabled = false,
   alexaSkillId,
   alexaVerification,
@@ -303,15 +312,24 @@ export function createApp({
         renders: broadcasts.renders,
         listeners: broadcasts.listeners,
         opusListeners: broadcasts.opusListeners,
+        fire,
       });
     } catch {
       return context.json({ ok: false, db: false }, 503);
     }
   });
 
+  app.get("/api/config", configRoute(fire));
+
+  const FIRE_PRESET_LIST = fire
+    ? listPresets().map((preset) => ({
+        ...preset,
+        blurb: describeAnyScene(preset.scene),
+      }))
+    : [];
   app.get("/api/presets", (context) => {
     context.header("Cache-Control", "public, max-age=3600");
-    return context.json({ presets: PRESET_LIST });
+    return context.json({ presets: fire ? FIRE_PRESET_LIST : PRESET_LIST });
   });
 
   function limit(
@@ -456,9 +474,9 @@ export function createApp({
       if (!input || typeof input !== "object" || Array.isArray(input)) {
         return error(context, 400, "invalid_scene", "Expected a scene object");
       }
-      let scene: ReturnType<typeof upgradeScene>;
+      let scene: ReturnType<typeof upgradeAnyScene>;
       try {
-        scene = upgradeScene(input);
+        scene = upgradeAnyScene(input);
       } catch {
         return error(
           context,
@@ -467,7 +485,17 @@ export function createApp({
           "Invalid scene JSON or schema version",
         );
       }
-      const json = canonicalSceneJSON(scene);
+      if (!fire && scene.layers.some((layer) => layer.type === "fire")) {
+        return error(
+          context,
+          400,
+          "feature_disabled",
+          "The fireplace is not enabled on this server",
+        );
+      }
+      // A rain-only mix lowers to the v1 canonical form, so v1 ids stay stable.
+      const json = canonicalMixJSON(scene);
+      const schemaVersion = (JSON.parse(json) as { v: number }).v;
       if (Buffer.byteLength(json) > SCENE_MAX_BYTES) {
         return error(
           context,
@@ -476,7 +504,12 @@ export function createApp({
           "Canonical scene exceeds 8 KB",
         );
       }
-      const saved = scenes.save(hashScene(scene), scene.v, json, scene.name);
+      const saved = scenes.save(
+        hashMix(scene),
+        schemaVersion,
+        json,
+        scene.name,
+      );
       if (!saved)
         return error(context, 503, "scene_capacity", "Scene storage is full");
       const url = `/s/${saved.id}`;
@@ -493,7 +526,7 @@ export function createApp({
     if (json === null)
       return error(context, 404, "not_found", "Scene not found");
     context.header("Cache-Control", IMMUTABLE);
-    return context.json({ id, scene: upgradeScene(json) });
+    return context.json({ id, scene: readStoredScene(json) });
   });
 
   app.post(
@@ -649,7 +682,7 @@ export function createApp({
         new Response(file, {
           headers: { "Content-Type": "text/html; charset=utf-8" },
         }),
-        upgradeScene(json),
+        readStoredScene(json),
         shareUrl(`/s/${id}`),
       ).body,
     );

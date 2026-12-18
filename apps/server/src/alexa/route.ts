@@ -40,7 +40,7 @@ export function alexaRoute(options: {
         await handleAlexa(input, {
           origin: options.origin,
           sign: options.sign,
-          load: scenes.load,
+          load: (id) => scenes.loadV1(id),
           save: (scene) =>
             scenes.save(
               hashScene(scene),
