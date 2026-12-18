@@ -1,6 +1,6 @@
 // Natural-language scene handler and shared-key quotas.
 import type { Database } from "bun:sqlite";
-import { SceneSchema } from "@hold-please/scene";
+import { type Scene, SceneSchema } from "@hold-please/scene";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { createSessionCookies } from "../llm/cookie";
@@ -58,7 +58,49 @@ export function createNlRoute(options: {
     limit(site.take("site"));
     increment.run(day);
   });
+  async function complete(
+    prompt: string,
+    base: Scene | undefined,
+    ip: string,
+    session?: ReturnType<typeof cookies.openSession>,
+    signal?: AbortSignal,
+  ) {
+    const connection =
+      session ??
+      (options.key
+        ? {
+            provider: "openrouter" as const,
+            key: options.key,
+            model: models[0],
+            mode,
+          }
+        : null);
+    if (!connection)
+      throw new NlError(
+        401,
+        "llm_not_connected",
+        "Connect OpenRouter or add an endpoint to use prompts",
+      );
+    let firstCall = true;
+    const result = await generate(prompt, base, {
+      ...options,
+      connection,
+      signal,
+      shared: !session,
+      beforeCall: session
+        ? undefined
+        : () => {
+            reserve.immediate(ip, firstCall);
+            firstCall = false;
+          },
+    });
+    if (!session && result.mode !== connection.mode) mode = result.mode;
+    return result;
+  }
   return {
+    async fallback(prompt: string, ip: string, signal: AbortSignal) {
+      return (await complete(prompt, undefined, ip, undefined, signal)).scene;
+    },
     stop() {
       fallbackIp.stop();
       site.stop();
@@ -86,37 +128,11 @@ export function createNlRoute(options: {
             "Expected a prompt of 1–500 characters and an optional scene",
           );
         const session = cookies.openSession(context.req.header("cookie"));
-        const connection =
-          session ??
-          (options.key
-            ? {
-                provider: "openrouter" as const,
-                key: options.key,
-                model: models[0],
-                mode,
-              }
-            : null);
-        if (!connection)
-          throw new NlError(
-            401,
-            "llm_not_connected",
-            "Connect OpenRouter or add an endpoint to use prompts",
-          );
-        let firstCall = true;
-        const result = await generate(
+        const result = await complete(
           parsed.data.prompt,
           parsed.data.base ?? parsed.data.scene,
-          {
-            ...options,
-            connection,
-            shared: !session,
-            beforeCall: session
-              ? undefined
-              : () => {
-                  reserve.immediate(ip, firstCall);
-                  firstCall = false;
-                },
-          },
+          ip,
+          session,
         );
         if (session && session.mode !== result.mode)
           context.header(
@@ -125,7 +141,7 @@ export function createNlRoute(options: {
               cookies.sealSession({ ...session, mode: result.mode }),
             ),
           );
-        if (!session && result.mode !== connection.mode) mode = result.mode;
+
         return context.json({
           scene: result.scene,
           clamped: result.clamped,

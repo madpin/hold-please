@@ -1,0 +1,197 @@
+{
+  "PlaySceneIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "PlaySceneIntent"
+    }
+  },
+  "DescribeSceneIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "DescribeSceneIntent",
+      "slots": {
+        "query": {
+          "value": "gentle morning rain"
+        }
+      }
+    }
+  },
+  "AMAZON.PauseIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.PauseIntent"
+    }
+  },
+  "AMAZON.ResumeIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.ResumeIntent"
+    }
+  },
+  "AMAZON.StopIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.StopIntent"
+    }
+  },
+  "AMAZON.CancelIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.CancelIntent"
+    }
+  },
+  "AMAZON.HelpIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.HelpIntent"
+    }
+  },
+  "AMAZON.FallbackIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.FallbackIntent"
+    }
+  },
+  "AMAZON.NavigateHomeIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.NavigateHomeIntent"
+    }
+  },
+  "AMAZON.NextIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.NextIntent"
+    }
+  },
+  "AMAZON.PreviousIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.PreviousIntent"
+    }
+  },
+  "AMAZON.StartOverIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.StartOverIntent"
+    }
+  },
+  "AMAZON.RepeatIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.RepeatIntent"
+    }
+  },
+  "AMAZON.LoopOnIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.LoopOnIntent"
+    }
+  },
+  "AMAZON.LoopOffIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.LoopOffIntent"
+    }
+  },
+  "AMAZON.ShuffleOnIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.ShuffleOnIntent"
+    }
+  },
+  "AMAZON.ShuffleOffIntent": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "AMAZON.ShuffleOffIntent"
+    }
+  },
+  "LaunchRequest": {
+    "type": "LaunchRequest"
+  },
+  "System.ExceptionEncountered": {
+    "type": "System.ExceptionEncountered"
+  },
+  "SessionEndedRequest": {
+    "type": "SessionEndedRequest"
+  },
+  "Unknown": {
+    "type": "Unknown"
+  },
+  "AudioPlayer.PlaybackStarted": {
+    "type": "AudioPlayer.PlaybackStarted"
+  },
+  "AudioPlayer.PlaybackStopped": {
+    "type": "AudioPlayer.PlaybackStopped"
+  },
+  "AudioPlayer.PlaybackFinished": {
+    "type": "AudioPlayer.PlaybackFinished"
+  },
+  "AudioPlayer.PlaybackFailed": {
+    "type": "AudioPlayer.PlaybackFailed"
+  },
+  "AudioPlayer.PlaybackNearlyFinished": {
+    "type": "AudioPlayer.PlaybackNearlyFinished"
+  },
+  "PlaybackController.PlayCommandIssued": {
+    "type": "PlaybackController.PlayCommandIssued"
+  },
+  "PlaybackController.PauseCommandIssued": {
+    "type": "PlaybackController.PauseCommandIssued"
+  },
+  "PlaybackController.NextCommandIssued": {
+    "type": "PlaybackController.NextCommandIssued"
+  },
+  "PlaybackController.PreviousCommandIssued": {
+    "type": "PlaybackController.PreviousCommandIssued"
+  },
+  "resolution": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "PlaySceneIntent",
+      "slots": {
+        "preset": {
+          "value": "window",
+          "resolutions": {
+            "resolutionsPerAuthority": [
+              {
+                "status": {
+                  "code": "ER_SUCCESS_MATCH"
+                },
+                "values": [
+                  {
+                    "value": {
+                      "id": "distant-thunderstorm"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "synonym": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "PlaySceneIntent",
+      "slots": {
+        "preset": {
+          "value": "Rain on a tin roof"
+        }
+      }
+    }
+  },
+  "unknownPreset": {
+    "type": "IntentRequest",
+    "intent": {
+      "name": "PlaySceneIntent",
+      "slots": {
+        "preset": {
+          "value": "desert"
+        }
+      }
+    }
+  }
+}

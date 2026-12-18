@@ -45,6 +45,7 @@ type Options = {
   endpoint?: EndpointDeps;
   timeoutMs?: number;
   shared?: boolean;
+  signal?: AbortSignal;
   beforeCall?: (mode: Mode) => void | Promise<void>;
 };
 function failure(status: number, retry: string | null, shared?: boolean) {
@@ -77,7 +78,8 @@ function failure(status: number, retry: string | null, shared?: boolean) {
 }
 async function call(options: Options, payload: Record<string, unknown>) {
   const { connection: c } = options;
-  const signal = AbortSignal.timeout(options.timeoutMs ?? NL_TIMEOUT_MS);
+  const signal =
+    options.signal ?? AbortSignal.timeout(options.timeoutMs ?? NL_TIMEOUT_MS);
   try {
     const response =
       c.provider === "custom"
@@ -169,6 +171,7 @@ export async function generate(
           }
         : {}),
     };
+    options.signal?.throwIfAborted();
     await options.beforeCall?.(mode);
     const { status, retry, text } = await call(options, payload);
     if (status < 200 || status >= 300) {

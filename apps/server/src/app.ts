@@ -16,6 +16,9 @@ import { etag } from "hono/etag";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { version } from "../package.json";
+import { streamSigner } from "./alexa/playback";
+import { alexaRoute } from "./alexa/route";
+import type { VerificationDeps } from "./alexa/verify";
 import { resolveClient } from "./client-ip";
 import { TimelineCache, timelineRequest } from "./director-timeline";
 import { createSessionCookies, SessionTooLarge } from "./llm/cookie";
@@ -36,6 +39,8 @@ import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
 import { BroadcastRegistry } from "./stream/broadcast";
 import { streamScene } from "./stream/route";
 
+const ALEXA_REQUESTS_PER_MINUTE = 600,
+  ALEXA_STREAMS_PER_MINUTE = 120;
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -62,6 +67,9 @@ type Env = {
   Variables: { body: unknown };
 };
 type Options = {
+  alexaEnabled?: boolean;
+  alexaSkillId?: string;
+  alexaVerification?: VerificationDeps;
   maxRenders?: number;
   maxListeners?: number;
   streamOpus?: boolean;
@@ -157,6 +165,9 @@ function unsafeStaticPath(pathname: string) {
 }
 
 export function createApp({
+  alexaEnabled = false,
+  alexaSkillId,
+  alexaVerification,
   maxRenders = 2,
   maxListeners = 50,
   streamOpus = true,
@@ -301,10 +312,14 @@ export function createApp({
     return context.json({ presets: PRESET_LIST });
   });
 
-  function limit(limiter: ReturnType<typeof createLimiter>, name: string) {
+  function limit(
+    limiter: ReturnType<typeof createLimiter>,
+    name: string,
+    sharedKey?: string,
+  ) {
     return async (context: Context<Env>, next: () => Promise<void>) => {
       const { key, source } = client(context);
-      const retry = limiter.take(key);
+      const retry = limiter.take(sharedKey ?? key);
       if (retry > 0) {
         console.info(
           JSON.stringify({
@@ -321,10 +336,34 @@ export function createApp({
     };
   }
 
-  app.get("/stream/:id", limit(streamLimit, "stream"), (context) =>
-    streamScene(context, scenes, broadcasts, client(context).key, streamOpus),
-  );
-
+  const signer = alexaEnabled ? streamSigner(secret) : undefined;
+  const alexaStreamLimit = alexaEnabled
+    ? createLimiter(ALEXA_STREAMS_PER_MINUTE, 60000, now)
+    : undefined;
+  app.get("/stream/:id", async (context) => {
+    const id = context.req.param("id");
+    const signed =
+      id.endsWith(".mp3") &&
+      signer?.valid(
+        id.slice(0, -4),
+        context.req.query("seed"),
+        context.req.query("sig"),
+      );
+    const admission =
+      signed && alexaStreamLimit
+        ? limit(alexaStreamLimit, "alexa_stream", "alexa")
+        : limit(streamLimit, "stream");
+    return admission(context, async () => {
+      context.res = await streamScene(
+        context,
+        scenes,
+        broadcasts,
+        signed ? "alexa" : client(context).key,
+        streamOpus,
+        !!signed,
+      );
+    });
+  });
   app.post(
     "/api/director/timeline",
     limit(timelineLimit, "timeline"),
@@ -372,6 +411,32 @@ export function createApp({
     daily: llmFallbackDaily,
     key: openrouterApiKey,
   });
+  const alexaLimit = alexaEnabled
+    ? createLimiter(ALEXA_REQUESTS_PER_MINUTE, 60000, now)
+    : undefined;
+  app.use("/alexa", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    await next();
+  });
+  if (alexaLimit && signer && alexaSkillId) {
+    const handle = alexaRoute({
+      skillId: alexaSkillId,
+      verification: { now, ...alexaVerification },
+      scenes,
+      origin: publicUrl,
+      sign: signer.sign,
+      generate: openrouterApiKey
+        ? async (ip, query, signal) => {
+            if (nlLimit.take(ip)) throw new Error("quota");
+            return nl.fallback(query, ip, signal);
+          }
+        : undefined,
+    });
+    app.post("/alexa", limit(alexaLimit, "alexa"), (c) =>
+      handle(c, client(c).key),
+    );
+  } else
+    app.post("/alexa", (c) => error(c, 404, "not_found", "Route not found"));
   app.post("/api/nl", limit(nlLimit, "nl"), (context) =>
     nl.handle(context, client(context).key),
   );
@@ -604,6 +669,8 @@ export function createApp({
   return Object.assign(app, {
     stopTimers() {
       broadcasts.stop();
+      alexaLimit?.stop();
+      alexaStreamLimit?.stop();
       streamLimit.stop();
       timelineLimit.stop();
       clearInterval(retention);

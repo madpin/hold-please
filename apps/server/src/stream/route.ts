@@ -35,6 +35,7 @@ export async function streamScene(
   broadcasts: BroadcastRegistry,
   ip: string,
   streamOpus: boolean,
+  alexa = false,
 ) {
   const requestedId = context.req.param("id") ?? "";
   const requestedFormat = context.req.query("f") ?? "mp3";
@@ -83,8 +84,12 @@ export async function streamScene(
     headers["icy-name"] = `hold-please ${scene.name.replace(/[^ -~]/gu, " ")}`
       .slice(0, 128)
       .trimEnd();
-  // Hono dispatches HEAD to GET and discards the body.
-  if (context.req.method === "HEAD") return context.body(null, 200, headers);
+  // Bun would otherwise advertise a zero Content-Length for the live stream.
+  if (context.req.method === "HEAD")
+    return context.body(null, 200, {
+      ...headers,
+      "Transfer-Encoding": "chunked",
+    });
   try {
     const body = await broadcasts.subscribe({
       id,
@@ -92,6 +97,7 @@ export async function streamScene(
       seed: seed ?? scene.seed,
       t,
       ip,
+      alexa,
       signal: context.req.raw.signal,
       sleepMin,
       format,
