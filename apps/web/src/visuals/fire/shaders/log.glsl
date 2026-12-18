@@ -104,7 +104,12 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
 }
 // Overlapping clinker nodules are shaded as individual fractured solids.
 vec4 coalBank(vec2 p,vec3 state){
-    vec4 result=vec4(0);
+    float gritBed=noise(p*vec2(27.,48.)+seed);
+    float hollow=length((p-vec2(0.,-.19))*vec2(1.02,4.35));
+    float bed=(1.-smoothstep(.76,1.04,hollow+.075*gritBed))*.96;
+    vec3 peat=vec3(.045,.027,.022)*(.68+.8*gritBed);
+    peat+=embers(state.r)*smoothstep(.37,.84,noise(p*vec2(8.,17.)+seed))*.16;
+    vec4 result=vec4(peat*bed,bed);
     for(int row=0; row<3; row++){
         float depth=float(row);
         float pitch=.127+.019*depth+.010*coal;
