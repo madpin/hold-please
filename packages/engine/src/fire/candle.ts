@@ -25,17 +25,17 @@ export function createCandle(init: FireComponentInit): FireComponent {
     y2 = 0,
     breath = 0;
   let gain = 0,
-    gainStep = 0,
-    width = 0,
     flutter = 0,
     target = 0,
     next = 0;
   return {
     gate,
     block(d) {
+      gate.target =
+        d.p.fire.housing === "candle" && d.p.fuel.gas > 0.02 ? 1 : 0;
+    },
+    render(d, bus) {
       const { burn, fire, fuel } = d.p;
-      gate.target = fire.housing === "candle" && fuel.gas > 0.02 ? 1 : 0;
-      if (!gate.active) return;
       if (d.frame >= next) {
         const draught = motion.uniform() < 0.12;
         next =
@@ -43,17 +43,15 @@ export function createCandle(init: FireComponentInit): FireComponent {
         target = draught ? -0.85 : motion.uniform() - 0.5;
       }
       flutter += flutterPole * (target - flutter);
-      const level =
+      const targetLevel =
         FIRE_CANDLE_TRIM *
         fuel.gas *
         pow(d.I, 0.7) *
         exp2(fire.size) *
         burn.hiss *
         (1 + burn.flicker * flutter);
-      gainStep = (level - gain) / BLOCK;
-      width = burn.width * 0.22;
-    },
-    render(d, bus) {
+      const gainStep = (targetLevel - gain) / BLOCK;
+      const width = burn.width * 0.22;
       let prevInput = x1,
         olderInput = x2,
         prevHiss = y1,
