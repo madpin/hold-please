@@ -293,7 +293,27 @@ const smoke = await readGate("smoke"),
   nightly = await readGate("nightly/smoke"),
   sweep = await readGate("sweep"),
   pair = await readGate("pair");
-const failures: Finding[] = [...levels.failures];
+const priorFindings: Finding[] = [
+  {
+    id: "Prior bed test: bonfire at 0.3 m",
+    check: "sample peak dBFS",
+    value: -0.54,
+    limit: "< -1",
+  },
+  {
+    id: "F3 default room, 134.8 Hz",
+    check: "narrow peak prominence dB",
+    value: 6.13,
+    limit: "approximately 6",
+  },
+  {
+    id: "F3 room at 10 and 30 m, 38.1 Hz",
+    check: "narrow peak prominence dB",
+    value: 7.7,
+    limit: "approximately 6",
+  },
+];
+const failures: Finding[] = [...levels.failures, ...priorFindings];
 for (const [id, check] of Object.entries(cpu.checks)) {
   if (!check.pass)
     failures.push({
@@ -347,6 +367,25 @@ const method =
 const documents = [
   "# F8a fireplace audio measurements\n",
   method,
+  section(
+    "Preset summary",
+    table(
+      [
+        "Preset",
+        "Median LUFS",
+        "Sample peak dBFS",
+        ...cpu.runs.map((_, i) => `CPU ${i + 1} (rainUnits)`),
+      ],
+      Object.entries(cpu.runs[0].rows)
+        .filter(([id]) => id !== "component-stress")
+        .map(([id]) => [
+          id,
+          levels.levels[id]?.median,
+          levels.levels[id]?.samplePeak,
+          ...cpu.runs.map((r) => r.rows[id].total.rainUnits),
+        ]),
+    ),
+  ),
   section(
     "Preset levels",
     table(
@@ -453,7 +492,7 @@ const documents = [
   ),
   section(
     "Prior isolated measurements",
-    "F3 measured the bonfire bed at 0.3 m at −0.54 dBFS against < −1 dBFS. The shared room return measured 6.13 dB prominence at 134.8 Hz at default distance and 7.70 dB at 38.1 Hz at 10 and 30 m against a target of approximately 6 dB. These component measurements use different conditions from the preset smoke gate.",
+    "The earlier close-distance test measured the bonfire bed at 0.3 m at −0.54 dBFS against < −1 dBFS. The shared room return measured 6.13 dB prominence at 134.8 Hz at default distance and 7.70 dB at 38.1 Hz at 10 and 30 m against a target of approximately 6 dB. These component measurements use different conditions from the preset smoke gate.",
   ),
   section(
     "Calibration findings",
@@ -470,6 +509,7 @@ save("report", {
   cpu,
   loudness: levels,
   archetypes,
+  priorFindings,
   smoke,
   nightly,
   sweep,
