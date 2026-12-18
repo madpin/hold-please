@@ -40,7 +40,7 @@ export const defaults: Required<VisualParams> = {
   forest: 0,
   meadow: 0,
   roof: 0,
-  street: 0,
+  street: 1,
 };
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a));
@@ -54,7 +54,7 @@ export function compositions(scene: Scene) {
   const plants = scene.surfaces.plants;
   const storm = smooth(0.45, 0.75, scene.rain.distance);
   const forest = smooth(0.55, 0.8, plants * scene.rain.closeness) * (1 - storm);
-  const meadow = smooth(0.5, 0.75, plants) * (1 - forest) * (1 - storm);
+  const meadow = smooth(0.5, 0.75, plants) * (1 - storm - forest);
   const rest = Math.max(0, 1 - storm - forest - meadow);
   const roof = smooth(0.5, 0.8, scene.surfaces.metal) * rest;
   // Whatever is left (including the default scene) is the night street hero.

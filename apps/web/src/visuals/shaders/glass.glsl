@@ -58,7 +58,7 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     vec3 lit=wet+warm*(.3*exp(-r*4.)+.45*exp(-r*18.));
 #ifndef LITE
     float ang=atan(bd.x,-bd.y);
-    lit+=warm*smoothstep(.55,.95,noise(vec2(ang*5.,time*.05)))*exp(-r*5.)*smoothstep(0.,-.1,bd.y)*.08;
+    lit+=warm*smoothstep(.55,.95,noise(vec2(ang*5.,time*.05)))*exp(-r*5.)*(1.-smoothstep(-.1,0.,bd.y))*.08;
 #endif
     float w=mix(.6,1.,hw/.8);
     float post=band(abs(f.x)-.85*hw,.03*w);

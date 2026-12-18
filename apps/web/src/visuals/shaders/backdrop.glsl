@@ -393,14 +393,14 @@ vec3 carView(vec2 p,float hw) {
   vec3 road=vec3(.004,.006,.009)+vec3(.5,.3,.2)*.06*exp(-z*8.);
   float dash=step(.55,fract(.5/(z+.02)-time*1.6));
   road+=vec3(.9,.8,.5)*.5*exp(-abs(p.x+.55*z)/(.0015+.008*z))*dash;
-  vec3 white=vec3(2.4,2.15,1.8), red=vec3(2.4,.08,.03), sodium=vec3(1.,.5,.18);
+  vec3 white=vec3(2.4,2.15,1.8), red=vec3(2.4,.08,.03), sodium=vec3(1.,.5,.18), lamps=vec3(0.);
   for(int k=0;k<2;k++) {
     float fk=float(k), ph=fract(time*.11+fk*.5), zz=mix(9.,.7,ph*ph);
     vec2 at=vec2(-.33/zz,line-.03/zz);
     for(int e=0;e<2;e++) {
       vec2 l=at+vec2((float(e)-.5)*.07/zz,0.);
       vec2 d=p-l;
-      c+=white*(light(d,.004+.01/zz)*.8+.35*exp(-abs(d.y)*500.)*exp(-abs(d.x)*7.));
+      lamps+=white*(light(d,.004+.01/zz)*.8+.35*exp(-abs(d.y)*500.)*exp(-abs(d.x)*7.));
       road+=white*smear(p,l.x,line,.003/zz)*.5;
     }
   }
@@ -408,16 +408,16 @@ vec3 carView(vec2 p,float hw) {
   float brake=.75+.25*smoothstep(.6,.9,noise(vec2(time*.3,4.)));
   for(int e=0;e<2;e++) {
     vec2 l=ahead+vec2((float(e)-.5)*.05,0.);
-    c+=red*light(p-l,.006)*.8*brake;
+    lamps+=red*light(p-l,.006)*.8*brake;
     road+=red*smear(p,l.x,line,.004)*.9*brake;
   }
   for(int k=0;k<4;k++) {
     float fk=float(k), ph=fract(time*.18+fk*.25), zz=mix(7.,.45,ph), side=mod(fk,2.)*2.-1.;
     vec2 at=vec2(side*.55/zz,line+.3/zz);
-    c+=sodium*light(p-at,.005+.012/zz)*.7*smoothstep(1.,.85,ph);
+    c+=sodium*light(p-at,.005+.012/zz)*.7*(1.-smoothstep(.85,1.,ph));
     road+=sodium*smear(p,at.x,line,.004/zz)*.5;
   }
-  c=mix(c,road,1.-smoothstep(line-.003,line+.002,p.y));
+  c=mix(c,road,1.-smoothstep(line-.003,line+.002,p.y))+lamps;
   c=mix(c,horizon*.3+sodium*.08,mistBank(p,line+.01,.05)*.45);
   c+=bokeh(p,line+.02,1.,.9,floor(variant*37.)+5.,1.2)*.6;
   return c;
@@ -464,9 +464,9 @@ vec3 stormView(vec2 p,float hw) {
   float mass=1.-smoothstep(-.025-.02*top,.02+.015*top,sd);
   float inner=fbm(qt*vec2(5.,6.)+3.);
   vec3 body=mix(vec3(.045,.05,.068),vec3(.3,.29,.31),smoothstep(.28,.75,q.y))*(.55+.7*inner);
-  body+=vec3(.5,.3,.2)*smoothstep(.1,-.25,q.x)*smoothstep(.3,.6,q.y)*(.3+.5*inner)*.5;
+  body+=vec3(.5,.3,.2)*(1.-smoothstep(-.25,.1,q.x))*smoothstep(.3,.6,q.y)*(.3+.5*inner)*.5;
   float edge=smoothstep(-.07,0.,sd);
-  body+=vec3(1.,.55,.3)*edge*(.35+.65*smoothstep(.1,-.3,q.x))*smoothstep(.3,.8,q.y)*.7;
+  body+=vec3(1.,.55,.3)*edge*(.35+.65*(1.-smoothstep(-.3,.1,q.x)))*smoothstep(.3,.8,q.y)*.7;
   body+=vec3(.9,.6,.45)*top*.25*(1.-edge*.5);
   body*=1.-.35*smoothstep(.55,.66,q.y)*(1.-top)*smoothstep(.1,.3,q.x);
 #ifndef LITE

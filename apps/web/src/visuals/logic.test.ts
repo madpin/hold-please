@@ -153,6 +153,13 @@ test("every preset picks its own composition; shelters keep none open-air", () =
   expect(between.storm).toBeLessThan(1);
   const sum = Object.values(between).reduce((a, b) => a + b, 0);
   expect(sum).toBeCloseTo(1, 6);
+  const crowded = compositions({
+    ...createDefaultScene(),
+    env: { ...createDefaultScene().env, space: "field" },
+    surfaces: { ...createDefaultScene().surfaces, plants: 1 },
+    rain: { ...createDefaultScene().rain, distance: 0.6, closeness: 1 },
+  });
+  expect(Object.values(crowded).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
 });
 
 test("drop scale follows the short side and ignores pixel density", () => {
