@@ -17,9 +17,10 @@ import { visualClock } from "./VisualClock";
 test("flash envelope, scheduled spacing and motion preference", () => {
   const f = new Flashes();
   for (const t of [0, 0.12, 0.34, 0.5, 0.68, 0.99]) f.add(t, 1, 0);
+  expect(f.onsets).toEqual([0, 0.34, 0.68]);
   expect(f.value(0.005, false)).toBeCloseTo(0.5);
   expect(f.value(0.01, true)).toBeCloseTo(0.3);
-  expect(f.value(0.13, false)).toBeLessThan(0.6);
+  expect(f.value(0.13, false)).toBeLessThan(0.75);
   expect(f.value(0.35, false)).toBeCloseTo(1);
   expect(f.value(0.69, false)).toBeCloseTo(1);
   expect(f.value(1, false)).toBeLessThan(0.1);

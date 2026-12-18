@@ -129,12 +129,12 @@ test("previous-bin flashes survive a split exactly at a leaking flash", () => {
 
 test("hourly lightning and gust counts follow the configured rates", () => {
   // For N = 1 + Poisson(0.8), E[N²] = Var(N) + E[N]² = 0.8 + 1.8².
-  const flashSigma = Math.sqrt((hour * 0.5 * (0.8 + 1.8 ** 2)) / 1.8);
+  const flashSigma = Math.sqrt((hour * 1 * (0.8 + 1.8 ** 2)) / 1.8);
   const expectedGusts = 5 * (hour / 60);
   for (const seed of seeds) {
     const chunk = director(sliceFor(seed), 0, hour);
     const lightning = flashes(chunk).length;
-    expect(Math.abs(lightning - hour * 0.5)).toBeLessThan(4 * flashSigma);
+    expect(Math.abs(lightning - hour * 1)).toBeLessThan(4 * flashSigma);
     expect(
       Math.abs(chunk.events.length - lightning - expectedGusts),
     ).toBeLessThan(4 * Math.sqrt(expectedGusts));
@@ -187,24 +187,27 @@ test("engine acceptance tracks effective rate and is monotonic", () => {
   ).toBe(false);
 
   const minutes = 12 * 60;
-  const parents = (minutes * 30) / 1.8;
+  const parents = (minutes * 60) / 1.8;
   for (const [rate, intensity] of [
     [1, 0.5],
     [4, 0.6],
     [8, 0.8],
     [12, 1],
+    [30, 1],
+    [60, 1],
+    [60, 0.8],
     [6, 0],
   ]) {
     const gain = Math.max(0.05, Math.min(2.5, (intensity / 0.6) ** 2));
-    const expected = minutes * rate * gain;
-    const p = (rate * gain) / 30;
+    const expected = minutes * Math.min(60, rate * gain);
+    const p = Math.min(60, rate * gain) / 60;
     // Thinning a cluster scales E[N] by p and E[N(N-1)] by p².
     const sigma = Math.sqrt(expected + parents * p * p * (2 * 0.8 + 0.8 ** 2));
     const accepted = candidates.filter((event) =>
       accept(event, rate, intensity),
     );
     expect(Math.abs(accepted.length - expected)).toBeLessThan(4 * sigma);
-    expect(accepted.every((event) => accept(event, 12, intensity))).toBe(true);
+    expect(accepted.every((event) => accept(event, 60, intensity))).toBe(true);
     expect(
       candidates.every(
         (event) =>
@@ -330,7 +333,7 @@ test("300-second timeline generation fits the runtime and JSON budgets", () => {
     `300-second timeline: ${bytes} bytes, ${average.toFixed(3)} ms average over 50 runs`,
   );
   expect(bytes).toBeGreaterThan(12000);
-  expect(bytes).toBeLessThan(40000);
+  expect(bytes).toBeLessThan(80000);
   expect(average).toBeLessThan(10);
 });
 
@@ -427,4 +430,34 @@ test("random profile agrees with cells accumulated forward across bins", () => {
       );
     }
   }
+});
+
+test("rates up to 12 keep the former strikes per minute, and 60 caps at 60", () => {
+  const scene = createDefaultScene(42);
+  const accepted = (rate: number, intensity: number, chunks: number) => {
+    let total = 0;
+    for (let i = 0; i < chunks; i++)
+      for (const event of flashes(director(directorSlice(scene), i * 300, 300)))
+        if (
+          acceptStrike(
+            event,
+            { ...scene, thunder: { ...scene.thunder, rate } },
+            intensity,
+          )
+        )
+          total++;
+    return total / (chunks * 5);
+  };
+  // 24 chunks of 5 minutes; strikes/min = rate x gain (0.6 intensity is unity).
+  for (const rate of [3, 6, 12])
+    expect(Math.abs(accepted(rate, 0.6, 24) - rate)).toBeLessThan(
+      0.25 * rate + 0.5,
+    );
+  const capped = accepted(60, 1, 24);
+  expect(capped).toBeLessThanOrEqual(65);
+  expect(capped).toBeGreaterThan(50);
+});
+
+test("the director version is 3", () => {
+  expect(DIRECTOR_VERSION).toBe(3);
 });

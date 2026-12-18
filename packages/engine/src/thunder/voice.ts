@@ -13,6 +13,7 @@ export class ThunderVoice {
   life = 0;
   age = 0;
   last = 0;
+  fadeAge = 0;
   private readonly rng = new Rng(0);
   private readonly bins = new Float64Array(403);
   private readonly starts = new Uint32Array(192);
@@ -36,6 +37,10 @@ export class ThunderVoice {
   private c = 0;
   private env = 0;
   private ratio = 1;
+  /** Current envelope times level: how loud the voice is right now. */
+  get loudness() {
+    return this.env * this.level;
+  }
   private brown = 0;
   private air = 0;
   private alpha = 0;
@@ -54,6 +59,7 @@ export class ThunderVoice {
     const rate = this.rate;
     this.bins.fill(0);
     this.pulses = this.started = this.ended = this.age = 0;
+    this.env = 0;
     this.wave =
       this.slope =
       this.last =

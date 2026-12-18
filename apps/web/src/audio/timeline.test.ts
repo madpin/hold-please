@@ -199,3 +199,8 @@ test("a scheduled lightning event precedes rendered thunder by the resolved dela
     ).toBeLessThan(0.02);
   }
 });
+
+test("chunks carry director version 3", () => {
+  const chunk = director(directorSlice(createDefaultScene(42)), 0, 300);
+  expect(chunk.dv).toBe(3);
+});

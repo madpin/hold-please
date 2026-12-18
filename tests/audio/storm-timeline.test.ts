@@ -16,7 +16,8 @@ const flash = {
   t: 0.1,
   seed: 3,
   z: 0,
-  u: 0.15,
+  // Accepted below strikes/min / 60: the former 0.15 under the 30/min density.
+  u: 0.075,
   beta: 0.5,
   bearing: 0,
   strokes: 1,

@@ -5,7 +5,7 @@ import { hash, Rng } from "../../engine/src/dsp/rng";
 import { sha256Hex } from "./canonical";
 import type { Scene } from "./model";
 
-export const DIRECTOR_VERSION = 2;
+export const DIRECTOR_VERSION = 3;
 
 export type DirectorSlice = { seed: number } & Pick<
   Scene["director"],
@@ -92,7 +92,9 @@ function poisson(rng: Rng, limit: number): number {
   return count;
 }
 
-const PARENT_LIMIT = exp2((-BIN_SECONDS * 0.5) / (1.8 * LN2));
+// Candidates arrive at the thunder.rate maximum: 60 per minute, 1.8 per cluster.
+const CANDIDATES_PER_SECOND = 1;
+const PARENT_LIMIT = exp2((-BIN_SECONDS * CANDIDATES_PER_SECOND) / (1.8 * LN2));
 const CLUSTER_LIMIT = exp2(-0.8 / LN2);
 const STROKE_LIMIT = exp2(-2 / LN2);
 const GUST_LIMIT = exp2(-5 / LN2);

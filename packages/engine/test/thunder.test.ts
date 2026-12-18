@@ -45,7 +45,7 @@ test("an hour of thinning is monotonic and follows intensity", () => {
       }
       expect(acceptStrike(c, off, intensity)).toBe(false);
     }
-    const p = effectiveThunderRate(scene, intensity / 0.6) / 30;
+    const p = effectiveThunderRate(scene, intensity / 0.6) / 60;
     expect(Math.abs(count - 1800 * p)).toBeLessThan(
       4 * Math.sqrt(1800 * p * (1 - p)),
     );

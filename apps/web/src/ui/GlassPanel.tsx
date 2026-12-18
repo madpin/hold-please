@@ -13,7 +13,14 @@ import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
 import { chrome, toggleChrome } from "../state/chrome";
 import { player, prefer } from "../state/store";
-import { quantity, sliderValue } from "../units";
+import {
+  nextRate,
+  positionToRate,
+  quantity,
+  RATE_STEPS,
+  rateToPosition,
+  sliderValue,
+} from "../units";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
 import { LlmConnect } from "./LlmConnect";
@@ -262,6 +269,7 @@ export function GlassPanel() {
                             />
                           </label>
                         );
+                      const isRate = path === "thunder.rate";
                       const slider = (
                         <Slider
                           key={path}
@@ -270,18 +278,35 @@ export function GlassPanel() {
                               ? "Rate setting"
                               : param.label
                           }
-                          min={param.min}
-                          max={param.max}
-                          step={param.integer ? 1 : 0.01}
-                          initial={
-                            typeof param.default === "number"
-                              ? param.default
-                              : 0
+                          min={isRate ? 0 : param.min}
+                          max={isRate ? 1 : param.max}
+                          step={
+                            isRate ? 1 / RATE_STEPS : param.integer ? 1 : 0.01
                           }
-                          value={value}
+                          initial={
+                            isRate
+                              ? rateToPosition(Number(param.default))
+                              : typeof param.default === "number"
+                                ? param.default
+                                : 0
+                          }
+                          value={isRate ? rateToPosition(value) : value}
                           text={sliderValue(path, value, param.unit)}
                           vertical={name === "Surfaces"}
-                          onChange={(v) => setValue(path, v)}
+                          onChange={(v) => {
+                            if (!isRate) return setValue(path, v);
+                            let next = positionToRate(v);
+                            const pos = rateToPosition(value);
+                            // An arrow key moves one step, which the snap can round back to the
+                            // same rate; step to the neighbouring rate so the keyboard never sticks.
+                            if (
+                              next === value &&
+                              v !== pos &&
+                              Math.abs(v - pos) <= 1.5 / RATE_STEPS + 1e-9
+                            )
+                              next = nextRate(value, v - pos);
+                            setValue(path, next);
+                          }}
                         />
                       );
                       if (path === "thunder.rate")

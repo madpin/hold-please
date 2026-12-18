@@ -94,7 +94,6 @@ test("overlapping strike sweeps remain bounded and chunk-invariant", () => {
       expect(e.offerStrike(c)).toBe(true);
     }
   }
-  expect(a.triggerStrike(candidate)).toBe(false);
   a.render(l, r, frames);
   for (let j = 0; j < frames; j += 317) {
     const n = Math.min(317, frames - j);
@@ -116,6 +115,13 @@ test("overlapping strike sweeps remain bounded and chunk-invariant", () => {
     expect(peak).toBeLessThanOrEqual(10 ** (-0.5 / 20));
     expect(jump).toBeLessThan(0.65);
   }
+});
+test("pending flashes are bounded at 64 and a full pool rejects the next strike", () => {
+  const e = new Engine({ sampleRate: rate, seed: 1 });
+  e.setScene(createDefaultScene(1));
+  for (let i = 0; i < 64; i++)
+    expect(e.triggerStrike({ ...candidate, seed: i }, 10 + i)).toBe(true);
+  expect(e.triggerStrike(candidate, 80)).toBe(false);
 });
 test("active rendering reuses channel buffers and bounded heap", () => {
   const e = new Engine({ sampleRate: rate, seed: 1 }),

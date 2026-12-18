@@ -30,7 +30,34 @@ export function sliderValue(path: ParameterPath, value: number, unit: string) {
   return quantity(value, "%");
 }
 
-const { distance } = PARAMS.thunder;
+const { distance, rate } = PARAMS.thunder;
+const RATE_MAX = rate.max;
+
+/** Thunder rate slider: position 0..1 maps to rate = max·p², so low rates keep fine control. */
+export function rateToPosition(value: number) {
+  return Math.sqrt(Math.min(RATE_MAX, Math.max(0, value)) / RATE_MAX);
+}
+export function positionToRate(position: number) {
+  const p = Math.min(1, Math.max(0, position));
+  const raw = RATE_MAX * p * p;
+  const grid = raw < 2 ? 0.1 : raw < 12 ? 0.5 : 1;
+  return Math.min(RATE_MAX, Number((Math.round(raw / grid) * grid).toFixed(1)));
+}
+/** The next snapped rate up (dir > 0) or down, for a keyboard step that the snap would swallow. */
+export function nextRate(value: number, dir: number) {
+  const up = dir > 0;
+  const grid = (up ? value < 2 : value <= 2)
+    ? 0.1
+    : (up ? value < 12 : value <= 12)
+      ? 0.5
+      : 1;
+  return Math.min(
+    RATE_MAX,
+    Math.max(0, Number((value + (up ? grid : -grid)).toFixed(1))),
+  );
+}
+/** Resolution of the thunder rate slider. */
+export const RATE_STEPS = 1000;
 const LOG_SPAN = Math.log(distance.max / distance.min);
 
 /** Resolution of the thunder range slider. */

@@ -105,3 +105,10 @@ test("isolates descriptions and the current scene from system instructions", () 
     currentScene: { name: base.name },
   });
 });
+
+test("system prompt documents the 0 to 60 strikes/min thunder rate", () => {
+  const system = JSON.stringify(messages("a violent storm")[0]);
+  expect(system).toContain("0 to 60");
+  expect(system).toContain("45 to 60");
+  expect(system).toContain("around 30");
+});
