@@ -168,6 +168,10 @@ for (const preset of listPresets()) {
               ? -20
               : -17;
         expect(Math.sign(measured - target)).toBe(Math.sign(baseline - target));
+        // Allow 0.01 LU for cross-platform arithmetic and the rounded baseline.
+        expect(Math.abs(measured - target)).toBeLessThanOrEqual(
+          Math.abs(baseline - target) + 0.01,
+        );
       }
     }
   }, 30_000);
