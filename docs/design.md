@@ -1341,6 +1341,21 @@ Memory above two broadcasts and the Opus footprint are not measured (T9). Becaus
 11. **Blind A/B, Opus vs MP3 on rendered rain.** Render 60 s of rain with thunder through `bun run render` to WAV, encode it with Opus at 64, 80 and 96 kbps and MP3 at 128 and 160 kbps (the encoders from 8.4, or `ffmpeg` with `libopus` and `libmp3lame`), and listen blind on headphones and a phone speaker, with a spectrogram check of the rain hiss above 10 kHz. Opus at 80 kbps must not be audibly worse than MP3 at 128 kbps. If it is, raise the Opus bitrate to 96 kbps, and if it still is, the Opus tier is dropped. If MP3 at 128 kbps sounds swishy, the MP3 rate goes to 160 kbps.
 12. **Real iPhone, lock screen.** On a physical iPhone, play the MP3 stream in Safari, lock the screen, and check that playback continues and that the lock-screen controls work (J10b). Repeat with the Opus stream on iOS 18.4 or later, and check that an older iOS gets MP3 (J10c, T13).
 
+### 13.1 Load test (J12, 2026-12-18)
+
+Run against production (Cloudflare in front, one app container limited to 1 CPU and 256 MiB) with `tools/load-test.ts`, from the laptop and from the Dokploy host as a second source IP, because one IP may hold only 4 listeners. Raw results are not committed; the numbers are recorded here.
+
+| Measure | Result |
+|---|---|
+| Page and API traffic | 5 request classes at about 300 requests/min in total (page, `/healthz`, presets, scene read, share page, timeline), 5xx 0, unexpected 429 0, network errors 0 |
+| Latency, all classes | p50 29–36 ms, p95 107–119 ms, p99 123–324 ms (laptop to Cloudflare to Dublin) |
+| Streams | 8 broadcasts open at once (6 MP3, 2 Opus), all real-time: MP3 15,980–16,027 B/s against 16,000, Opus 10,350–10,390 B/s against 10,000 |
+| Capacity | With 8 of 8 renders busy the 9th broadcast got `503 at_capacity` with `Retry-After: 30`; `/healthz` stayed 200 throughout (max 120 ms) |
+| Rate limits | Scene save bucket (20/hour/IP) returned 429 with `Retry-After`; the 4-listener and 10-connections/minute per-IP caps clamped the tool from the laptop |
+| Container with 8 streams | CPU mean 38%, p95 44%, peak 67% of one core; memory 51 MiB idle, 65 MiB peak, of 256 MiB |
+
+Not run: the 500 requests/second timeline burst. Production sits behind Cloudflare with one shared core, so a burst would test the CDN's patience, not the server; the tool supports it against a local container (`--spoof-ips`, `--burst-rps`).
+
 ## 14. Alternatives, rollout and rollback
 
 ### 14.1 Alternatives considered
