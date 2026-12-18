@@ -54,6 +54,7 @@ function useTabIndicator(list: RefObject<HTMLDivElement | null>, key: string) {
         el.scrollTo({ left: el.scrollLeft > start ? start : end });
     }
     place();
+    void document.fonts?.ready.then(place);
     const observer = new ResizeObserver(place);
     observer.observe(el);
     return () => observer.disconnect();
