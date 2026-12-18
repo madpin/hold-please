@@ -174,6 +174,7 @@ const createParticles: CreatePass = (gl, sources) => {
       const localTime = ((time % 16) + 16) % 16;
       gl.uniform1f(loc("localTime"), localTime);
       gl.uniform1f(loc("burn"), uniforms.burn);
+      gl.uniform1f(loc("projection"), uniforms.projection);
       gl.uniform1f(loc("size"), uniforms.fire.size);
       gl.uniform1f(loc("gust"), uniforms.gust);
       gl.uniform2f(loc("viewport"), w, h);
@@ -190,7 +191,7 @@ const createParticles: CreatePass = (gl, sources) => {
       gl.uniform1i(loc("spark"), 0);
       gl.uniform1f(
         loc("activity"),
-        uniforms.wood * uniforms.look.sparks * (0.23 + 0.77 * uniforms.burn),
+        uniforms.wood * uniforms.look.sparks * Math.sqrt(uniforms.burn),
       );
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, embers);
       instances(ambient, 200);

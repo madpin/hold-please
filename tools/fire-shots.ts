@@ -17,6 +17,10 @@ const { values } = parseArgs({
     w: { type: "string", default: "640" },
     h: { type: "string", default: "360" },
     tier: { type: "string", default: "2" },
+    stage: { type: "string" },
+    distance: { type: "string" },
+    gpu: { type: "boolean" },
+    bench: { type: "boolean" },
     burn: { type: "string" },
     size: { type: "string" },
     fuel: { type: "string" },
@@ -91,7 +95,7 @@ try {
     [
       chrome,
       "--headless=new",
-      "--use-angle=swiftshader",
+      values.gpu ? "--use-angle=metal" : "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
       "--disable-background-networking",
       "--no-first-run",
@@ -204,7 +208,7 @@ try {
     panel: "0",
     quality: values.tier,
   }).toString();
-  for (const key of ["burn", "size", "fuel"] as const)
+  for (const key of ["burn", "size", "fuel", "distance", "stage"] as const)
     if (values[key] !== undefined) url.searchParams.set(key, values[key]);
   await call("Page.navigate", { url: url.href });
   await until(async () => {
@@ -216,6 +220,35 @@ try {
     );
   });
   await Bun.sleep(2300);
+  const benchmark = values.bench
+    ? await evaluate(`(async()=>{
+      const gl = document.querySelector("canvas").getContext("webgl2");
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      const renderer = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+      const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+      if (!timer) return { renderer, gpuMedianMs: null, gpuP95Ms: null };
+      const queries = [];
+      for (let i = 0; i < 40; i++) {
+        await new Promise(requestAnimationFrame);
+        const query = gl.createQuery();
+        gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+        window.__fireShot(${time} + i / 30);
+        gl.endQuery(timer.TIME_ELAPSED_EXT);
+        queries.push(query);
+      }
+      const elapsed = [];
+      for (const query of queries) {
+        while (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+          await new Promise(requestAnimationFrame);
+        }
+        elapsed.push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(query);
+      }
+      if (gl.getParameter(timer.GPU_DISJOINT_EXT)) throw Error("GPU timer disjoint");
+      const samples = elapsed.slice(8).sort((a, b) => a - b);
+      return { renderer, gpuMedianMs: samples[16], gpuP95Ms: samples[30] };
+  })()`)
+    : undefined;
   const frames: string[] = [];
   let stats: unknown;
   for (let i = 0; i < (values.sheet ? 10 : 1); i++) {
@@ -243,12 +276,13 @@ try {
   mkdirSync(out, { recursive: true });
   const file = join(
     out,
-    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}-tier${tier}${values.burn || values.size || values.fuel ? `-${width}x${height}` : ""}${values.sheet ? "-sheet" : ""}.png`,
+    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}${values.distance ? `-d${values.distance}` : ""}${values.stage ? `-${values.stage}` : ""}-tier${tier}${values.burn || values.size || values.fuel ? `-${width}x${height}` : ""}${values.sheet ? "-sheet" : ""}.png`,
   );
   await Bun.write(file, png);
   console.log(
     JSON.stringify({
       file,
+      benchmark,
       sha256: createHash("sha256").update(png).digest("hex"),
       stats,
       errors,

@@ -67,7 +67,7 @@ void main(){
 }
 #else
 uniform sampler2D room,logs,flame,smoke,particles;
-uniform float illumination,bedSpan;
+uniform float illumination,bedSpan,hearthScale;
 uniform vec2 dimensions,lightPos;
 uniform bool fallbackHearth;
 float hash(vec2 p){
@@ -105,11 +105,18 @@ vec3 grate(vec3 base,vec2 p){
 vec3 over(vec3 base, vec4 layer){return base*(1.-layer.a)+layer.rgb;}
 void main(){
     vec3 c=texture(room,uv).rgb*illumination;
+    vec3 background=c;
     c=over(c,texture(logs,uv));
     c=over(c,texture(flame,uv));
     if(fallbackHearth) c=grate(c,(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan));
     c=over(c,texture(smoke,uv));
     c=over(c,texture(particles,uv));
+    if(hearthScale>0.){
+        vec2 p=(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*hearthScale);
+        float arch=length(vec2(p.x,1.21*max(0.,p.y-.105)))-.232;
+        float jamb=smoothstep(-.006,.002,arch)*smoothstep(.035,.12,p.y);
+        c=mix(c,background,jamb);
+    }
     // Stochastic rounding before RGBA8 storage preserves the dark toe.
     color=vec4(c+(hash(gl_FragCoord.xy)-.5)/255.,1.);
 }

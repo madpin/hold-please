@@ -54,7 +54,9 @@ const createLogs: CreatePass = (gl, sources) => {
         u.fire.size,
         u.logRadius,
         u.fuel.coal,
-        u.fire.intensity,
+        u.projection,
+        u.heat,
+        u.mass,
       ].join(",");
       if (key === previous && !frame.events.length) return;
       if (!logs.use() || !heat.use()) return;
@@ -77,7 +79,7 @@ const createLogs: CreatePass = (gl, sources) => {
         0.25 + 0.21 * u.fire.size,
         (w / short) * (0.92 * Math.min(x, 1 - x) + 0.03),
       );
-      gl.uniform1f(logs.loc("span"), span);
+      gl.uniform1f(logs.loc("span"), span * u.projection * 0.75);
       gl.uniform1f(logs.loc("radius"), 0.084 + 0.25 * u.logRadius);
       gl.uniform1f(logs.loc("mass"), u.mass);
       gl.uniform1f(logs.loc("coal"), u.fuel.coal);

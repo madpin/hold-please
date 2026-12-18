@@ -71,12 +71,12 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
     float mantle=smoothstep(.22,.74,woody+.18*grain);
     float reflecting=.32+.68*state.r;
     vec3 char=vec3(.035,.032,.031)*(1.+fibreTip);
-    vec3 splitWood=vec3(.19,.109,.068)*(.6+.65*grain+.40*fibreTip);
+    vec3 splitWood=mix(vec3(.33,.19,.094),vec3(.19,.109,.068),state.g)*(.6+.65*grain+.40*fibreTip);
     vec3 wood=mix(char,splitWood,mantle*(1.-state.g*.6));
     float dust=state.b*smoothstep(.28,.65,grain+.25*fibreTip);
-    wood+=dust*vec3(.47,.42,.38);
+    wood+=dust*vec3(.19,.16,.13)*smoothstep(.4,.8,woody);
     wood*=vec3(.32,.43,.58)+key*reflecting*vec3(3.9,2.1,1.08);
-    wood*=1.-.56*fissure;
+    wood*= (.26+.74*grain*grain)*(1.-.85*fissure);
     wood+=reflecting*vec3(.23,.095,.03)*pow(max(0.,normalY),4.)*(.25+.75*fibreTip);
     float contact=pow(max(0.,-normalY),2.6)*state.r;
     wood+=vec3(.23,.050,.009)*contact*(.45+.7*woody);
@@ -84,7 +84,7 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
     float breach=smoothstep(.42,.81,pocket+.22*lift);
     float hot=state.r*clamp(.24+.78*breach+.20*abs(sy),0.,1.15);
     float split=smoothstep(.53,.87,noise(strands*vec2(.45,1.3)+id));
-    wood+=embers(hot)*breach*(fissure*.40*split+.31*split*smoothstep(.58,.88,grain));
+    wood+=embers(hot)*breach*(fissure*(.34+1.62*smoothstep(.38,.72,grain))+.17*split*smoothstep(.58,.88,grain));
     // A chipped outer rind frames the oblique split end and its radial checks.
     vec2 end=vec2((q.x-len)*1.65,q.y)/taper;
     float er=length(end);
@@ -141,12 +141,12 @@ vec4 coalBank(vec2 p,vec3 state){
             float diffuse=clamp(.3-lateral*.29+vertical*.69,.09,.98);
             float pulsing=state.r*(.68+.56*hash(id+28.));
             float ash=state.b*(.4+1.2*roll)*smoothstep(.29,.72,crag+v.y*.34);
-            vec3 crust=vec3(.063,.048,.045)*(.45+grit+crag*.3)+vec3(.47,.39,.33)*ash;
+            vec3 crust=vec3(.063,.048,.045)*(.45+grit+crag*.3)+vec3(.22,.19,.16)*ash*smoothstep(.45,.72,grit);
             vec3 mineral=crust*(vec3(.55,.65,.82)+diffuse*vec3(2.4,1.3,.73));
             // Broad hot interiors break through the shell in isolated pockets.
             float exposed=smoothstep(.48,.84,noise(v*2.7+id)+.14*roll-.20*v.y);
             float lobe=clamp(.64+roll*.41-.19*v.y+.2*(grit-.5),0.,1.);
-            mineral+=embers(pulsing*lobe)*exposed*(.19+.57*roll);
+            mineral+=embers(pulsing*lobe)*exposed*(.26+.80*roll);
             if(roll>.64){
                 vec3 fracture=plates(v*vec2(.52,1.13)+id*.8+crag*.78);
                 mineral+=embers(pulsing)*exposed*(1.-smoothstep(.015,.13,fracture.z))*.72;
@@ -162,7 +162,7 @@ void main() {
     vec3 state=texture(lifecycle,p/vec2(2.32,.95)+vec2(.5,.6)).rgb;
     vec4 result=coalBank(p,state);
     if(coal<1.){
-        float r=radius*(.68+.32*mass);
+        float r=radius*(.18+.82*sqrt(mass));
         for(int i=0;i<3;i++){
             vec2 a,b;
             if(i==0){a=vec2(-.83,-.12);b=vec2(.22,.115);}

@@ -62,6 +62,16 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     if (!tier || lost || dead) return;
     const time = clock();
     const uniforms = fireParams(params, curves, time);
+    const currentEvents = events.sample(time);
+    for (const e of currentEvents) {
+      if (e.kind !== "collapse") continue;
+      const age = time - e.at;
+      const transient =
+        e.amp *
+        (0.34 * Math.exp(-((age - 0.37) ** 2) / 0.025) -
+          0.65 * Math.exp(-age * 12));
+      uniforms.flameScale *= 1 + transient;
+    }
     if (!gl) {
       fallback(canvas, uniforms.clear);
       return;
@@ -71,9 +81,17 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     gl.clearColor(...uniforms.clear, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const room: Room = rooms[params.room.kind];
-    const housing: Housing = housingFor(params);
+    let housing: Housing = housingFor(params);
+    if (housing.surround === "hearth" && canvas.width < canvas.height) {
+      uniforms.projection *= Math.min(1.27, canvas.height / canvas.width);
+      housing = {
+        ...housing,
+        light: [0.48, 0.42, housing.light[2]],
+        camera: [0.48, 0.5, housing.camera[2]],
+      };
+    }
     const frame: Frame = {
-      events: events.sample(time),
+      events: currentEvents,
       textures,
       time,
       seed: opts.seed ?? 1,
@@ -85,6 +103,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       reducedMotion: opts.reducedMotion ?? motion.matches,
     };
     for (const name of housing.passes) {
+      if (name === "haze" && (tier !== 2 || frame.reducedMotion)) {
+        textures.delete("haze");
+        continue;
+      }
       const factory =
         housing.factories?.[name] ??
         (name === "room" ? room.create : factories[name]);

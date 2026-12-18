@@ -7,6 +7,7 @@ layout(location=0) in vec2 corner;
 layout(location=1) in vec4 randoms;
 layout(location=2) in vec4 birth;
 uniform vec2 viewport, source;
+uniform float projection;
 uniform float localTime, burn, size, gust, activity;
 uniform bool spark, reduced, burst;
 out vec2 across;
@@ -32,7 +33,7 @@ vec2 trajectory(float t) {
 }
 
 void main() {
-    float t = burst ? localTime-birth.x : mod(localTime+birth.x,16.);
+    float t = burst ? localTime-birth.x : mod(localTime+birth.x,8.);
     if (reduced) t *= .38;
     float life = spark ? .48+.7*randoms.z : 1.7+2.7*randoms.z;
     across = corner;
@@ -44,15 +45,16 @@ void main() {
     vec2 delta = trajectory(t);
     float scale=.58+.62*size;
     vec2 origin=vec2(birth.y*.31,-.009+.018*randoms.y);
-    vec2 center=source+(origin+delta)*scale*min(viewport.x,viewport.y)/viewport;
+    vec2 center=source+(origin+delta)*scale*projection*.74*min(viewport.x,viewport.y)/viewport;
     vec2 dir=normalize(trajectory(t+.008)-delta+vec2(0.,.00001));
     float pixelScale=clamp(min(viewport.x,viewport.y)/720.,.55,2.);
     float radius=(spark ? .94+1.05*randoms.w : 1.05+1.7*pow(randoms.w,2.))*pixelScale;
-    float trail=(spark && !reduced) ? (2.1+3.1*randoms.y)*(1.-age) : 0.;
+    radius*=mix(1.,3.7,smoothstep(1.4,2.7,projection)*smoothstep(.76,.98,randoms.w));
+    float trail=(spark && !reduced) ? (2.7+4.5*randoms.y)*(1.-age) : 0.;
     vec2 pixelOffset=vec2(-dir.y,dir.x)*radius*corner.x+dir*(radius+trail*pixelScale)*corner.y;
     gl_Position=vec4((center+pixelOffset/viewport)*2.-1.,0.,1.);
     heat=(1.-.78*age)*(.72+.28*randoms.w);
-    float ignition=burst ? min(1.,sqrt(activity)*1.6) : smoothstep(0.,.16,1.1*sqrt(activity)-birth.w);
+    float ignition=burst ? min(1.,sqrt(activity)*1.6) : smoothstep(0.,.16,1.8*sqrt(activity)-birth.w);
     opacity=ignition*(.60+.40*birth.z)*
         smoothstep(0.,.045,t)*(1.-smoothstep(.63,1.,age));
 }

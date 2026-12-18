@@ -10,6 +10,8 @@ import {
   woodFraction,
 } from "@hold-please/scene";
 
+import { hearthScale } from "./types/hearth";
+
 function sample(points: FireCurve | undefined, t: number, fallback: number) {
   if (!points?.length) return fallback;
   let previous = points[0];
@@ -40,6 +42,7 @@ export function fireParams(
     brightness * (0.09 + 0.35 * fuel.gas),
   ] as const;
   return {
+    projection: fire.housing === "hearth" ? hearthScale(fire.distance) : 1,
     fire,
     fuel,
     room,

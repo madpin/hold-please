@@ -171,7 +171,12 @@ const createComposite: CreatePass = (gl, sources) => {
       scene.bind(w, h);
       gl.uniform1f(compose.loc("illumination"), illumination);
       gl.uniform1i(compose.loc("fallbackHearth"), Number(fallbackHearth));
-      if (fallbackHearth) {
+      const recessed = !fallbackHearth && frame.housing.surround === "hearth";
+      gl.uniform1f(
+        compose.loc("hearthScale"),
+        recessed ? uniforms.projection : 0,
+      );
+      if (fallbackHearth || recessed) {
         const [x, y] = frame.housing.light;
         gl.uniform2f(compose.loc("lightPos"), x, y);
         gl.uniform2f(compose.loc("dimensions"), w, h);
@@ -329,7 +334,11 @@ function layer(name: "flame" | "smoke"): CreatePass {
           frame.housing.light[0],
           frame.housing.light[1],
         );
-        gl.uniform2f(shader.loc("extent"), bedWidth, reach);
+        gl.uniform2f(
+          shader.loc("extent"),
+          bedWidth * u.projection * 0.75,
+          reach * u.projection * (0.3 + 0.6 * Math.sqrt(u.burn)),
+        );
         gl.uniform1i(
           shader.loc("full"),
           Number(frame.tier === 2 && !frame.reducedMotion),

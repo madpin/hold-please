@@ -131,7 +131,12 @@ const create: CreatePass = (gl, sources) => {
         locations.aspect,
         gl.drawingBufferWidth / gl.drawingBufferHeight,
       );
-      gl.uniform3f(locations.camera, ...housing.camera);
+      gl.uniform3f(
+        locations.camera,
+        housing.camera[0],
+        housing.camera[1],
+        housing.camera[2] / uniforms.projection,
+      );
       gl.uniform3f(locations.origin, ...housing.light);
       gl.uniform2f(locations.light, light.x, light.y);
       gl.uniform1f(
@@ -156,7 +161,7 @@ const create: CreatePass = (gl, sources) => {
   };
 };
 export default {
-  layers: ["wall", "hearth", "atmosphere", "chair"],
+  layers: ["wall", "hearth", "atmosphere", "ledge"],
   reflectance: [0.2, 0.14, 0.1],
   create,
 } satisfies Room;
