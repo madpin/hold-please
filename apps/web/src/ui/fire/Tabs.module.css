@@ -1,0 +1,105 @@
+.tab {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.faders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 16px;
+}
+.fuel {
+  position: relative;
+  min-width: 0;
+}
+.blended {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  color: var(--mint);
+  font-size: 12px;
+  font-weight: 650;
+}
+.actions {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.actions .toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 14px;
+  gap: 8px;
+  color: var(--ink);
+  border-radius: 999px;
+  background: #ffffff08;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out;
+}
+.toggle:hover,
+.toggle[aria-pressed="true"] {
+  border-color: var(--mint);
+}
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  width: 23px;
+  height: 14px;
+  padding-inline: 2px;
+  border: 1px solid currentColor;
+  border-radius: 99px;
+}
+.indicator::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.toggle[aria-pressed="true"] .indicator {
+  justify-content: flex-end;
+  color: var(--mint);
+}
+.toggle:focus-visible {
+  outline: 2px solid var(--mint-hi);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toggle {
+    transition: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .actions,
+  .toggle {
+    border-color: currentColor;
+  }
+}
+@media (forced-colors: active) {
+  .indicator::before {
+    background: ButtonText;
+  }
+}
+@media (max-width: 360px) {
+  .faders {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.inlineIntensity:empty {
+  display: none;
+}
+.environment {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
