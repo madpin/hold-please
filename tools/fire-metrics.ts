@@ -59,7 +59,7 @@ export const THRESHOLDS = {
   repetition: {
     band: [1, 50],
     lagRange: [0.1, 60],
-    minOverlapSec: 1,
+    minOverlapSec: 5,
     peak: 0.3,
     windowSec: 5,
     cross: 0.2,
@@ -1264,7 +1264,7 @@ function measuredEvents(x: Pcm) {
 export function eventTimingPeak(
   times: number[],
   seconds: number,
-  minOverlapSec = 1,
+  minOverlapSec = THRESHOLDS.repetition.minOverlapSec,
 ) {
   const rate = 100,
     counts = new Float64Array(seconds * rate);
@@ -1313,7 +1313,7 @@ function presetSignalChecks(
     signal,
     SAMPLE_RATE,
     FIRE_ARCHETYPES[id],
-    THRESHOLDS.repetition.windowSec,
+    THRESHOLDS.repetition.minOverlapSec,
   );
   const events = measuredEvents(x);
   if (scheduled !== null) {
@@ -1330,7 +1330,7 @@ function presetSignalChecks(
   const repeat = eventTimingPeak(
     events,
     seconds,
-    THRESHOLDS.repetition.windowSec,
+    THRESHOLDS.repetition.minOverlapSec,
   );
   const foley = FIRE_PRESETS[id].layers[0].params.foley;
   const periodicFoley = foley.clock > 0 || foley.kettle > 0;
