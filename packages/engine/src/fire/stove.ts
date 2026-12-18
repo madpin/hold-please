@@ -82,7 +82,7 @@ export function createStove(init: FireComponentInit): FireComponent {
       if (!quality || d.d.metal <= 0) {
         gate.target = 0;
         if (!gate.active) return;
-        probability = ventGain = 0;
+        probability = ventGain = slope = 0;
         temperature = Number.NaN;
         return;
       }
@@ -154,9 +154,10 @@ export function createStove(init: FireComponentInit): FireComponent {
         !cavityBand &&
         !closed &&
         d.p.fire.housing !== "sauna"
-      )
+      ) {
+        if (!gate.active) high = low = 0;
         return;
-      else ring.fill(0);
+      } else ring.fill(0);
       let shut = previousClosed;
       const step = (closed - shut) / BLOCK;
       for (let i = 0; i < BLOCK; i++) {
