@@ -6,7 +6,7 @@ import { ImpactBank, IronTicks } from "./poker";
 
 export class Steam extends ImpactBank {
   constructor(rate: number, rng: Rng) {
-    super(rng, 0.08);
+    super(rng);
     const hiss = new Biquad();
     hiss.configure("bandpass", rate, 5400, 0.9);
     const ticks = new IronTicks(rate, rng);

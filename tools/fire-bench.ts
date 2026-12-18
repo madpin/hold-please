@@ -11,6 +11,7 @@ import { Gate } from "../packages/engine/src/fire/gate";
 import { FIRE_BASE } from "../packages/engine/src/fire/ids";
 import { ModalBank } from "../packages/engine/src/fire/modal";
 import {
+  ComponentSchedule,
   FIRE_COMPONENTS,
   type FireComponentSpec,
 } from "../packages/engine/src/fire/registry";
@@ -165,8 +166,12 @@ function component(
     if (!forceOpen) drive.d.woodFraction = 0;
   }
   const buses = createBuses();
+  const schedule = new ComponentSchedule(1);
   // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
   return () => {
+    // With fixed controls and no scheduled event a sleeping entry is absent
+    // from the voice's dispatch list. The shell owns frame/time advancement.
+    if (!schedule.count) return;
     if (busyStove) drive.curve.heat = (drive.frame / rate) & 1;
     if (busyFoley) {
       // Keep impact and steam tails overlapping the whistle, cooling bubbles, and purr.
@@ -182,7 +187,7 @@ function component(
     if (item.gate.active) {
       item.gate.step();
       item.render(drive, buses);
-    }
+    } else if (spec.canSleep?.(drive)) schedule.sleep(0);
     drive.frame += BLOCK;
     drive.timeSec = drive.frame / rate;
   };
@@ -330,8 +335,7 @@ export function fireBench(runs = 3, rainSeconds = 20) {
           median(
             results.map(
               (r) =>
-                (r.components[`${id}Closed`].nsPerSample -
-                  r.components.closedFloor.nsPerSample) /
+                r.components[`${id}Closed`].nsPerSample /
                 r.components[id].nsPerSample,
             ),
           ),
@@ -343,7 +347,11 @@ export function fireBench(runs = 3, rainSeconds = 20) {
   const checks = Object.fromEntries(
     Object.entries(limits).map(([key, [actual, limit]]) => [
       key,
-      { actual, limit, pass: actual <= limit },
+      {
+        actual,
+        limit,
+        pass: key.startsWith("closed") ? actual < limit : actual <= limit,
+      },
     ]),
   );
   return {
@@ -598,7 +606,7 @@ export function presetCpuBench(runs = 3) {
     runs: measured,
     checks,
     method:
-      "20 s per preset after 2048 warm-up blocks; uninstrumented full Engine totals with both director timelines, Q2/48 kHz/128. Isolated fire component timings batch 64 consecutive preset blocks in registry order with the director timeline, shared wind speed, fixed gust and preset rain intensity. Active shell includes distance and housing. Component values are diagnostic and need not sum to engine totals. Caps use three-run medians; gate fractions include raw dispatcher cost. Everything-on uses a four-way fuel blend, stove, maximum foley, recurring 24 simultaneous crackle onsets, collapse, steam and poker, and a continuous kettle and purr.",
+      "20 s per preset after 2048 warm-up blocks; uninstrumented full Engine totals with both director timelines, Q2/48 kHz/128. Isolated fire component timings batch 64 consecutive preset blocks in registry order with the director timeline, shared wind speed, fixed gust and preset rain intensity. Active shell includes distance and housing. Component values are diagnostic and need not sum to engine totals. Caps use three-run medians; gate fractions include the raw scheduled-list dispatch cost with fixed controls and no incoming timeline events. Everything-on uses a four-way fuel blend, stove, maximum foley, recurring 24 simultaneous crackle onsets, collapse, steam and poker, and a continuous kettle and purr.",
   };
 }
 

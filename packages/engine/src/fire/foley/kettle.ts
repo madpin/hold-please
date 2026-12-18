@@ -7,6 +7,30 @@ function durationFrames(seconds: number, rate: number) {
   return Math.round(Math.max(0, Math.min(600, seconds)) * rate);
 }
 
+function mixWhistle(
+  jet: Float32Array,
+  roar: Float32Array,
+  jetAt: number,
+  roarAt: number,
+  mid: Float64Array,
+  side: Float64Array,
+  from: number,
+  to: number,
+  gain: number,
+) {
+  while (from < to) {
+    const end =
+      from + Math.min(to - from, jet.length - jetAt, roar.length - roarAt);
+    for (; from < end; from++) {
+      const value = (jet[jetAt++] + roar[roarAt++]) * gain;
+      mid[from] += value;
+      side[from] += 0.22 * value;
+    }
+    if (jetAt === jet.length) jetAt = 0;
+    if (roarAt === roar.length) roarAt = 0;
+  }
+}
+
 export class Kettle {
   end = 0;
   private begin = 0;
@@ -139,16 +163,45 @@ export class Kettle {
       mask = this.mask;
     const j = frame + this.jetOffset,
       r = frame + this.roarOffset;
-    if (
+    if (frame + from >= this.begin && frame + to <= this.boil) {
+      // Heating bubbles have long silent intervals with no state to advance.
+      while (from < to) {
+        const at = frame + from;
+        if (at >= this.bubbleEnd && at < this.nextBubble) {
+          from = this.nextBubble - frame;
+          continue;
+        }
+        const value =
+          this.bubble(at, (at - this.begin) * this.heatSlope) * gain;
+        mid[from] += value;
+        side[from++] += 0.22 * value;
+      }
+    } else if (frame + from >= this.boil && frame + to <= this.whistle) {
+      for (let i = from; i < to; i++) {
+        const value =
+          roar[(i + r) & mask] *
+          (frame + i - this.boil) *
+          this.boilSlope *
+          gain;
+        mid[i] += value;
+        side[i] += 0.22 * value;
+      }
+    } else if (
       frame + from >= this.whistle &&
       frame + to <= this.cool &&
       (frame + from - this.whistle) * this.whistleSlope >= 1
     ) {
-      for (let i = from; i < to; i++) {
-        const value = (jet[(i + j) & mask] + roar[(i + r) & mask]) * gain;
-        mid[i] += value;
-        side[i] += 0.22 * value;
-      }
+      mixWhistle(
+        jet,
+        roar,
+        (from + j) & mask,
+        (from + r) & mask,
+        mid,
+        side,
+        from,
+        to,
+        gain,
+      );
     } else {
       for (let i = from; i < to; i++) {
         const value = this.sample(frame + i) * gain;

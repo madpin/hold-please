@@ -760,12 +760,13 @@ export class Engine {
     const level = 0.25 + 0.75 * pow(this.baseIntensity, 0.7);
 
     if (
-      this.dirty ||
-      intensity !== this.intensity ||
-      level !== this.level ||
-      brightGain !== this.brightGain ||
-      previousRainMul !== this.rainMul ||
-      this.wind.gust !== previousGust
+      this.rainMul &&
+      (this.dirty ||
+        intensity !== this.intensity ||
+        level !== this.level ||
+        brightGain !== this.brightGain ||
+        previousRainMul !== this.rainMul ||
+        this.wind.gust !== previousGust)
     ) {
       const rate = patterRate(intensity) * (1 + 0.35 * this.wind.gust);
       const tau = 0.008 - 0.007 * intensity;
@@ -868,7 +869,14 @@ export class Engine {
     }
     if (this.solo === "wind") return;
     if (this.rainMul) this.prepareRain();
-    else {
+    else if (fire !== null && fireMul > 0) {
+      this.bedGain = 0;
+      this.dryMid.set(fire.fireMid);
+      this.drySide.set(fire.fireSide);
+      for (let i = 0; i < BLOCK; i++)
+        this.ambienceSend[i] =
+          this.windBuffer[i] * this.rainSend + fire.fireSend[i];
+    } else {
       this.bedGain = 0;
       this.dryMid.fill(0);
       this.drySide.fill(0);
@@ -885,7 +893,7 @@ export class Engine {
       this.fireHeadroomMix = mix < 1e-4 ? 0 : mix;
       this.headroom += (FIRE_HEADROOM - this.headroom) * this.fireHeadroomMix;
     }
-    if (fire !== null && fireMul > 0) {
+    if (this.rainMul && fire !== null && fireMul > 0) {
       for (let i = 0; i < BLOCK; i++) {
         this.dryMid[i] += fire.fireMid[i];
         this.drySide[i] += fire.fireSide[i];
@@ -986,6 +994,21 @@ export class Engine {
             this.mid.master(this.windBuffer[i]),
             headroom,
           );
+        }
+      } else if (this.fire && !this.rainMul && !this.solo) {
+        const { reverb, wet, width, wetShaped } = this;
+        for (let n = position; offset < end; offset++, n++) {
+          reverb.next(wet * this.ambienceSend[n]);
+          const mid = this.mid.master(
+            this.dryMid[n] + this.windBuffer[n] + reverb.mid,
+          );
+          const side = this.side.master(
+            this.drySide[n] +
+              (wetShaped ? this.wetHigh.next(reverb.side) : reverb.side) *
+                width,
+          );
+          left[offset] = limit(mid + side, headroom);
+          right[offset] = limit(mid - side, headroom);
         }
       } else {
         if (this.rainMul)

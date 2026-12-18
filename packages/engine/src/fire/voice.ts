@@ -4,11 +4,20 @@ import { exp2, LN2 } from "../dsp/math";
 import { hash, Rng } from "../dsp/rng";
 import { fireDb, fireDiameter, HOUSINGS, woodFraction } from "./derive";
 import { Distance } from "./distance";
-import { createBuses, createDrive, type Quality } from "./drive";
+import {
+  createBuses,
+  createBusStorage,
+  createDrive,
+  type Quality,
+} from "./drive";
 import { FireEventRing } from "./events";
 import { Housing } from "./housing";
 import { FIRE_BASE } from "./ids";
-import { FIRE_COMPONENTS, type FireComponentSpec } from "./registry";
+import {
+  ComponentSchedule,
+  FIRE_COMPONENTS,
+  type FireComponentSpec,
+} from "./registry";
 import { FireTimeline } from "./timeline";
 import { BLOCK, BURN_REFERENCE, RAIN_DUCK_SECONDS } from "./trims";
 
@@ -47,7 +56,10 @@ export class FireVoice {
   readonly ring;
   readonly timeline;
   private readonly components;
-  private readonly buses = createBuses();
+  private readonly schedule: ComponentSchedule;
+  private lastWindSpeed = -1;
+  private readonly busStorage = createBusStorage();
+  private readonly buses = createBuses(this.busStorage);
   private readonly pairs = Object.values(this.buses);
   private readonly fields;
   private changed = true;
@@ -74,8 +86,10 @@ export class FireVoice {
     this.timeline = init.timeline ?? new FireTimeline(seed);
     this.housing = new Housing(rate);
     this.rainAlpha = 1 - exp2(-BLOCK / (LN2 * rate * RAIN_DUCK_SECONDS));
+    this.schedule = new ComponentSchedule(specs.length);
     this.components = specs.map((spec) => ({
       id: spec.id,
+      canSleep: spec.canSleep,
       component: spec.create({
         rate,
         seed,
@@ -131,6 +145,10 @@ export class FireVoice {
     d.timeSec = ctx.timeSec;
     d.windGust = ctx.windGust;
     if (ctx.windSpeed !== undefined) d.windSpeed = ctx.windSpeed;
+    if (d.windSpeed !== this.lastWindSpeed || d.quality !== ctx.quality) {
+      this.lastWindSpeed = d.windSpeed;
+      this.schedule.wake();
+    }
     d.quality = ctx.quality;
     d.rain.present = ctx.rainPresent;
     const target = ctx.rainPresent
@@ -152,6 +170,7 @@ export class FireVoice {
       }
     }
     if (this.changed) {
+      this.schedule.wake();
       const p = d.p,
         derived = d.d,
         h = HOUSINGS[p.fire.housing];
@@ -170,6 +189,7 @@ export class FireVoice {
       this.changed = false;
     }
     this.timeline.apply(d);
+    if (d.events.count) this.schedule.wake();
     d.I = Math.max(
       0,
       Math.min(1, d.p.fire.intensity * (d.curve.burn / BURN_REFERENCE)),
@@ -179,17 +199,17 @@ export class FireVoice {
   block(ctx: FireBlockContext) {
     this.prepare(ctx);
     let active = false;
-    for (let i = 0; i < this.components.length; i++) {
-      const entry = this.components[i],
+    for (let i = 0; i < this.schedule.count; i++) {
+      const entry = this.components[this.schedule.indices[i]],
         c = entry.component;
       c.block(this.drive);
-      if (!c.gate.active) continue;
+      if (!c.gate.active) {
+        if (entry.canSleep?.(this.drive)) this.schedule.sleep(i--);
+        continue;
+      }
       if (!active) {
         active = true;
-        for (let j = 0; j < this.pairs.length; j++) {
-          this.pairs[j].mid.fill(0);
-          this.pairs[j].side.fill(0);
-        }
+        this.busStorage.fill(0);
       }
       c.gate.step();
       c.render(this.drive, this.buses);
@@ -214,23 +234,34 @@ export class FireVoice {
       return;
     }
     this.silent = false;
+    this.mixBuses(ctx.layerGain);
+  }
+  private mixBuses(layerGain: number) {
     const { low, bed, air, events, foley } = this.buses;
     const h = this.housing,
       d = this.distance;
     h.configure(this.drive);
-    const gain = d.gain * ctx.layerGain;
+    const { state, pole, enclosure, airGain, bodyGain } = h;
+    let housingMid = state[0],
+      housingSide = state[1];
+    const gain = d.gain * layerGain;
     // Limit roar below 250 Hz in the room return, especially when wet exceeds dry.
     const roarSend = Math.min(d.send, 0.48 / Math.max(1, d.send));
-    const lowSendCut = gain * h.bodyGain * (d.send - roarSend);
+    const lowSendCut = gain * bodyGain * (d.send - roarSend);
     for (let i = 0; i < BLOCK; i++) {
+      const inputMid = airGain * air.mid[i] + events.mid[i];
+      const inputSide = airGain * air.side[i] + events.side[i];
+      housingMid = housingMid + pole * (inputMid - housingMid) + 1e-20 - 1e-20;
+      housingSide =
+        housingSide + pole * (inputSide - housingSide) + 1e-20 - 1e-20;
       const mid =
         gain *
-        (h.bodyGain * low.mid[i] +
+        (bodyGain * low.mid[i] +
           d.filter(
             0,
             bed.mid[i] +
               foley.mid[i] +
-              h.filter(0, h.airGain * air.mid[i] + events.mid[i]),
+              (inputMid + enclosure * (housingMid - inputMid)),
           ));
       const side =
         gain *
@@ -238,7 +269,7 @@ export class FireVoice {
           1,
           bed.side[i] +
             foley.side[i] +
-            h.filter(1, h.airGain * air.side[i] + events.side[i]),
+            (inputSide + enclosure * (housingSide - inputSide)),
         );
       const send = mid * d.send - low.mid[i] * lowSendCut;
       if (this.drive.debug) {
@@ -250,5 +281,7 @@ export class FireVoice {
       this.fireSide[i] = bound(side);
       this.fireSend[i] = bound(send);
     }
+    state[0] = housingMid;
+    state[1] = housingSide;
   }
 }

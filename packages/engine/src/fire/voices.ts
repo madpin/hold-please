@@ -12,6 +12,10 @@ pulse[0] = 1;
 for (let n = 1; n < pulse.length; n++)
   for (let i = n; i >= 0; i--)
     pulse[i] = 0.5 * (pulse[i] + (i ? pulse[i - 1] : 0));
+const excitation = new Float64Array(pulse.length + 2);
+for (let i = 0; i < excitation.length; i++)
+  excitation[i] = (pulse[i] ?? 0) - (pulse[i - 2] ?? 0);
+
 class Voice {
   age = 0;
   length = 0;
@@ -142,9 +146,9 @@ class Voice {
     if (i >= this.length) return 0;
     let x = 0;
     if (this.type !== 3) {
-      const excitation = (pulse[i] ?? 0) - (pulse[i - 2] ?? 0);
+      const impulse = i < excitation.length ? excitation[i] : 0;
       x =
-        this.input * excitation +
+        this.input * impulse +
         this.pole * this.y1 +
         this.feedback * this.y2 +
         1e-20 -
@@ -169,6 +173,64 @@ class Voice {
       this.amp *
       Math.min(1, (this.length - i) / Math.min(this.length * 0.2, 64))
     );
+  }
+  // Keep the three pop oscillators in registers between onsets.
+  renderPop(from: number, to: number, gain: Float64Array, bus: FireBuses) {
+    const { mid, side } = bus.events;
+    const c0 = this.coeff[0],
+      c1 = this.coeff[1],
+      c2 = this.coeff[2];
+    let m0 = this.modes[0],
+      m1 = this.modes[1],
+      m2 = this.modes[2];
+    let p0 = this.last[0],
+      p1 = this.last[1],
+      p2 = this.last[2];
+    let y1 = this.y1,
+      y2 = this.y2,
+      envelope = this.envelope;
+    let age = this.age;
+    const fade = Math.min(this.length * 0.2, 64);
+    for (let i = from; i < to; i++, age++) {
+      const impulse = age < excitation.length ? excitation[age] : 0;
+      const y =
+        this.input * impulse +
+        this.pole * y1 +
+        this.feedback * y2 +
+        1e-20 -
+        1e-20;
+      const x =
+        (9 * y + envelope * (m0 + m1 + m2)) *
+        this.amp *
+        Math.min(1, (this.length - age) / fade);
+      const n0 = c0 * m0 - p0 + 1e-20 - 1e-20;
+      const n1 = c1 * m1 - p1 + 1e-20 - 1e-20;
+      const n2 = c2 * m2 - p2 + 1e-20 - 1e-20;
+      p0 = m0;
+      m0 = n0;
+      p1 = m1;
+      m1 = n1;
+      p2 = m2;
+      m2 = n2;
+      y2 = y1;
+      y1 = y;
+      envelope *= this.decay;
+      const left = x * (1 - this.pan),
+        right = x * (1 + this.pan);
+      const level = 0.5 * gain[i] * FIRE_EVENT_TRIM;
+      mid[i] += (left + right) * level;
+      side[i] += (left - right) * level;
+    }
+    this.age = age;
+    this.envelope = envelope;
+    this.y1 = y1;
+    this.y2 = y2;
+    this.modes[0] = m0;
+    this.last[0] = p0;
+    this.modes[1] = m1;
+    this.last[1] = p1;
+    this.modes[2] = m2;
+    this.last[2] = p2;
   }
   stereoSample() {
     const x = this.sample();
@@ -234,7 +296,9 @@ export class VoicePool {
         to,
         from + Math.max(v.length - v.age + v.itd, v.tail),
       );
-      if (v.type === 2 && !v.tail) {
+      if (v.type === 1 && !v.itd && !v.tail) {
+        v.renderPop(from, end, gain, bus);
+      } else if (v.type === 2 && !v.tail) {
         for (let i = from; i < end; i++) {
           const x = v.sizzle() * gain[i] * FIRE_EVENT_TRIM;
           bus.events.mid[i] += x;

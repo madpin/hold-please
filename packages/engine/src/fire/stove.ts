@@ -62,6 +62,8 @@ export function createStove(init: FireComponentInit): FireComponent {
     draftAlpha = alpha(0.8);
   const airHigh = 1 - exp2((-2 * Math.PI * 600) / (rate * LN2));
   const airLow = 1 - exp2((-2 * Math.PI * 150) / (rate * LN2));
+  let clearImpulses = false,
+    clearRing = false;
   let temperature = Number.NaN,
     heatLast = 0,
     slope = 0,
@@ -139,15 +141,17 @@ export function createStove(init: FireComponentInit): FireComponent {
     },
     render(d, bus) {
       if (!gate.active && !gate.start) return;
-      impulses.fill(0);
+      if (clearImpulses) impulses.fill(0);
       const strikes = gate.target ? Math.min(256, d.excite.count) : 0;
       for (let j = 0; j < strikes; j++)
         impulses[d.excite.at[j]] += d.excite.amp[j];
       const thermal =
         probability > 0 && ticks.add(d.frame, probability, impulses);
       const struck = strikes > 0 || thermal;
-      if (bank.active || struck) {
-        ring.fill(0);
+      clearImpulses = struck;
+      if (clearRing) ring.fill(0);
+      clearRing = bank.active || struck;
+      if (clearRing) {
         bank.render(ring, 0, BLOCK, struck ? impulses : undefined);
       } else if (
         !ventGain &&
@@ -157,7 +161,10 @@ export function createStove(init: FireComponentInit): FireComponent {
       ) {
         if (!gate.active) high = low = 0;
         return;
-      } else ring.fill(0);
+      }
+      const { low: body, bed, air, events } = bus;
+      const sauna = d.p.fire.housing === "sauna";
+      const ringGain = FIRE_STOVE_TRIM * metal;
       let shut = previousClosed;
       const step = (closed - shut) / BLOCK;
       for (let i = 0; i < BLOCK; i++) {
@@ -165,23 +172,21 @@ export function createStove(init: FireComponentInit): FireComponent {
         const g = gate.gain[i];
         // The shut door attenuates interior crackle and sends upper combustion bands
         // through Housing's existing 1.9 kHz pole. The exterior iron ring follows.
-        if (d.p.fire.housing === "sauna") {
+        if (sauna) {
           // A portion of the hearth's low body reaches the listener through the stone pile.
-          const stone = 0.4 * g * bus.low.mid[i];
-          bus.low.mid[i] -= stone;
-          bus.events.mid[i] += stone;
+          const stone = 0.4 * g * body.mid[i];
+          body.mid[i] -= stone;
+          events.mid[i] += stone;
         }
         const seal = shut * g;
         if (seal > 1e-9) {
           const leak = 1 - 0.62 * seal;
-          bus.events.mid[i] =
-            leak * (bus.events.mid[i] + seal * bus.bed.mid[i]);
-          bus.events.side[i] =
-            leak * (bus.events.side[i] + seal * bus.bed.side[i]);
-          bus.bed.mid[i] *= 1 - seal;
-          bus.bed.side[i] *= 1 - seal;
-          bus.air.mid[i] *= leak;
-          bus.air.side[i] *= leak;
+          events.mid[i] = leak * (events.mid[i] + seal * bed.mid[i]);
+          events.side[i] = leak * (events.side[i] + seal * bed.side[i]);
+          bed.mid[i] *= 1 - seal;
+          bed.side[i] *= 1 - seal;
+          air.mid[i] *= leak;
+          air.side[i] *= leak;
         }
         let noise = 0;
         if (ventGain > 0) {
@@ -196,11 +201,8 @@ export function createStove(init: FireComponentInit): FireComponent {
             cavityPole * (noise - cavityLow - 0.18 * cavityBand);
           noise += cavityBand;
         }
-        bus.events.mid[i] +=
-          FIRE_STOVE_TRIM *
-          metal *
-          g *
-          ((1 + 0.55 * shut) * ring[i] + 0.32 * noise);
+        events.mid[i] +=
+          ringGain * g * ((1 + 0.55 * shut) * ring[i] + 0.32 * noise);
       }
       if (Math.abs(cavityBand) + Math.abs(cavityLow) < 1e-9)
         cavityBand = cavityLow = 0;

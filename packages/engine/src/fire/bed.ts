@@ -1,5 +1,6 @@
 // Combustion roar, resonant flame lapping, and moisture hiss.
 import { exp2, LN2, pow } from "../dsp/math";
+import type { Rng } from "../dsp/rng";
 import { Gate } from "./gate";
 import { FIRE_CODES } from "./ids";
 import type { FireComponent, FireComponentInit } from "./registry";
@@ -11,6 +12,10 @@ import {
 } from "./trims";
 
 export { FIRE_BED_TRIM } from "./trims";
+
+function fillNoise(noise: Float64Array, rng: Rng) {
+  for (let i = 0; i < BLOCK; i++) noise[i] = 2 * rng.uniform() - 1;
+}
 
 function softClip(x: number) {
   if (x >= 3) return 1;
@@ -37,22 +42,20 @@ export function createBed(init: FireComponentInit): FireComponent {
     split = pole(250),
     hp3k = pole(3000),
     lp9k = pole(9000);
-  const smooth = pole(BLOCK * 3);
-  let deep = 0,
-    body = 0,
-    high = 0,
-    dc = 0,
-    crossover = 0,
-    crossoverLow = 0,
-    sideBody = 0,
-    sideLow = 0,
-    sideHigh = 0,
-    lapExcite = 0,
-    lapBand = 0,
-    lapLow = 0,
-    lapDc = 0,
-    hissLow = 0,
-    steamBand = 0;
+  const smooth = pole(BLOCK * 3),
+    motionPole = pole(BLOCK * 0.8);
+  const noise = new Float64Array(BLOCK);
+  const midState = {
+    deep: 0,
+    body: 0,
+    high: 0,
+    dc: 0,
+    crossover: 0,
+    crossoverLow: 0,
+  };
+  const sideState = { sideBody: 0, sideLow: 0, sideHigh: 0 };
+  const lapState = { lapExcite: 0, lapBand: 0, lapLow: 0, lapDc: 0 };
+  const hissState = { hissLow: 0, steamBand: 0 };
   let a = pole(40),
     b = pole(250),
     c = pole(1600),
@@ -65,12 +68,11 @@ export function createBed(init: FireComponentInit): FireComponent {
     hissLevel = 0,
     wetLevel = 0,
     width = 0;
+  const hissGains = { wet: 0, dry: 0 };
   let hissTarget = envelope.uniform(),
     hissMotion = hissTarget,
     burst = 0,
-    burstStep = 0,
-    wetGain = 0,
-    dryGain = 0;
+    burstStep = 0;
 
   return {
     gate,
@@ -78,9 +80,13 @@ export function createBed(init: FireComponentInit): FireComponent {
       const { fire, burn, fuel } = d.p;
       const wood = Math.max(0, d.d.woodFraction);
       roarGate.target = wood > 0 && burn.roar > 0 ? 1 : 0;
-      lapGate.target = roarGate.target && burn.flicker > 0 ? 1 : 0;
+      lapGate.target =
+        d.quality > 0 && roarGate.target && burn.flicker > 0 ? 1 : 0;
       hissGate.target =
-        wood > 0 && (burn.hiss > 0 || fuel.moisture > 0.1) ? 1 : 0;
+        d.quality > 0 && wood > 0 && (burn.hiss > 0 || fuel.moisture > 0.1)
+          ? 1
+          : 0;
+      // Each child ramps no higher than its parent, which opens for either path.
       gate.target = roarGate.target || hissGate.target;
       if (!gate.active) return;
       roarGate.step();
@@ -128,7 +134,7 @@ export function createBed(init: FireComponentInit): FireComponent {
       }
       if (hissGate.active) {
         if (envelope.uniform() < BLOCK / rate) hissTarget = envelope.uniform();
-        hissMotion += pole(BLOCK * 0.8) * (hissTarget - hissMotion);
+        hissMotion += motionPole * (hissTarget - hissMotion);
         if (
           burst <= 0 &&
           envelope.uniform() < (BLOCK / rate) * (0.6 + 4 * fuel.moisture)
@@ -139,9 +145,13 @@ export function createBed(init: FireComponentInit): FireComponent {
       }
     },
     render(d, bus) {
+      const { gust } = d;
+      const { low, bed, air: airBus } = bus;
       if (roarGate.active || roarGate.start > 0) {
+        let { deep, body, high, dc, crossover, crossoverLow } = midState;
+        fillNoise(noise, roar);
         for (let i = 0; i < BLOCK; i++) {
-          const white = 2 * roar.uniform() - 1;
+          const white = noise[i];
           high = high + c * (white - high) + 1e-20 - 1e-20;
           deep = deep + a * (high - deep) + 1e-20 - 1e-20;
           body = body + b * (deep - body) + 1e-20 - 1e-20;
@@ -152,24 +162,38 @@ export function createBed(init: FireComponentInit): FireComponent {
           // Polarity-invert the second-order high branch so both bands meet in phase.
           crossoverLow =
             crossoverLow + split * (crossover - crossoverLow) + 1e-20 - 1e-20;
-          const gain =
-            roarLevel * Math.min(gate.gain[i], roarGate.gain[i]) * d.gust[i];
-          bus.low.mid[i] += gain * crossoverLow;
-          bus.bed.mid[i] -= gain * (mid - 2 * crossover + crossoverLow);
-          const stereo = 2 * side.uniform() - 1;
-          sideHigh = sideHigh + c * (stereo - sideHigh) + 1e-20 - 1e-20;
-          sideBody = sideBody + a * (sideHigh - sideBody) + 1e-20 - 1e-20;
-          sideLow = sideLow + split * (sideBody - sideLow) + 1e-20 - 1e-20;
-          bus.bed.side[i] += gain * width * (sideBody - sideLow);
+          const gain = roarLevel * roarGate.gain[i] * gust[i];
+          low.mid[i] += gain * crossoverLow;
+          bed.mid[i] -= gain * (mid - 2 * crossover + crossoverLow);
+        }
+        midState.deep = deep;
+        midState.body = body;
+        midState.high = high;
+        midState.dc = dc;
+        midState.crossover = crossover;
+        midState.crossoverLow = crossoverLow;
+        if (d.quality === 2) {
+          let { sideBody, sideLow, sideHigh } = sideState;
+          fillNoise(noise, side);
+          for (let i = 0; i < BLOCK; i++) {
+            const gain = roarLevel * roarGate.gain[i] * gust[i];
+            const stereo = noise[i];
+            sideHigh = sideHigh + c * (stereo - sideHigh) + 1e-20 - 1e-20;
+            sideBody = sideBody + a * (sideHigh - sideBody) + 1e-20 - 1e-20;
+            sideLow = sideLow + split * (sideBody - sideLow) + 1e-20 - 1e-20;
+            bed.side[i] += gain * width * (sideBody - sideLow);
+          }
+          sideState.sideBody = sideBody;
+          sideState.sideLow = sideLow;
+          sideState.sideHigh = sideHigh;
         }
       }
       if (lapGate.active || lapGate.start > 0) {
+        let { lapExcite, lapBand, lapLow, lapDc } = lapState;
+        fillNoise(noise, lapping);
         for (let i = 0; i < BLOCK; i++) {
           lapExcite =
-            lapExcite +
-            split * (2 * lapping.uniform() - 1 - lapExcite) +
-            1e-20 -
-            1e-20;
+            lapExcite + split * (noise[i] - lapExcite) + 1e-20 - 1e-20;
           lapLow = lapLow + lapPole * lapBand + 1e-20 - 1e-20;
           lapBand =
             lapBand +
@@ -178,30 +202,35 @@ export function createBed(init: FireComponentInit): FireComponent {
             1e-20;
           const flame = softClip(lapDrive * lapBand);
           lapDc = lapDc + hp25 * (flame - lapDc) + 1e-20 - 1e-20;
-          bus.low.mid[i] +=
-            lapLevel *
-            Math.min(gate.gain[i], lapGate.gain[i]) *
-            d.gust[i] *
-            (flame - lapDc);
+          low.mid[i] += lapLevel * lapGate.gain[i] * gust[i] * (flame - lapDc);
         }
+        lapState.lapExcite = lapExcite;
+        lapState.lapBand = lapBand;
+        lapState.lapLow = lapLow;
+        lapState.lapDc = lapDc;
       }
       if (hissGate.active || hissGate.start > 0) {
+        let { hissLow, steamBand } = hissState;
+        fillNoise(noise, hiss);
+        let { dry: dryGain, wet: wetGain } = hissGains;
         const dryTarget = hissLevel * hissMotion * hissMotion;
         const wetTarget = wetLevel * 4 * burst * (1 - burst);
         const dryStep = (dryTarget - dryGain) / BLOCK,
           wetStep = (wetTarget - wetGain) / BLOCK;
         for (let i = 0; i < BLOCK; i++) {
-          const white = 2 * hiss.uniform() - 1;
+          const white = noise[i];
           hissLow = hissLow + hp3k * (white - hissLow) + 1e-20 - 1e-20;
           const air = white - hissLow;
           steamBand = steamBand + lp9k * (air - steamBand) + 1e-20 - 1e-20;
           dryGain += dryStep;
           wetGain += wetStep;
-          bus.air.mid[i] +=
-            Math.min(gate.gain[i], hissGate.gain[i]) *
-            d.gust[i] *
-            (dryGain * air + wetGain * steamBand);
+          airBus.mid[i] +=
+            hissGate.gain[i] * gust[i] * (dryGain * air + wetGain * steamBand);
         }
+        hissGains.dry = dryGain;
+        hissGains.wet = wetGain;
+        hissState.hissLow = hissLow;
+        hissState.steamBand = steamBand;
         burst = Math.max(0, burst - burstStep);
       }
     },
