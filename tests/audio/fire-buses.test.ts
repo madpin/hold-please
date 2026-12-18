@@ -50,17 +50,25 @@ function probe(
   return { direct: rms(voice.fireMid), send: rms(voice.fireSend) };
 }
 
-test("low bus bypasses distance cutoff and reverb send rises relative to direct sound", () => {
+test("distance filters upper buses and limits reflected roar", () => {
   const near = probe("low", 1, "camp");
   const far = probe("low", 10, "camp");
-  expect(20 * Math.log10(near.direct / far.direct)).toBeCloseTo(17, 1);
+  expect(20 * Math.log10(near.direct / far.direct)).toBeCloseTo(26.76, 1);
   expect(
     20 * Math.log10(far.send / far.direct / (near.send / near.direct)),
-  ).toBeCloseTo(15, 1);
+  ).toBeCloseTo(-1.38, 1);
   for (const bus of ["bed", "air", "events", "foley"] as const) {
+    const nearBand = probe(bus, 1, "camp");
+    const farBand = probe(bus, 10, "camp");
+    expect(farBand.direct / nearBand.direct).toBeLessThan(
+      far.direct / near.direct,
+    );
     expect(
-      probe(bus, 10, "camp").direct / probe(bus, 1, "camp").direct,
-    ).toBeLessThan(far.direct / near.direct);
+      20 *
+        Math.log10(
+          farBand.send / farBand.direct / (nearBand.send / nearBand.direct),
+        ),
+    ).toBeCloseTo(15, 1);
   }
 });
 

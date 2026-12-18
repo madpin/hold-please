@@ -977,6 +977,7 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Repetition | autocorrelation of the 1–50 Hz envelope and event timing, lags 0.1–60 s; cross-correlation of any two 5 s windows | no secondary peak > 0.3 (except clock and kettle); window cross-correlation < 0.2 |
 | Lapping | 20–200 Hz envelope | modulation at 0.5–6 Hz, depth ≥ 3 dB |
 | Distance | energy at 1 m vs 8 m | −16 to −20 dB, centroid down, event rate down |
+| Indoor fire bus transfer | constant input, 1 m vs 10 m | direct attenuation 17 → 26.76 dB to meet the mixed 1–8 m target. Wet/direct rise for the low roar +15 → −1.38 dB to keep narrow room peaks below 6 dB. Upper buses retain the +15 dB rise |
 | MP3 | encode at 128 kbps, compare with the PCM | crest within 2 dB, event count within 15 % |
 | Lifecycle | sleep render over time | event rate and centroid non-increasing, ends at the embers floor |
 | Stove | door closed vs open | energy above 2 kHz down ≥ 6 dB, body resonances at 80–1200 Hz present |

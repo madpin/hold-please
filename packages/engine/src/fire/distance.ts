@@ -32,9 +32,11 @@ export class Distance {
   configure(drive: FireDrive) {
     const d = drive.d;
     const outdoors = drive.p.room.kind === "outdoors";
+    const far = Math.max(1, d.distance / SECOND_POLE_METRES);
     d.lowpassHz =
-      (DISTANCE_CUTOFF / (1 + DISTANCE_ROLLOFF * d.distance)) *
-      (outdoors ? OUTDOOR_CUTOFF : 1);
+      ((DISTANCE_CUTOFF / (1 + DISTANCE_ROLLOFF * d.distance)) *
+        (outdoors ? OUTDOOR_CUTOFF : 1)) /
+      far;
     this.pole = 1 - exp2((-2 * Math.PI * d.lowpassHz) / (LN2 * drive.rate));
     this.second = d.distance > SECOND_POLE_METRES;
     this.gain = exp2(d.distanceDb / 6.020599913279624);
