@@ -7,6 +7,7 @@ uniform vec4 shelter;
 uniform bool hasBolt;
 uniform float boltX[17],forkA[5],forkB[5];
 uniform int forkRowA,forkRowB;
+uniform vec2 safe;
 uniform float time, aspect, variant, day, strike, storm, forest, meadow, roof, street;
 #ifdef LITE
 #define OCT 3
@@ -41,9 +42,10 @@ vec3 lampTint(float n) {
   if(n<.88) return vec3(1.,.16,.08);
   return n<.96 ? vec3(.20,.85,.62) : vec3(.93,.28,.55);
 }
-float channel(float row,float a,float b,float gain) {
-  float slope=(b-a)*aspect*16./.52;
-  float dist=abs(uv.x-mix(a,b,fract(row)))*aspect*inversesqrt(1.+slope*slope);
+// Bolt segment between grid rows; u is the across coordinate, sx its width and h the bolt height in frame units.
+float channel(float row,float a,float b,float gain,float u,float sx,float h) {
+  float slope=(b-a)*sx*16./h;
+  float dist=abs(u-mix(a,b,fract(row)))*sx*inversesqrt(1.+slope*slope);
   return gain*(1.9*exp(-dist*1100.)+.47*exp(-dist*145.)+.12*exp(-dist*30.));
 }
 // Defocused point lights: power-law radii, clustered placement and depth-layer drift.
@@ -436,66 +438,92 @@ vec3 tentView(vec2 p,float hw) {
   c+=vec3(1.,.55,.22)*exp(-length((p-vec2(-.08,.04))*vec2(1.,3.))*4.)*.3;
   return c;
 }
+// Cumulonimbus signed distance: a broad billowing tower flaring into an anvil with an overshooting
+// dome and a lowered shelf base. y carries the billow value so the caller can shade without another fbm.
+vec2 cumulus(vec2 p,float A,float cx,float base) {
+  float y=p.y;
+  float rise=smoothstep(base,.78,y);
+  float tx=cx+.1*A*rise;
+  float tower=max(abs(p.x-tx)-A*(.55+.18*rise*rise),max(base-y,y-.8));
+  // Flanking congestus towers break the silhouette into a storm complex.
+  float flank=max(abs(p.x-cx+.72*A)-.2*A-.02,max(base-y,y-.5-.04*sin(p.x*9.)));
+  flank=min(flank,max(abs(p.x-cx-.82*A)-.17*A-.02,max(base-y,y-.44)));
+  tower=smin(tower,flank,.08);
+  float t=clamp((p.x-cx+.75*A)/(2.*A),0.,1.);
+  float under=.74+.09*pow(smoothstep(.45,1.,t),1.4)+.05*smoothstep(.25,0.,t);
+  float top=.875+.01*sin(p.x*6.)-.025*smoothstep(.75,1.,t);
+  float anvil=max(abs(y-(top+under)*.5)-(top-under)*.5,abs(p.x-cx-.25*A)-A);
+  float dome=length(vec2(p.x-tx,(y-.875)*1.8))-.16*A-.012;
+  float shelf=max(abs(y-base-.005)-.022,abs(p.x-cx)-1.02*A-.06*(y-base)/.03);
+  float sd=smin(smin(tower,anvil,.09),dome,.06);
+  sd=smin(sd,shelf,.04);
+  vec2 q=p*vec2(3.4,4.)+vec2(time*.004,0.);
+  float b=fbm(q);
+  float high=smoothstep(.74,.82,y);
+  sd+=(.09*(b-.5)+.03*(noise(p*13.)-.5))*(1.-.6*high)+.02*high*(noise(vec2(p.x*2.5,y*40.))-.5);
+  return vec2(sd,b);
+}
 vec3 stormView(vec2 p,float hw) {
-  float line=.14;
-  vec3 c=mix(vec3(.32,.19,.15),vec3(.03,.04,.07),smoothstep(line,.62,p.y));
-  c+=vec3(.9,.45,.22)*exp(-(p.y-line)*14.)*.5;
-  c*=.8+.35*fbm(p*vec2(1.2,6.)+vec2(time*.003,4.));
-  float s=mix(.45,1.,smoothstep(.2,.8,hw));
-  float x0=-.15*hw;
-  vec2 q=vec2((p.x-x0)/s,p.y);
-  float sd=1e3;
-  for(int k=0;k<6;k++) {
-    float fk=float(k);
-    vec2 cen=vec2((mod(fk,2.)-.5)*.13*(1.-fk*.12)+.01*fk,.36+.06*fk);
-    sd=smin(sd,length((q-cen)*vec2(1.,1.15))-(.17-.014*fk),.07);
+  float line=.2, base=.34, h=p.y-line;
+  float A=.88*hw, cx=-.3*A;
+  vec3 sun=mix(vec3(1.,.42,.16),vec3(1.,.8,.6),day);
+  // Clearer twilight air behind the storm so the mass reads dark against it.
+  vec3 c=mix(horizon*mix(.55,.85,day)+vec3(.03,.035,.05),mix(vec3(.05,.065,.1),zenith*.7,day),smoothstep(0.,.5,h));
+  c=mix(c,mix(vec3(.012,.016,.03),zenith*.45,day),smoothstep(.55,1.,h));
+  c*=.82+.3*fbm(p*vec2(1.1,5.)+vec2(time*.002,4.));
+  float sunX=.62*hw+.1;
+  // The low sun shows only as a slit between the horizon and the cloud deck.
+  float slit=exp(-max(h,0.)*40.)*(.2+.8*exp(-abs(p.x-sunX)*2.4));
+  c+=sun*slit*mix(.9,.5,day);
+  float bank=line+.02+.025*fbm(vec2(p.x*4.+variant*7.,2.));
+  c=mix(c,mix(c,vec3(.025,.027,.038),.75),(1.-smoothstep(bank-.006,bank+.006,p.y))*step(0.,h));
+  vec2 s=cumulus(p,A,cx,base);
+  float mass=1.-smoothstep(-.015,.025,s.x);
+  vec3 body=vec3(0.);
+  if(mass>0.) {
+    vec2 toSun=normalize(vec2(sunX,line-.05)-p);
+    vec2 l=cumulus(p+toSun*.03,A,cx,base);
+    float rim=clamp((l.x-s.x)*30.,0.,1.)*smoothstep(-.12,0.,s.x);
+    float relief=clamp((s.y-l.y)*7.,0.,1.);
+    float y=p.y;
+    body=mix(vec3(.014,.016,.022),vec3(.06,.062,.075),smoothstep(base,.88,y));
+    body=mix(body,body*3.+vec3(.1),day*.6);
+    body*=.6+.8*s.y;
+    float near=exp(-length((p-vec2(sunX,line))*vec2(1.,1.4))*1.6);
+    // Low sun: warm rims on the facing billows and alpenglow on the high anvil.
+    float alpen=smoothstep(.62,.86,y);
+    body+=sun*(rim*.75+relief*.35)*(.08+.8*near+.5*alpen)*(1.-.4*day);
+    body+=sun*mix(vec3(.9,.55,.55),vec3(1.),day)*alpen*(.05+.18*relief+.12*rim)*(.6+.4*s.y);
+    body*=1.-.6*smoothstep(.7,.76,y)*(1.-smoothstep(.76,.82,y))*smoothstep(0.,.4,p.x-cx);
+    body=mix(body,vec3(.008,.009,.013),smoothstep(base+.05,base-.01,y)*(1.-.5*day));
+    vec2 core=vec2(cx+.3*A*sin(time*.31+variant*6.),.52+.14*sin(time*.21));
+    float inner=exp(-length((p-core)*vec2(2.,2.4)))*(.3+.7*s.y+.8*relief);
+    float flicker=.05*smoothstep(.78,1.,noise(vec2(time*1.4,7.)));
+    body+=vec3(.62,.7,1.)*(inner*(strike*2.6+flicker)+strike*.3*(s.y+relief)*smoothstep(.55,.85,y));
   }
-  sd=max(sd,.3-q.y);
-  // Anvil: flat top, sagging underside, tapering to a thin downwind tip; sized to stay on narrow screens.
-  float A=min(.9*hw/s,.8), xl=-.42*A;
-  float t=clamp((q.x-xl)/(A-xl),0.,1.);
-  float th=.1*smoothstep(0.,.22,t)*(1.-pow(t,1.4))+.006;
-  float anvil=max(abs(q.y-.795+th*.85)-th,abs(q.x-(A+xl)*.5)-(A-xl)*.5);
-  sd=smin(sd,anvil,.08);
-  sd=smin(sd,length((q-vec2(.02,.79))*vec2(1.,1.4))-.05,.04);
-  vec2 qt=vec2(q.x*s,q.y);
-  float top=smoothstep(.66,.74,q.y);
-  sd+=.035*(fbm(qt*vec2(8.,7.)+vec2(time*.006,0.))-.5)+.025*(noise(qt*vec2(26.,22.))-.5)*(1.-top)+.03*top*(fbm(vec2(qt.x*3.,q.y*30.))-.5);
-  float mass=1.-smoothstep(-.025-.02*top,.02+.015*top,sd);
-  float inner=fbm(qt*vec2(5.,6.)+3.);
-  vec3 body=mix(vec3(.045,.05,.068),vec3(.3,.29,.31),smoothstep(.28,.75,q.y))*(.55+.7*inner);
-  body+=vec3(.5,.3,.2)*(1.-smoothstep(-.25,.1,q.x))*smoothstep(.3,.6,q.y)*(.3+.5*inner)*.5;
-  float edge=smoothstep(-.07,0.,sd);
-  body+=vec3(1.,.55,.3)*edge*(.35+.65*(1.-smoothstep(-.3,.1,q.x)))*smoothstep(.3,.8,q.y)*.7;
-  body+=vec3(.9,.6,.45)*top*.25*(1.-edge*.5);
-  body*=1.-.35*smoothstep(.55,.66,q.y)*(1.-top)*smoothstep(.1,.3,q.x);
-#ifndef LITE
-  vec2 bq=qt*vec2(13.,10.)+5.;
-  float relief=fbm(bq)-fbm(bq+vec2(.16,-.1));
-  body+=vec3(.75,.55,.45)*clamp(relief*4.,0.,1.)*.22*smoothstep(.3,.6,q.y);
-  body*=1.-.2*clamp(-relief*4.,0.,1.);
-#endif
-  vec2 core=q-vec2(.05+.05*sin(time*.37),.47+.12*sin(time*.23));
-  float glow=exp(-length(core*vec2(3.5,3.)))*smoothstep(.3,.8,inner);
-  float flicker=.05*smoothstep(.75,1.,noise(vec2(time*1.3,7.)));
-  body+=vec3(.62,.7,1.)*(glow*(strike*2.2+flicker)+strike*.5*top*inner);
   c=mix(c,body,mass);
-  float cx=.1*(q.y-line);
-  float curtain=(1.-smoothstep(.07,.13,abs(q.x-cx)))*smoothstep(line-.01,line+.02,q.y)*(1.-smoothstep(.27,.32,q.y));
-  float streaks=noise(vec2((qt.x+q.y*.25)*45.,q.y*2.));
-  c=mix(c,vec3(.08,.085,.11)+vec3(.5,.55,.8)*strike*.2,curtain*(.45+.4*streaks));
-  float virga=(1.-smoothstep(.04,.1,abs(q.x-.45*A-.08*(q.y-.5))))*smoothstep(.45,.6,q.y)*(1.-smoothstep(.62,.68,q.y));
-  c=mix(c,body*.8,virga*.3*(.5+.5*streaks));
-  float ground=1.-smoothstep(line-.002,line+.002,p.y+.004*noise(vec2(p.x*40.,1.)));
-  vec3 plain=mix(vec3(.006,.007,.009),vec3(.25,.14,.1)*.3,smoothstep(line-.08,line,p.y));
-  c=mix(c,plain,ground);
-  c=mix(c,vec3(.28,.18,.15),exp(-abs(p.y-line-.008)*50.)*.3);
-  c+=bokeh(p*2.4,(line-.005)*2.4,.25,.25,37.,1.)*.6*ground;
+  // Diagonal rain shafts hang from the shelf: broad veils carrying fine streaks.
+  float sx=p.x+h*.35;
+  float veil=smoothstep(.3,.7,noise(vec2(sx*5./max(A,.2)+variant*5.,.5)))*step(0.,h);
+  veil*=smoothstep(cx-.7*A,cx-.4*A,sx)*(1.-smoothstep(cx+.45*A,cx+.75*A,sx))*(1.-smoothstep(base-.04,base+.01,p.y));
+  float streak=noise(vec2(sx*120.,p.y*4.));
+  c=mix(c,vec3(.05,.055,.07)+sun*slit*.12+vec3(.5,.55,.8)*strike*.3,veil*(.55+.35*streak));
+  float ground=1.-smoothstep(line-.002,line+.002,p.y);
+  float z=max(-h,0.);
+  vec3 water=mix(vec3(.005,.006,.009),horizon*.2+sun*.18*exp(-abs(p.x-sunX)*2.),exp(-z*20.));
+  float rip=noise(vec2(p.x*6.,p.y*320.));
+  water+=sun*smear(p,sunX,line,.06)*.6*(.4+.6*rip);
+  water+=vec3(.5,.55,.8)*strike*exp(-z*9.)*.3*(.5+.5*rip);
+  water=mix(water,vec3(.03,.033,.045),veil*exp(-z*30.)*.6);
+  c=mix(c,water,ground);
+  c+=bokeh(p*2.4,(line-.004)*2.4,.2,.25,37.,.8)*.5*ground*(1.-day);
   return c;
 }
 void main() {
-  vec2 p=vec2((uv.x-.5)*aspect,uv.y);
-  float hw=min(aspect*.5,.8);
+  // Re-centre the composition inside the part of the viewport the UI leaves free.
+  float lift=(1.-safe.y)*.45, z=1./(1.-lift);
+  vec2 p=vec2((uv.x-.5*safe.x)*aspect,uv.y-lift)*z;
+  float hw=min(.5*safe.x*aspect*z,.8);
   vec3 c=vec3(0.);
   if(street>.001) c+=street*cityView(p,hw);
   if(roof>.001) c+=roof*roofView(p,hw);
@@ -508,20 +536,26 @@ void main() {
   if(shelter.w>.001) c+=shelter.w*tentView(p,hw);
   float framed=max(storm,shelter.y);
   c+=strike*vec3(.8,.87,1.1)*(.1+.42*uv.y)*(1.-.75*framed)*(1.-.6*max(shelter.z,shelter.w));
-  if(hasBolt && uv.y>.46 && uv.y<.98){
-    float t=(uv.y-.46)/.52*16.;
+  // Over open sky the bolt spans the upper frame; in the storm it drops from the shelf to the horizon.
+  bool low=storm>.5;
+  float bottom=low ? .2 : .46, span=low ? .14 : .52;
+  float py=low ? p.y : uv.y;
+  if(hasBolt && py>bottom && py<bottom+span){
+    float A=.88*hw;
+    float u=low ? (p.x+.15*A)/(.9*A)+.5 : uv.x, sx=low ? .9*A : aspect;
+    float t=(py-bottom)/span*16.;
     int i=min(15,int(t));
-    float light=channel(t,boltX[i],boltX[i+1],mix(.16,1.,smoothstep(0.,15.,t)));
+    float light=channel(t,boltX[i],boltX[i+1],mix(.16,1.,smoothstep(0.,15.,t)),u,sx,span);
     float a=float(forkRowA)-t, b=float(forkRowB)-t;
     if(a>=0. && a<4.) {
       int k=int(a);
-      light+=channel(a,forkA[k],forkA[k+1],.46*(1.-a*.25));
+      light+=channel(a,forkA[k],forkA[k+1],.46*(1.-a*.25),u,sx,span);
     }
     if(b>=0. && b<4.) {
       int k=int(b);
-      light+=channel(b,forkB[k],forkB[k+1],.38*(1.-b*.25));
+      light+=channel(b,forkB[k],forkB[k+1],.38*(1.-b*.25),u,sx,span);
     }
-    c+=strike*vec3(.77,.85,1.)*min(2.68,light)*smoothstep(.46,.49,uv.y)*(1.-.6*storm);
+    c+=strike*vec3(.77,.85,1.)*min(2.68,light)*smoothstep(bottom,bottom+.03*span/.52,py)*(low ? 1. : 1.-.6*storm);
   }
   // Reserve two stops of highlight headroom in the RGBA8 mip chain.
   color=vec4(c*.25+(hash(gl_FragCoord.xy)-.5)/255.,1.);

@@ -15,7 +15,7 @@ import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
 import { sky } from "./ui/SceneArt";
 import { Toast } from "./ui/Toast";
-import { fromScene } from "./visuals/params";
+import { fromScene, safeArea } from "./visuals/params";
 
 const Stage = lazy(() =>
   import("./visuals/Stage").then((m) => ({ default: m.Stage })),
@@ -46,7 +46,23 @@ export function App() {
       }
     } catch {}
   }, []);
-  const params = useMemo(() => fromScene(scene), [scene]);
+  const [viewport, setViewport] = useState(() => [
+    window.innerWidth,
+    window.innerHeight,
+  ]);
+  useEffect(() => {
+    const resize = () => setViewport([window.innerWidth, window.innerHeight]);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const panel = begun && !immersive;
+  const params = useMemo(
+    () => ({
+      ...fromScene(scene),
+      ...safeArea(viewport[0], viewport[1], panel),
+    }),
+    [scene, viewport, panel],
+  );
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (

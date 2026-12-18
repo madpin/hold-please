@@ -5,6 +5,7 @@ out vec4 color;
 uniform sampler2D scene;
 uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike, unit;
 uniform vec4 shelter;
+uniform vec2 safe;
 uniform vec4 hits[24];
 uniform int hitCount;
 
@@ -213,8 +214,10 @@ void main() {
     wet=mix(wet,lens,(1.-smoothstep(-aa,aa,d))*mix(1.,.8,frosted));
   }
   float room=shelter.y;
-  vec2 f=vec2((uv.x-.5)*aspect,uv.y);
-  float hw=min(aspect*.5,.8);
+  // Same framing as the backdrop so foregrounds stay registered with it.
+  float lift=(1.-safe.y)*.45, z=1./(1.-lift);
+  vec2 f=vec2((uv.x-.5*safe.x)*aspect,uv.y-lift)*z;
+  float hw=min(.5*safe.x*aspect*z,.8);
   wet=shelterFore(wet,f,hw);
   if(room>.001) {
     vec2 lampAt=vec2(.14*hw,.36);
