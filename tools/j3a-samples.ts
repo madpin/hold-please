@@ -3,9 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PRESETS } from "../packages/scene/src/index";
 
-const root = process.env.NAMELESS_PROJECT_OUT;
-if (!root)
-  throw new Error("Set NAMELESS_PROJECT_OUT to the project output directory");
+const root = process.env.HP_OUT_DIR ?? ".out";
 const dir = join(root, "hold-please-audio", "J3a");
 mkdirSync(dir, { recursive: true });
 const notes = [

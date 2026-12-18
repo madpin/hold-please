@@ -142,9 +142,7 @@ export async function main(
   }
   const summary = summarize(rows);
   console.table(summary);
-  const dir = env.NAMELESS_PROJECT_OUT
-    ? join(env.NAMELESS_PROJECT_OUT, "hold-please-eval")
-    : ".eval-out";
+  const dir = join(env.HP_OUT_DIR ?? ".out", "hold-please-eval");
   await mkdir(dir, { recursive: true });
   await Bun.write(
     join(dir, `${new Date().toISOString().replaceAll(":", "-")}.json`),

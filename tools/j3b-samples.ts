@@ -1,6 +1,5 @@
 // Stereo listening samples and reference measurements for the modal surfaces and gutter.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { surfaces } from "../packages/engine/src/drops/physics";
 import {
@@ -15,9 +14,7 @@ import {
 } from "../packages/scene/src/index";
 import { centroid, levels } from "./audio-analysis";
 
-const root =
-  process.env.NAMELESS_PROJECT_OUT ??
-  join(homedir(), ".nameless/workspace/by-project/hold-please");
+const root = process.env.HP_OUT_DIR ?? ".out";
 const dir = join(root, "hold-please-audio", "J3b");
 mkdirSync(dir, { recursive: true });
 const rate = 48000;

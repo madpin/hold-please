@@ -6,9 +6,8 @@
 | Reviewers | Thiago Madeira Pinto |
 | Status | Draft for review |
 | Last updated | 2026-12-17 |
-| Repo | https://github.com/madpin/hold-please (private, created 2026-12-17). Dokploy builds from its `Dockerfile`. Local checkout: `/Users/tpinto/madpin/hold-please` |
+| Repo | https://github.com/madpin/hold-please. Dokploy builds from its `Dockerfile`. |
 | Domain | https://hold-please.madpin.dev (HTTPS through Dokploy and Traefik) |
-| Published | No. Vault note only. |
 
 Unconfirmed facts and measurements still to be made are marked `TODO` with an id (T1, T2, ...) and are listed in section 16.3. Decisions that need the owner are in section 16.2.
 
@@ -1160,7 +1159,7 @@ apps/web/src/
 Three passes, WebGL2, one full-screen triangle per pass.
 
 1. **Backdrop** (render to a half-resolution RGBA8 texture, then `generateMipmap`). Procedural, no image assets: a vertical sky gradient from a 7-keyframe palette over `timeOfDay`, cloud darkening from the director's `cloud` curve, a hashed grid of soft **bokeh discs** (city lights at night: warm sodium and cool white, size and brightness jittered, slow twinkle; daytime has none), a darker horizon band, fog. Variants chosen by `env.listener`: open and porch (default), indoors (a dark window frame around the view), car (dark dashboard strip at the bottom edge), tent (warm translucent canvas tone). Lightning adds an additive sky flash (upward gradient bias) and a faint bolt drawn as a polyline (midpoint displacement from the event seed, 4 recursion levels) with glow. Because the glass pass samples mips, the bolt appears as a soft streak through the water, which looks better than a sharp one.
-2. **Glass.** In the style of the well-known "Heartfelt" Shadertoy technique (T8): a height field built from (a) static beads in a jittered grid at 3 scales, each with its own radius, life and pop-in/out; (b) running drops, one per column cell, that creep and then slide down with a stop-and-go velocity profile, leaving a trail of tiny beads that fade; (c) a wipe term from `glass`. The normal is the height-field gradient. The refraction offset samples the backdrop mips: inside a drop the lookup is inverted and sharp (`lod 0.5`, offset `−n·k`), outside it is the blurred glass (`lod = 2 + 3·blur`). Wind slants the slide direction. Density follows `rain.intensity × m(t) × visual.glass`. The engine emits a `glassHit` event for every audible close drop on any surface (at most 30/s for visuals), and each one spawns a bead at `x = (pan + 1)/2`, so audible drops have a visible counterpart.
+2. **Glass.** Technique inspiration: Martijn Steinrucken's "Heartfelt" Shadertoy showed rain on glass as a height field of beads and runners; no code is taken from it. The height field is built from (a) static beads in a jittered grid at 3 scales, each with its own radius, life and pop-in/out; (b) running drops, one per column cell, that creep and then slide down with a stop-and-go velocity profile, leaving a trail of tiny beads that fade; (c) a wipe term from `glass`. The normal is the height-field gradient. The refraction offset samples the backdrop mips: inside a drop the lookup is inverted and sharp (`lod 0.5`, offset `−n·k`), outside it is the blurred glass (`lod = 2 + 3·blur`). Wind slants the slide direction. Density follows `rain.intensity × m(t) × visual.glass`. The engine emits a `glassHit` event for every audible close drop on any surface (at most 30/s for visuals), and each one spawns a bead at `x = (pan + 1)/2`, so audible drops have a visible counterpart.
 3. **Composite.** Bloom (3-level downsample chain, soft knee), vignette, a trace of chromatic aberration only during flashes, filmic tone map, 1-LSB triangular dither computed from a hash of the pixel coordinates and frame (procedural, no texture asset), and film grain scaled down at lower tiers.
 
 **Lightning sync.** A `lightning` engine event at scene time `t` means the flash is at `t` and the sound arrives at `t + delay`, where `delay = r_min/c` for `realistic` and `r_min/(4c)` for `compressed` (5.3.4). The engine applies that delay itself. The `VisualClock` returns `ctx.currentTime − baseLatency − outputLatency`, so the flash coincides with the moment the audio that was scheduled at `t` would leave the speaker. The flash envelope is one rise (10 ms) and one decay (150–400 ms) with `strokes − 1` sub-flickers inside the first 400 ms folded into the envelope (no on/off cycle faster than 3 Hz is ever produced). Brightness `= visual.flash · energy · (1 − 0.5·dist_km/20)`. A bolt is drawn only for strikes closer than 8 km.
@@ -1217,7 +1216,7 @@ Rendering stops when the tab is hidden and the drop simulation advances by `min(
 >     vol[("named volume hp-data<br/>mounted at /data")]
 >     s3["S3 destination<br/>Dokploy volume backup"]
 >   end
->   gh["GitHub madpin/hold-please<br/>private, Dockerfile"]
+>   gh["GitHub madpin/hold-please<br/>Dockerfile"]
 >   or["openrouter.ai<br/>auth + chat completions,<br/>free models by default"]
 >   b1 --> tr
 >   b2 --> tr
@@ -1295,7 +1294,7 @@ Everything else is a constant in code: stream bitrates (MP3 128 kbps CBR as `STR
 
 Following Dokploy's docs on [build types](https://docs.dokploy.com/docs/core/applications/build-type), [domains](https://docs.dokploy.com/docs/core/domains) and [volume backups](https://docs.dokploy.com/docs/core/volume-backups).
 
-1. New Application → Provider GitHub → repository `madpin/hold-please` (private, so the Dokploy GitHub integration needs access to it), branch `master`. Enable auto deploy on push.
+1. New Application → Provider GitHub → repository `madpin/hold-please`, the default branch. Enable auto deploy on push.
 2. Build type **Dockerfile**: Dockerfile Path `Dockerfile`, Docker Context Path `.`.
 3. Environment: `PUBLIC_URL=https://hold-please.madpin.dev`, `SECRET=<openssl rand -base64 32>`, optionally `OPENROUTER_API_KEY`, `LLM_MODELS` and `LLM_FALLBACK_DAILY`.
 4. Domains: host `hold-please.madpin.dev`, **container port 3000**, HTTPS with Let's Encrypt. The DNS record for `hold-please.madpin.dev` has to point at the Dokploy host before the certificate can be issued. The same host name is `PUBLIC_URL`, the CORS and CSP origin and the OpenRouter callback (`https://hold-please.madpin.dev/llm/callback`).
@@ -1552,7 +1551,7 @@ Parallelism: J1 and J2 run in parallel after J0. The server track (J7a, then J9a
 3. **Q3 iOS locked playback.** Whether `navigator.audioSession.type = "playback"` keeps Web Audio alive on a locked iPhone. Tested in J5; the stream path is the fallback either way.
 4. **Q4 Free-model churn.** The default list in 9.5 is a snapshot of free models from 2026-12-17, and free ids appear and disappear within weeks. Options: edit `LLM_MODELS` by hand when a model disappears, or refresh the list at start-up from `/api/v1/models` (price 0, `structured_outputs`) and re-run the eval. Decide after the J9c eval shows how often entries vanish.
 5. **Q5 Tuning constants.** Bubble probability by drop size, `λ_c`, patter rate, the level curves and the gain-staging table (5.3.6) are first guesses informed by the papers and need ears. One tuning pass follows J3a, and thunder gets one after J4a.
-6. **Q6 Licence.** Which licence the repo gets, and whether it goes public (it is private for now). LAME's LGPL via the WASM encoder matters only on distribution (T5).
+6. **Q6 Licence.** The repo is MIT licensed. LAME's LGPL via the WASM encoder matters only on distribution (T5).
 7. **Q7 Shared stream IPs.** Per-IP stream limits against Alexa's shared egress; decide caps when J13 starts.
 8. **Q8 Stream cap policy.** With the default of 2 concurrent broadcasts, a third distinct scene cannot start lock-screen background play, and a handoff that joins someone else's broadcast of the same scene lands at that broadcast's arc position. Accept this for the POC, or raise `MAX_RENDERS` after measurement, or build episode files earlier.
 9. **Q9 Android test device.** Which mid-range Android phone is the J5 benchmark target.
@@ -1570,7 +1569,6 @@ Closed by the design in this version: the name is hold-please and the domain `ho
 | T5 | Check licensing obligations of embedding LAME (LGPL) if the repo or image is distributed | 8.4 |
 | T6 | Read the Alexa long-form audio certification policy and the exact built-in intents required | 8.6 |
 | T7 | Verify App Actions eligibility for a TWA/PWA wrapper, and Media Actions eligibility for a non-partner | 8.7 |
-| T8 | Add the exact Shadertoy URL for the "Heartfelt" technique (the site returned 403 to the fetch used while writing) | 10.4, 17 |
 | T9 | Measure Linux RSS and CPU under load with live broadcasts | 12.4 |
 | T10 | Bun 1.4.2 honors pinned `lookup` in `node:https.request`. The local TLS test checks the destination, SNI, Host header, certificate identity and resolver call count. | 9.3 |
 | T11 | Answered: the Dokploy application's `updateConfigSwarm` takes `Order: stop-first`, `FailureAction: rollback`, `Parallelism: 1`, `Delay: 0`, `Monitor: 45s` (longer than three failed 10 s health probes, so a task that turns unhealthy inside the window still triggers the rollback). `docker service inspect` on the host confirms it. | 12.3 |
@@ -1614,6 +1612,6 @@ Checked on 2026-12-15 unless noted; the OpenRouter attribution and structured-ou
 - Medwin, Kurgan, Nystuen, *Impact and bubble sound from raindrops at normal and oblique incidence*, J. Acoust. Soc. Am. 88(1), 1990, https://doi.org/10.1121/1.399918
 - Pumphrey, Elmore, *The entrainment of bubbles by drop impacts*, J. Fluid Mech. 220, 1990, https://doi.org/10.1017/S0022112090003378
 - Marshall, Palmer, *The distribution of raindrops with size*, J. Meteorology 5, 1948, https://doi.org/10.1175/1520-0469(1948)005<0165:TDORWS>2.0.CO;2
-- "Heartfelt" rain-on-glass shader by Martijn Steinrucken, Shadertoy (technique reference, URL: T8)
+- "Heartfelt" rain-on-glass shader by Martijn Steinrucken, Shadertoy (technique inspiration only; the shader here is an independent implementation)
 - Measurements used in this document: MP3 and Opus encoder timings (the Opus run in an `oven/bun:1-alpine` container as well), bundled server size, idle memory and `oven/bun:1-alpine` size, taken on a development laptop (Apple M-series, Bun 1.4.2 and 1.4.5, December 2026).
 
