@@ -135,11 +135,7 @@ const arts: Record<string, Art> = {
       <>
         <path d="M80 0 0 96h160z" fill="#7a5c40" opacity=".55" />
         <path d="M80 0 34 96M80 0l46 96M80 0v96" stroke="#2c2016" />
-        <path
-          d="M80 0 58 96M80 0l22 96"
-          stroke="#f4cf9a"
-          strokeOpacity=".22"
-        />
+        <path d="M80 0 58 96M80 0l22 96" stroke="#f4cf9a" strokeOpacity=".22" />
         <path d="M80 50v8" stroke="#3a2a1a" strokeWidth="1.2" />
         <rect x="75" y="58" width="10" height="14" rx="3" fill="#ffd590" />
         <rect x="74" y="56" width="12" height="3" rx="1" fill="#3a2a1a" />

@@ -39,10 +39,7 @@ function setValue(path: ParameterPath, value: string | number | boolean) {
   params(patch);
 }
 // Moves the sliding tab indicator under the active tab and keeps it in view.
-function useTabIndicator(
-  list: RefObject<HTMLDivElement | null>,
-  key: string,
-) {
+function useTabIndicator(list: RefObject<HTMLDivElement | null>, key: string) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
@@ -137,11 +134,7 @@ export function GlassPanel() {
         <header className={s.panelTitle}>
           <div>
             <small>
-              <span
-                className={s.eq}
-                data-playing={playing}
-                aria-hidden="true"
-              >
+              <span className={s.eq} data-playing={playing} aria-hidden="true">
                 <i />
                 <i />
                 <i />
@@ -175,7 +168,9 @@ export function GlassPanel() {
               className={s.tabs}
             >
               {tabNames.map((name) => (
-                <Tabs.Trigger key={name} value={name}>{name}</Tabs.Trigger>
+                <Tabs.Trigger key={name} value={name}>
+                  {name}
+                </Tabs.Trigger>
               ))}
               <span className={s.indicator} aria-hidden="true" />
             </Tabs.List>
