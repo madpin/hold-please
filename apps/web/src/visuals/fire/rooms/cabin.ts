@@ -19,6 +19,7 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
       : sources.cabin;
     const shader = program(gl, sources.vertex, source);
     const output = target(gl);
+    const liteScale = variant === "coal" ? 0.4 : 0.5;
     return {
       draw(frame) {
         // Keep the existing hearth surround when this room has no housing override.
@@ -30,7 +31,7 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
           2.2,
           Math.max(0.48, (housing.camera[2] / u.fire.distance) ** 0.52),
         );
-        const resolution = frame.tier === 1 ? 0.5 : 0.8;
+        const resolution = frame.tier === 1 ? liteScale : 0.8;
         output.bind(frame.width * resolution, frame.height * resolution);
         gl.disable(gl.BLEND);
         gl.uniform1f(shader.loc("aspect"), aspect);

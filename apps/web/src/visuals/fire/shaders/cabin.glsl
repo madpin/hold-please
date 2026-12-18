@@ -47,7 +47,7 @@ vec3 cabin(vec2 p,float power) {
     float beam=fract((p.y+.24+.009*p.x)*11.);
     float chink=smoothstep(.04,.13,beam)*(1.-smoothstep(.87,.97,beam));
     float roundness=pow(max(0.,sin(beam*3.14159)),.65);
-    vec3 c=vec3(.014,.017,.024)+amber*power*fall*(.04+chink*(.12+.26*roundness));
+    vec3 c=vec3(.014,.017,.024)+amber*power*fall*(.11+chink*(.19+.45*roundness));
     c*=.64+.44*timber+.24*coarse;
     c+=vec3(.018,.012,.008)*exp(-abs(beam-.12)*21.);
     vec2 w=p-vec2(.51,.29);
@@ -76,8 +76,11 @@ vec3 cabin(vec2 p,float power) {
         plank.y+=hash(vec2(floor(plank.x),7.));
         float seam=smoothstep(.012,.076,fract(plank.x))*smoothstep(.015,.055,fract(plank.y));
         float grain=noise(vec2(f.x*210.+2.*coarse,f.y*13.));
-        float spill=blob(p-vec2(-.07,-.30),vec2(2.65,5.4));
-        c=(vec3(.016,.017,.024)+amber*power*spill*.30)*(.33+.49*seam+.41*grain);
+        float spill=blob(p-vec2(.045,-.32),vec2(2.9,3.8));
+        float board=.68+.46*hash(floor(plank));
+        float reflection=blob(p-vec2(.025,-.32),vec2(6.4,4.4));
+        c=(vec3(.025,.027,.035)+amber*power*spill*.51)*board*(.34+.48*seam+.44*grain);
+        c+=amber*power*.24*reflection*(.24+.76*grain)*seam;
         float rug=box(vec2(p.x+.36,p.y+.49),vec2(.46,.101),.065);
         float binding=exp(-abs(rug+.014)*190.);
         c=mix(c, (vec3(.039,.015,.020)+amber*.14*power*spill)
@@ -101,11 +104,19 @@ vec3 logSurface(vec2 p,vec3 c,vec2 a,vec2 b,float radius,float key,bool ceramic)
     float d=line(p,a,b)-radius;
     if(d>.004) return c;
     float bark=noise(q*vec2(46.,183.))+ .45*noise(q*vec2(143.,407.));
-    float flank=sqrt(max(0.,1.-pow(clamp(q.y/radius,-1.,1.),2.)));
+    float radial=clamp(q.y/radius,-1.,1.);
+    float flank=sqrt(1.-radial*radial);
     float cracks=smoothstep(.72,.93,bark)*noise(q*vec2(78.,47.));
     vec3 wood=vec3(.027,.016,.013)+amber*key*(.035+.23*flank)*(.29+.48*bark);
     wood+=amber*key*cracks*vec3(.54,.24,.10)*(ceramic?.52:1.);
-    if(q.x<0.) {
+    if(ceramic) {
+        float spots=noise(vec2(q.x*19.+seed,3.7));
+        float paint=.5+.5*cos(q.y*305.+4.*bark+5.*sin(q.x*19.));
+        float contact=exp(-abs(q.y/radius-.72)*2.1)*smoothstep(.26,.65,spots);
+        wood=vec3(.105,.078,.067)*(.43+.62*flank)*(.72+.28*paint)
+             +key*contact*vec3(1.42,.34,.075)*(.42+.58*bark);
+    }
+    if(q.x<0. && !ceramic) {
         float rings=sin(length(q*vec2(1.7,1.)) * 930.+bark*2.);
         wood=vec3(.071,.038,.023)+amber*key*(.13+.06*rings)*flank;
     }
@@ -115,17 +126,21 @@ vec3 logSurface(vec2 p,vec3 c,vec2 a,vec2 b,float radius,float key,bool ceramic)
 vec3 plume(vec2 p,float width,float height,float drift,float t,bool blue) {
     float h=p.y/height;
     if(h<0. || h>1.17 || abs(p.x)>width*2.8) return vec3(0);
-    float shear=h*(drift+.31*sin(t+6.*h));
-    float n=noise(vec2(p.x/width*2.4,h*4.6-t*.43));
-    if(detail>0) n=.76*n+.24*noise(vec2(p.x/width*5.2,h*11.-t*.72));
-    float core=abs(p.x/width-shear+(n-.5)*h*1.53);
-    float contour=core/(.16+.84*pow(max(0.,1.-h),.7))+h*h*.58;
-    float edge=(1.-smoothstep(.53,1.02,contour))*smoothstep(0.,.11,h)
-               *(1.-smoothstep(.70,1.13,h+(n-.5)*.24));
-    vec3 hot=mix(vec3(2.0,.41,.063),vec3(4.8,2.50,.66),
-                 (1.-smoothstep(.06,.68,contour))* (1.-.56*h));
-    if(blue) hot=mix(vec3(.059,.42,3.8)*(.50+.50*n),hot,smoothstep(.25,.65,h));
-    return hot*edge*(.40+.60*n);
+    float x=p.x/width;
+    vec2 flow=vec2(x*1.35,h*3.2-t*.56);
+    float n=noise(flow);
+    float fold=noise(flow*1.93+vec2(n*2.7,t*.12));
+    float lean=h*(drift+.56*sin(t*.71+h*5.))+(n-.5)*(.35+1.6*h);
+    float spread=.17+.83*pow(max(0.,1.-h*.85),.72);
+    float crossSection=(x-lean)/spread;
+    float depth=exp(-2.2*crossSection*crossSection);
+    float filament=exp(-8.*pow(abs(x-lean+(fold-.5)*.84)/spread,2.));
+    float density=depth*(.40+.60*n)+filament*(.35+.57*fold);
+    float fade=smoothstep(0.,.09,h)*(1.-smoothstep(.43,1.15,h+(fold-.5)*.29));
+    vec3 gas=mix(vec3(.11,.33,1.74),vec3(1.95,.49,.088),smoothstep(.16,.59,h));
+    vec3 wood=mix(vec3(1.61,.27,.042),vec3(3.21,1.53,.39),filament*(.65+.35*n));
+    return (blue?gas:wood)*density*fade;
+
 }
 
 // SURROUND
