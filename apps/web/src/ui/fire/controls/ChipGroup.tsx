@@ -71,6 +71,12 @@ export function ChipGroup(props: ChipGroupProps) {
               {
                 ArrowLeft: (i + count - 1) % count,
                 ArrowRight: (i + 1) % count,
+                ...(props.multiple
+                  ? {}
+                  : {
+                      ArrowUp: (i + count - 1) % count,
+                      ArrowDown: (i + 1) % count,
+                    }),
                 Home: 0,
                 End: count - 1,
               } as Record<string, number>

@@ -95,6 +95,8 @@ export function useFireGestures(region: RefObject<HTMLElement | null>) {
         const dy = point.y - start.y;
         if (!dragging && Math.abs(dy) < 6) return;
         dragging = true;
+        previous = null;
+        clearTimeout(tapTimer);
         el.setPointerCapture(e.pointerId);
         update(dragDistance(anchor.distance, dy, el.clientHeight), point);
       }

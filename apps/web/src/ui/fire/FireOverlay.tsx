@@ -54,7 +54,12 @@ function FirePicture() {
     const resize = new ResizeObserver(measure);
     resize.observe(panel);
     const tabs = new MutationObserver(measure);
-    tabs.observe(panel, { childList: true, subtree: true });
+    tabs.observe(panel, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-snap"],
+    });
     measure();
     window.addEventListener("resize", measure);
     panel.addEventListener("animationend", measure);
