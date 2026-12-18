@@ -1,25 +1,29 @@
 #define HAS_SURROUND
 vec3 surround(vec2 p) {
     float power=heat*lightPulse(3.1);
-    float spill=power*mix(1.05,1.76,door);
+    float spill=power*mix(1.78,2.52,door);
     vec3 c=cabin(p,spill);
     float grit=noise(p*245.);
     // The top recedes up and right; the flue exits through a heat-stained wall thimble.
-    vec2 thimble=p-vec2(.066,.483);
-    c*=1.-.49*blob(thimble,vec2(6.,9.));
-    float plate=length(thimble*vec2(1.,1.15))-.105;
-    c=mix(c,metal(plate,grit,power*.85),mask(plate));
-    vec2 tube=p-vec2(.042,.23);
-    float pipe=line(p,vec2(.042,.198),vec2(.042,.425))-.054;
-    pipe=min(pipe,line(p,vec2(.042,.425),vec2(.067,.481))-.054);
-    float bend=smoothstep(.401,.481,p.y);
-    float lateral=(tube.x-.024*bend)/.054;
-    float stripe=exp(-10.24*(lateral+.44)*(lateral+.44));
-    vec3 flue=vec3(.034,.039,.043)+vec3(.060,.068,.075)*stripe+
-              amber*power*(.08+.22*stripe)*exp(-abs(p.y-.228)*5.5);
-    flue*=.83+.24*grit;
-    flue+=vec3(.082,.069,.056)*exp(-abs(p.y-.375)*450.);
-    c=mix(c,flue,mask(pipe));
+    vec2 thimble=p-vec2(.153,.445);
+    c*=1.-.72*blob(thimble,vec2(6.4,6.0));
+    float plate=box(thimble,vec2(.115,.101),.012);
+    vec3 shield=vec3(.068,.074,.081)*(.70+.30*grit)+amber*spill*.12;
+    float socket=length(thimble*vec2(1.,1.24))-.072;
+    shield*=.45+.55*smoothstep(-.005,.051,socket);
+    shield+=vec3(.16,.122,.091)*exp(-abs(socket)*247.);
+    float rivet=length(abs(thimble)-vec2(.095,.080))-.005;
+    c=mix(c,mix(shield,vec3(.20,.164,.13),mask(rivet)),mask(plate));
+    vec2 elbow=vec2(.042,.373);
+    float upright=line(p,vec2(.042,.202),elbow);
+    float returnPipe=line(p,elbow,vec2(.155,.447));
+    float pipe=min(upright,returnPipe)-.045;
+    float cylinder=clamp(min(upright,returnPipe)/.046,0.,1.);
+    float joint=exp(-abs(p.y-.385+.57*(p.x-.042))*330.);
+    vec3 flue=vec3(.036,.039,.043)+vec3(.14,.13,.118)*pow(1.-cylinder,1.7)
+            +amber*spill*(.07+.14*cylinder)*exp(-abs(p.y-.228)*4.);
+    flue+=vec3(.10,.087,.072)*(joint+exp(-abs(p.y-.300)*420.));
+    c=mix(c,flue*(.86+.22*grit),mask(pipe));
     vec2 slabUV=vec2(p.x-.61*(p.y+.247),p.y+.247);
     float stone=box(slabUV,vec2(.424,.054),.013);
     vec3 slab=vec3(.047,.050,.056)*(.69+.40*grit);
@@ -46,7 +50,9 @@ vec3 surround(vec2 p) {
     float rim=exp(-abs(body+.023)*162.);
     vec3 iron=metal(body,grit,power)+rim*vec3(.091,.078,.069)
              +vec3(.33,.061,.022)*smoothstep(.50,1.,burn)*blob(p,vec2(4.5,8.));
-    iron+=amber*.077*power*blob(p-vec2(-.015,-.094),vec2(4.,11.));
+    iron+=amber*.29*spill*blob(p-vec2(-.015,-.094),vec2(4.,11.));
+    float glassBounce=blob(p-vec2(.115,.015),vec2(4.0,6.0));
+    iron+=amber*spill*(.012+.20*glassBounce)*(.76+.24*grit);
     c=mix(c,iron,mask(body));
     float opening=box(p-vec2(-.024,.025),vec2(.216,.130),.027);
     if(opening<.004) {
@@ -109,15 +115,20 @@ vec3 surround(vec2 p) {
         float windowImage=1.-smoothstep(-.023,.022,box(reflection,vec2(.057,.066),.006));
         windowImage*=smoothstep(.001,.010,min(abs(reflection.x),abs(reflection.y)));
         vec3 pane=c*(.92-.59*soot)+vec3(.023,.037,.060)*windowImage+vec3(.023,.018,.016)*soot;
-        vec3 casting=metal(frame,grit,power*.66);
+        float reflected=blob(leaf-vec2(-.091,-.033),vec2(5.1,10.8));
+        float folds=noise(vec2(leaf.x*16.,leaf.y*24.-phase*1.25));
+        pane+=door*power*vec3(1.23,.33,.074)*reflected*(.22+.78*folds)*(1.-.51*soot);
+        vec3 casting=metal(frame,grit,power*.66)+amber*spill*.070;
         casting+=vec3(.23,.129,.054)*power*exp(-abs(glass-.006)*225.);
         c=mix(c,mix(casting,pane,mask(glass)),mask(frame));
     }
     for(int i=0;i<2;i++){
         vec2 joint=p-hinge-vec2(0.,i==0?-.092:.087);
-        float pin=box(joint,vec2(.012,.029),.005);
+        float pin=box(joint,vec2(.017,.036),.005);
         vec3 knuckle=vec3(.065,.064,.061)+vec3(.235,.15,.082)*exp(-abs(joint.x+.004)*141.);
         knuckle*=.70+.30*smoothstep(.001,.005,abs(joint.y+.006));
+        float spindle=box(joint,vec2(.008,.044),.003);
+        c=mix(c,vec3(.29,.215,.149),mask(spindle));
         c=mix(c,knuckle,mask(pin));
     }
     vec2 latch=hinge+vec2(.96*width,-.019-.031*sin(angle));
@@ -151,8 +162,17 @@ vec3 surround(vec2 p) {
             c=mix(c,wood,mask(end));
         }
     }
-    float axe=line(p,vec2(-.51,-.238),vec2(-.588,.085))-.012;
-    float head=box(vec2(p.x+.577,p.y-.071+.45*(p.x+.577)),vec2(.054,.017+.024*smoothstep(-.585,-.523,p.x)),.014);
-    c=mix(c,mix(vec3(.19,.084,.035),metal(head,grit,power)+vec3(.095,.092,.086),mask(head)),mask(min(axe,head)));
+    vec2 stump=p-vec2(-.531,-.255);
+    float base=box(stump,vec2(.082,.045),.013);
+    float end=length(stump*vec2(1.,3.8)-vec2(0.,.151))-.084;
+    vec3 cambium=vec3(.113,.066,.042)+spill*vec3(.26,.12,.038)*(.46+.54*grit);
+    c=mix(c,cambium*(.48+.52*noise(stump*vec2(149.,26.))),mask(base));
+    c=mix(c,cambium*1.44,mask(end));
+    vec2 axeHead=p-vec2(-.534,-.194);
+    float blade=box(vec2(axeHead.x,axeHead.y-.33*axeHead.x),
+                    vec2(.054,.015+.019*smoothstep(-.02,.049,axeHead.x)),.006);
+    float haft=line(p,vec2(-.548,-.188),vec2(-.647,.051))-.010;
+    c=mix(c,vec3(.20,.104,.047)+amber*spill*.075,mask(haft));
+    c=mix(c,metal(blade,grit,power)+vec3(.16,.145,.125)*smoothstep(-.051,.051,axeHead.x),mask(blade));
     return c;
 }

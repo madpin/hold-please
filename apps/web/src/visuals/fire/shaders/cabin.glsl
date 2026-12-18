@@ -81,21 +81,42 @@ vec3 cabin(vec2 p,float power) {
         float reflection=blob(p-vec2(.025,-.32),vec2(6.4,4.4));
         c=(vec3(.025,.027,.035)+amber*power*spill*.51)*board*(.34+.48*seam+.44*grain);
         c+=amber*power*.24*reflection*(.24+.76*grain)*seam;
-        float rug=box(vec2(p.x+.36,p.y+.49),vec2(.46,.101),.065);
-        float binding=exp(-abs(rug+.014)*190.);
-        c=mix(c, (vec3(.039,.015,.020)+amber*.14*power*spill)
-                  *(.6+.4*grain)+vec3(.14,.07,.040)*binding,mask(rug));
+        vec2 textile=vec2(p.x-.33+.73*(p.y+.39),p.y+.39);
+        float rug=box(textile,vec2(.242,.063),.008);
+        if(rug<.003){
+            float yarn=.77+.23*noise(textile*vec2(231.,457.));
+            float border=exp(-abs(rug+.012)*310.)+.53*exp(-abs(rug+.022)*400.);
+            float diamond=abs(fract(textile.x*13.)-.5)+abs(textile.y)*8.;
+            float dyed=.18*smoothstep(.03,0.07,abs(diamond-.46));
+            vec3 fibre=mix(vec3(.24,.065,.037),vec3(.39,.21,.103),border*.68+dyed);
+            c=mix(c,fibre*yarn*(vec3(.14,.16,.23)+power*spill*vec3(2.2,1.35,.67)),mask(rug));
+        }
     }
     return c;
 }
 vec3 chair(vec3 c,vec2 p) {
-    vec2 q=p-vec2(.76,-.28);
-    q.x+=.39*q.y;
-    float back=box(q-vec2(.04,.07),vec2(.126,.195),.072);
-    float seat=box(q+vec2(.09,.091),vec2(.179,.073),.047);
-    float shape=min(back,seat);
-    return mix(c,vec3(.008,.010,.016)+vec3(.056,.026,.017)
-               *exp(-abs(shape+.023)*38.),1.-smoothstep(-.011,.010,shape));
+    vec2 q=p-vec2(.78,-.18);
+    if(abs(q.x)>.222 || q.y<-.21 || q.y>.23) return c;
+    float key=burn*lightPulse(2.4);
+    vec3 walnut=vec3(.064,.037,.026)+key*vec3(.24,.093,.028);
+    float legs=min(line(q,vec2(-.121,-.055),vec2(-.147,-.191)),
+                   line(q,vec2(.139,-.047),vec2(.154,-.181)))-.012;
+    c=mix(c,walnut,mask(legs));
+    float farArm=line(q,vec2(-.106,.054),vec2(.111,.079))-.012;
+    c=mix(c,walnut*.70,mask(farArm));
+    float back=box(vec2(q.x-.102-.24*q.y,q.y-.076),vec2(.066,.147),.048);
+    float cushion=box(vec2(q.x+.013,q.y+.057-.08*q.x),vec2(.155,.036),.023);
+    float leather=min(back,cushion);
+    vec3 upholstery=vec3(.041,.032,.029)+key*vec3(.23,.081,.033)*
+        (.36+.64*exp(-abs(leather+.012)*60.));
+    float piping=exp(-abs(leather+.012)*223.);
+    upholstery=upholstery*(.78+.22*noise(q*99.))+key*vec3(.104,.049,.027)*piping;
+    c=mix(c,upholstery,1.-smoothstep(-.003,.004,leather));
+    float posts=min(line(q,vec2(-.124,-.070),vec2(-.132,.015)),
+                    line(q,vec2(.087,-.049),vec2(.074,.042)))-.010;
+    c=mix(c,walnut,mask(posts));
+    float arm=line(q,vec2(-.153,.014),vec2(.096,.042))-.016;
+    return mix(c,walnut+key*vec3(.42,.21,.088)*exp(-abs(arm+.003)*210.),mask(arm));
 }
 
 vec3 logSurface(vec2 p,vec3 c,vec2 a,vec2 b,float radius,float key,bool ceramic) {
@@ -110,11 +131,22 @@ vec3 logSurface(vec2 p,vec3 c,vec2 a,vec2 b,float radius,float key,bool ceramic)
     vec3 wood=vec3(.027,.016,.013)+amber*key*(.035+.23*flank)*(.29+.48*bark);
     wood+=amber*key*cracks*vec3(.54,.24,.10)*(ceramic?.52:1.);
     if(ceramic) {
-        float spots=noise(vec2(q.x*19.+seed,3.7));
-        float paint=.5+.5*cos(q.y*305.+4.*bark+5.*sin(q.x*19.));
-        float contact=exp(-abs(q.y/radius-.72)*2.1)*smoothstep(.26,.65,spots);
-        wood=vec3(.105,.078,.067)*(.43+.62*flank)*(.72+.28*paint)
-             +key*contact*vec3(1.42,.34,.075)*(.42+.58*bark);
+        float u=clamp(q.x/length(b-a),0.,1.);
+        float taper=.70+.30*sin(3.14159*u);
+        float mould=radius*taper*(.96+.04*sin(8.*u+2.*a.x));
+        d=line(p,a,b)-mould+.0011*sin(17.*u+radial*1.6);
+        float pores=noise(p*239.);
+        float brush=.5+.5*sin(8.*radial+2.7*sin(u*13.)+.9*bark);
+        float lip=smoothstep(.38,.80,radial);
+        float pocket=noise(vec2(q.x*29.+seed,5.));
+        vec3 clay=mix(vec3(.12,.111,.098),vec3(.33,.267,.199),.34+.42*flank+.19*brush);
+        float painted=.74+.26*smoothstep(-.40,.77,sin(radial*19.+2.7*sin(u*8.)+pores));
+        wood=clay*painted*(.28+.50*flank+.18*pores);
+        wood*=1.-.49*lip*smoothstep(.15,.55,pocket);
+        wood+=key*vec3(1.83,.41,.068)*lip*smoothstep(.29,.72,pocket);
+        float socket=length((p-a)*vec2(1.8,1.))-.46*mould;
+        wood=mix(wood,vec3(.054,.049,.048)+key*amber*.046,mask(socket));
+
     }
     if(q.x<0. && !ceramic) {
         float rings=sin(length(q*vec2(1.7,1.)) * 930.+bark*2.);
@@ -151,5 +183,5 @@ void main() {
     vec2 p=(uv-anchor)*vec2(aspect,1.)/zoom;
     vec3 c=chair(surround(p),p);
     float vignette=1.-.54*dot(uv-.49,uv-.49);
-    color=vec4(c*vignette*.25+(hash(gl_FragCoord.xy)-.5)*.51/255.,1.);
+    color=vec4(c*vignette*.25+(hash(gl_FragCoord.xy)-.5)*.92/255.,1.);
 }

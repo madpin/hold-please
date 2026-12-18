@@ -19,6 +19,7 @@ describe("F22 compositions", () => {
       expect(housingFor(FIRE_PRESETS[id].layers[0].params)).toBe(housing);
       expect(housing.passes).toEqual(["room", "fire-composite"]);
       expect(typeof housing.factories.room).toBe("function");
+      expect(typeof housing.factories["fire-composite"]).toBe("function");
     }
     expect(
       new Set(presets.map(([, housing]) => housing.factories.room)).size,

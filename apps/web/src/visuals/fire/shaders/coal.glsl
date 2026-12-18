@@ -1,19 +1,22 @@
 #define HAS_SURROUND
 // Overlapping angular pieces occlude the contact embers in the row behind them.
 vec3 coalLayer(vec3 c,vec2 p,float row,float power) {
-    float pitch=.096+row*.012;
+    bool chips=row==3.;
+    float pitch=chips?.038:(row==1.?.158:.087);
     float column=floor(p.x/pitch+.37*row);
     for(int neighbour=-1;neighbour<=1;neighbour++){
         float id=column+float(neighbour);
         vec2 key=vec2(id+seed,row*13.);
         float a=hash(key), b=hash(key+9.6), hot=hash(key+16.9);
         vec2 centre=vec2((id+.45-.37*row+(a-.5)*.35)*pitch,
-                         .103-row*.065+(b-.5)*.043);
-        vec2 size=vec2(pitch*(.45+.30*b),.040+.029*a);
+                         (chips?-.058:.108-row*.062)+(b-.5)*(chips?.049:.058));
+        vec2 size=vec2(pitch*(.28+.58*b),chips?.009+.020*a:.025+.054*a);
+        if(any(greaterThan(abs(p-centre),size*1.65))) continue;
         vec2 q=(p-centre)/size;
-        q.x+=q.y*(b-.5)*.96;
+        q.x+=q.y*(b-.5)*1.23;
+        q.y+=q.x*(a-.5)*.46;
         float plane=max(max(abs(q.x)*.91+.28*q.y,abs(q.y)-.19*q.x),
-                        max(abs(q.x+.86*q.y)*.77,abs(q.x-.75*q.y)*.83));
+                        max(abs(q.x+(.55+.78*a)*q.y)*(.65+.25*b),abs(q.x-.75*q.y)*.83));
         float fracture=noise(p*87.+key)*.13;
         float d=plane-1.+fracture;
         c*=1.-.6*exp(-8.*abs(d-.11))*smoothstep(-.7,.1,-q.y);
@@ -65,23 +68,50 @@ vec3 surround(vec2 p) {
         vec2 warp=pan+vec2(sin(pan.y*87.-phase*3.+pan.x*21.),sin(pan.x*99.+phase))*.0023*haze;
         float depth=1.-smoothstep(.056,.136,pan.y);
         vec3 pile=vec3(.035,.024,.021)+power*depth*vec3(.81,.17,.025)*noise(pan*57.);
-        for(int row=0;row<3;row++) pile=coalLayer(pile,warp,float(row),power);
+        for(int row=0;row<4;row++) pile=coalLayer(pile,warp,float(row),power);
         c=mix(c,pile,mask(bed));
     }
-    if(abs(pan.x)<.38 && pan.y>-.025 && pan.y<.237) {
-        for(int i=0;i<8;i++){
-            float j=float(i), rnd=hash(vec2(j,seed+42.));
-            vec2 root=vec2((j-3.5)*.089+.026*rnd,.021+.085*rnd);
-            float h=(.051+.143*rnd)*burn*flameSize*(1.+.19*sin(phase+j));
-            c+=plume(pan-root,.011+.014*rnd,max(.006,h),.68*sin(j),
-                     phase*(1.3+rnd)+j,true)*burn*.97;
+    if(abs(pan.x)<.38 && pan.y>-.04 && pan.y<.24){
+        float lane=floor((pan.x+.38)*9.8);
+        float id=hash(vec2(lane,seed+13.));
+        float t=phase*(.74+.61*id)+lane;
+        float rootY=-.017+.102*id;
+        float height=(.053+.107*id)*flameSize*(.34+burn);
+        float h=(pan.y-rootY)/max(.009,height);
+        if(h>0. && h<1.3){
+            float x=fract((pan.x+.38)*9.8)-.5;
+            float wave=noise(vec2(lane*.73,2.4*h-t));
+            float axis=.09*sin(t)+h*(.41*sin(t*.71+h*4.1)+.57*(wave-.5));
+            float w=.094+.074*(1.-min(1.,h));
+            float ribbon=exp(-pow(abs((x-axis)/w),2.))*(1.-smoothstep(.39,.50,abs(x)));
+            float fade=smoothstep(0.,.20,h)*(1.-smoothstep(.38,1.26,h+wave*.21));
+            c+=burn*ribbon*fade*(.39+.74*wave)*mix(vec3(.10,.24,.89),
+                vec3(2.56,.69,.13),smoothstep(.05,.46,h));
         }
     }
+    vec2 drawer=pan+vec2(0.,.148);
+    float cavity=box(drawer,vec2(.387,.038),.011);
+    vec3 ashes=vec3(.043,.043,.049)+power*vec3(.33,.096,.031)*blob(drawer,vec2(3.7,19.));
+    float bedHeight=-.013+.011*noise(vec2(drawer.x*51.,seed));
+    float cinder=noise(drawer*vec2(185.,301.));
+    ashes+=smoothstep(-.002,.003,bedHeight-drawer.y)*(vec3(.16,.15,.13)*cinder+
+            power*vec3(1.35,.27,.036)*smoothstep(.66,.91,cinder));
+    if(detail>0 && haze>0.){
+        float id=floor(drawer.x*12.);
+        float age=fract(phase*.51+hash(vec2(id,seed)));
+        vec2 crumb=vec2(fract(drawer.x*12.)-.5,drawer.y-.034+.087*age*age);
+        ashes+=power*amber*blob(crumb,vec2(35.,425.))*(1.-age);
+    }
+    c=mix(c,ashes,mask(cavity));
     float bars=abs(fract((pan.x+.21*pan.y)*11.)-.5)/11.-.0075;
     float front=box(pan+vec2(0.,.119),vec2(.416,.075),.027);
     float rail=min(abs(pan.y+.079),abs(pan.y+.167))-.011;
     float grate=max(front,min(bars,rail));
-    c=mix(c,metal(grate,grit,power)+amber*power*.30*exp(-abs(grate+.003)*350.),mask(grate));
+    float oxide=noise(pan*72.)*grit;
+    float glint=exp(-abs(bars+.004)*315.)*smoothstep(.06,.91,fract((pan.x+.21*pan.y)*11.));
+    vec3 forged=mix(vec3(.039,.043,.046),vec3(.201,.087,.042),oxide);
+    forged+=power*(vec3(.37,.19,.076)*glint+amber*.23*exp(-abs(rail+.004)*318.));
+    c=mix(c,forged,mask(grate));
     // The scuttle's tilted lip and bail cross the near edge of the stone.
     vec2 sc=p-vec2(.574,-.225);
     float taper=.112+.19*sc.y;
