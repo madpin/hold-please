@@ -6,11 +6,19 @@
   overflow: hidden;
 }
 .hp-stage canvas,
-.hp-shore {
+.hp-shore,
+.hp-ghost {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+.hp-stage canvas {
+  transition: opacity 1.2s ease;
+}
+.hp-stage .hp-ghost {
+  opacity: 0;
+  pointer-events: none;
 }
 .hp-shore {
   background:

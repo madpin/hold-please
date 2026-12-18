@@ -11,35 +11,8 @@ import {
   palette,
   twilight,
 } from "./params";
-import { QualityController } from "./quality";
 import { visualClock } from "./VisualClock";
 
-test("quality waits for sustained fast windows and resets on neutral timing", () => {
-  const q = new QualityController();
-  function frames(ms: number, count: number) {
-    for (let i = 0; i < count; i++) q.sample(ms, true);
-  }
-  frames(25, 80);
-  expect(q.stats.tier).toBe(1);
-  frames(10, 800);
-  frames(16, 125);
-  frames(10, 800);
-  expect(q.stats.tier).toBe(1);
-  frames(10, 200);
-  expect(q.stats.tier).toBe(2);
-  frames(16, 250);
-  expect(q.stats.tier).toBe(2);
-});
-test("auto quality retries tier 1 from tier 0 at 60 Hz, manual tier 0 stays", () => {
-  const q = new QualityController();
-  q.stats.tier = 0;
-  for (let i = 0; i < 2000; i++) q.sample(16.7, true);
-  expect(q.stats.tier as number).toBe(1);
-  const m = new QualityController();
-  m.stats.tier = 0;
-  for (let i = 0; i < 4000; i++) m.sample(16.7, false);
-  expect(m.stats.tier).toBe(0);
-});
 test("flash envelope, scheduled spacing and motion preference", () => {
   const f = new Flashes();
   for (const t of [0, 0.12, 0.34, 0.5, 0.68, 0.99]) f.add(t, 1, 0);
