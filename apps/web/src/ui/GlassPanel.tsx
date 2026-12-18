@@ -181,6 +181,7 @@ export function GlassPanel() {
               ))}
               <span className={s.indicator} aria-hidden="true" />
             </Tabs.List>
+            <div className={s.contentRow}>
             {Object.entries(controls).map(([name, items]) => (
               <Tabs.Content key={name} value={name} className={s.content}>
                 <div className={name === "Surfaces" ? s.tiles : s.fields}>
@@ -360,6 +361,7 @@ export function GlassPanel() {
                 </div>
               </Tabs.Content>
             ))}
+            </div>
           </Tabs.Root>
         </div>
       </div>

@@ -278,7 +278,7 @@
     inset 0 1px #ffffff1f,
     0 2px 8px #0206094d,
     0 30px 80px #02060a73;
-  animation: rise 0.9s 0.3s var(--ease) backwards;
+  animation: rise 0.9s 0.55s var(--ease) backwards;
   transition:
     opacity 1.2s ease,
     height 0.5s var(--ease);
@@ -735,6 +735,14 @@
 }
 .content {
   padding-top: 20px;
+}
+.panelTitle { --i: 0; }
+.transport { --i: 1; }
+.scenes { --i: 2; }
+.tabs { --i: 3; }
+.contentRow { --i: 4; }
+.panelTitle, .transport, .scenes, .tabs, .contentRow {
+  animation: fade-up .45s calc(.55s + var(--i) * 55ms) var(--ease) backwards;
 }
 .content[data-state="active"] {
   animation: fade-up var(--medium) var(--ease);
