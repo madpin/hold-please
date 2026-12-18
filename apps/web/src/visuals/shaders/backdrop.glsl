@@ -7,6 +7,9 @@ uniform vec4 shelter;
 uniform bool hasBolt;
 uniform float boltX[17],forkA[5],forkB[5];
 uniform int forkRowA,forkRowB;
+uniform vec2 safe;
+// Screen edges in frame units, for silhouettes that must hug the viewport.
+float edgeL, edgeR;
 uniform float time, aspect, variant, day, strike, storm, forest, meadow, roof, street;
 #ifdef LITE
 #define OCT 3
@@ -41,9 +44,10 @@ vec3 lampTint(float n) {
   if(n<.88) return vec3(1.,.16,.08);
   return n<.96 ? vec3(.20,.85,.62) : vec3(.93,.28,.55);
 }
-float channel(float row,float a,float b,float gain) {
-  float slope=(b-a)*aspect*16./.52;
-  float dist=abs(uv.x-mix(a,b,fract(row)))*aspect*inversesqrt(1.+slope*slope);
+// Bolt segment between grid rows; u is the across coordinate, sx its width and h the bolt height in frame units.
+float channel(float row,float a,float b,float gain,float u,float sx,float h) {
+  float slope=(b-a)*sx*16./h;
+  float dist=abs(u-mix(a,b,fract(row)))*sx*inversesqrt(1.+slope*slope);
   return gain*(1.9*exp(-dist*1100.)+.47*exp(-dist*145.)+.12*exp(-dist*30.));
 }
 // Defocused point lights: power-law radii, clustered placement and depth-layer drift.
@@ -106,7 +110,7 @@ float conifers(vec2 p, float base, float spacing, float height, float seed, floa
 vec3 forestView(vec2 p, float hw) {
   vec2 sun=vec2(-.5*hw,1.04);
   float toSun=length((p-sun)*vec2(1.,1.25));
-  vec3 haze=mix(vec3(.42,.56,.44),vec3(1.5,1.22,.76),exp(-toSun*2.));
+  vec3 haze=mix(vec3(.4,.53,.44),vec3(1.12,.98,.72),exp(-toSun*2.2));
   vec3 c=mix(haze,vec3(.3,.42,.42),smoothstep(.55,1.,p.y)*.5);
   float ang=atan(p.x-sun.x,sun.y-p.y);
   float rays=smoothstep(.3,.95,noise(vec2(ang*4.5+.6,time*.03)))*(.55+.45*noise(vec2(ang*11.,1.)));
@@ -125,9 +129,9 @@ vec3 forestView(vec2 p, float hw) {
   c+=bokeh(p,.4,1.6,0.,11.,1.)*.5*(.2+shafts*1.8);
   float nearW=.1*hw+.025;
   float bandL=1.-fract(p.y*6.+.3), bandR=1.-fract(p.y*5.+.7);
-  float trunkL=abs(p.x+hw*.97)-nearW*(1.15-p.y)*(.6+.5*bandL*bandL);
-  float trunkR=abs(p.x-hw*1.04)-nearW*.9*(1.25-p.y)*(.6+.5*bandR*bandR);
-  float near=1.-smoothstep(-.012,.012,min(trunkL,trunkR));
+  float trunkL=abs(p.x-edgeL*.97)-nearW*(1.15-p.y)*(.6+.5*bandL*bandL);
+  float trunkR=abs(p.x-edgeR-.04*hw)-nearW*.9*(1.25-p.y)*(.6+.5*bandR*bandR);
+  float near=(1.-smoothstep(-.03,.03,min(trunkL,trunkR)))*.92;
   float ferns=.07+.05*fbm(vec2(p.x*7.,1.))+.03*noise(vec2(p.x*40.,3.));
   float under=1.-smoothstep(ferns-.02,ferns+.03,p.y);
   c=mix(c,mix(vec3(.02,.045,.025),haze*.35,.35*smoothstep(0.,ferns,p.y)),under);
@@ -138,7 +142,9 @@ vec3 meadowView(vec2 p, float hw) {
   float line=.35;
   vec3 c=mix(vec3(.84,.86,.84),vec3(.42,.48,.55),smoothstep(line,1.05,p.y));
   float billows=fbm(p*vec2(1.3,3.2)+vec2(time*.003,0.));
-  c*=.72+.4*smoothstep(.25,.75,billows);
+  float layers=fbm(vec2(p.x*.9+time*.002,p.y*9.));
+  c*=.74+.3*smoothstep(.25,.75,billows)+.12*(layers-.5)*smoothstep(line,.7,p.y);
+  c=mix(c,vec3(.6,.64,.68),.25*smoothstep(.55,.95,p.y)*(1.-billows));
   float ridge=line+.03+.035*fbm(vec2(p.x*5.+variant*9.,1.));
   vec3 aerial=mix(c,vec3(.36,.46,.42),.45);
   c=mix(c,aerial,1.-smoothstep(ridge-.004,ridge+.004,p.y));
@@ -195,11 +201,24 @@ vec3 meadowView(vec2 p, float hw) {
   c+=bokeh(p,.82,1.,0.,23.,1.)*.4*smoothstep(.5,.95,uv.y)*(1.-smoothstep(.05,.6,uv.x));
   return c;
 }
+float smin(float a,float b,float k) {
+  float h=clamp(.5+.5*(b-a)/k,0.,1.);
+  return mix(b,a,h)-k*h*(1.-h);
+}
+// Motivated light: hot core, scattering halo in wet air, wide atmospheric bloom.
+float light(vec2 d,float s) {
+  float r=length(d);
+  return 3.2*(1.-smoothstep(s*.55,s,r))+.9*exp(-r/s*1.3)+.22*exp(-r/s*.28);
+}
+// Night storm deck: large billows whose upper edges catch lightning from within, undersides lit by town glow.
 vec3 stormCloud(vec2 p, float lightning) {
-  float d=fbm(p*vec2(2.1,3.4)+vec2(time*.006,0.));
-  float d2=fbm(p*vec2(5.,7.)-vec2(time*.004,0.));
-  vec3 c=mix(vec3(.025,.032,.05),vec3(.17,.19,.24),smoothstep(.35,.8,d*.75+d2*.35));
-  c+=lightning*vec3(.72,.8,1.)*(pow(smoothstep(.35,.85,d),1.6)*1.4+.08);
+  vec2 q=p*vec2(1.5,2.4)+vec2(time*.006,0.);
+  float d=fbm(q), r=fbm(q+vec2(.05,.1));
+  float relief=clamp((d-r)*5.,0.,1.)*smoothstep(.35,.65,d);
+  vec3 c=mix(vec3(.018,.022,.034),vec3(.1,.105,.13),smoothstep(.35,.75,d));
+  c+=vec3(.26,.28,.34)*relief*.5;
+  c+=vec3(.5,.28,.14)*.25*clamp((r-d)*5.,0.,1.)*exp(-p.y*2.5);
+  c+=lightning*vec3(.72,.8,1.)*(pow(smoothstep(.35,.85,d),1.4)*1.1+relief*1.6+.08);
   return c;
 }
 vec3 windowView(vec2 p, float hw) {
@@ -225,17 +244,13 @@ vec3 windowView(vec2 p, float hw) {
   vec2 wg=vec2(x*5.,p.y*60.), wc=floor(wg);
   float lit=step(.93,hash(wc+id))*step(p.y,roof-.02)*step(.13,p.y);
   c+=vec3(1.,.62,.3)*lit*(1.-smoothstep(.15,.35,abs(fract(wg.x)-.5)))*(1.-smoothstep(.1,.3,abs(fract(wg.y)-.5)))*house*.9;
+  for(int k=0;k<7;k++) {
+    float fk=float(k), z=1.+.5*fk;
+    vec2 at=vec2((fk-3.)*.26*hw+.05*sin(fk*1.7),.2+.012*fk);
+    c+=vec3(1.,.55,.22)*light(p-at,.004+.004/z)*.55;
+  }
   c+=bokeh(p,.2,.6,.3,51.,1.)*.4;
   return c;
-}
-float smin(float a,float b,float k) {
-  float h=clamp(.5+.5*(b-a)/k,0.,1.);
-  return mix(b,a,h)-k*h*(1.-h);
-}
-// Motivated light: hot core, scattering halo in wet air, wide atmospheric bloom.
-float light(vec2 d,float s) {
-  float r=length(d);
-  return 3.2*(1.-smoothstep(s*.55,s,r))+.9*exp(-r/s*1.3)+.22*exp(-r/s*.28);
 }
 float mistBank(vec2 p,float y,float h) {
   return (1.-smoothstep(0.,h,abs(p.y-y)))*(.5+.5*fbm(vec2(p.x*2.2+time*.01,p.y*7.)));
@@ -263,8 +278,11 @@ vec3 cityView(vec2 p,float hw) {
     vec3 face=mix(c*.6+sodium*.06*lit,vec3(.004,.005,.008),.3+.65*fj);
     // Window cells stay several pixels wide at half resolution so they never alias into a lattice.
     vec2 w=vec2(fx*floor(3.+3.*h),(p.y-line)*mix(34.,22.,fj)), cell=floor(w);
-    float shape=(1.-smoothstep(.2,.38,abs(fract(w.x)-.5)))*(1.-smoothstep(.16,.36,abs(fract(w.y)-.5)));
-    float on=step(mix(.6,.72,fj),hash(cell+id*13.+fj));
+    float hx=hash(vec2(id,fj+9.)), hy=hash(vec2(id,fj+11.));
+    vec2 wf=abs(fract(w)-.5);
+    float shape=(1.-smoothstep(.12+.2*hx,.2+.22*hx,wf.x))*(1.-smoothstep(.1+.2*hy,.18+.22*hy,wf.y));
+    shape+=.18*exp(-length(wf)*6.);
+    float on=step(mix(.55,.7,fj)+.15*hash(vec2(id,4.)),hash(cell+id*13.+fj));
     vec3 wc=mix(vec3(1.,.64,.3),vec3(.6,.78,1.),step(.8,hash(cell+id)));
     face+=wc*on*shape*mix(1.4,3.2,fj)*(.4+hash(cell.yx+id))*lit*step(line+.006,p.y)*step(p.y,top-.012);
     c=mix(c,face,1.-smoothstep(top-.002,top+.002,p.y));
@@ -335,7 +353,8 @@ vec3 roofView(vec2 p,float hw) {
   float ridge=.3+.05*p.x/max(hw,.3)+.003*sin(p.x*3.);
   float below=ridge-p.y;
   float u=(p.x+.6*below)/(below+.1)*14.;
-  float corr=.5+.5*cos(u*6.283);
+  // Fade the corrugation where it gets finer than a few pixels, or it beats into moire.
+  float corr=mix(.5,.5+.5*cos(u*6.283),1.-smoothstep(.04,.18,fwidth(u)));
   vec3 tin=vec3(.005,.006,.009)+vec3(.018,.022,.03)*corr;
   tin+=vec3(.5,.6,.8)*pow(corr,8.)*exp(-below*5.)*.4*(1.-.5*dens);
   tin+=warm*pow(corr,4.)*exp(-abs(p.x-(-.5*hw+win.x*s))*20.)*exp(-below*2.5)*.9;
@@ -359,7 +378,16 @@ vec3 porchView(vec2 p,float hw) {
   c+=vec3(.6,.7,.95)*strike*.6*smoothstep(line,.85,p.y);
   float far=line+.06+.13*fbm(vec2(p.x*3.+variant*5.,3.))+.04*noise(vec2(p.x*12.,1.));
   c=mix(c,vec3(.01,.016,.014)+c*.2,1.-smoothstep(far-.004,far+.004,p.y));
+  vec2 win=vec2(-.35*hw,line+.045);
+  float house=max(abs(p.x-win.x)-.07,p.y-line-.07+abs(p.x-win.x)*.5);
+  c=mix(c,vec3(.008,.012,.012)+c*.15,1.-smoothstep(-.003,.003,house));
+  vec2 wd=p-win;
+  c+=vec3(1.,.62,.3)*(2.*(1.-smoothstep(-.002,.002,max(abs(wd.x)-.012,abs(wd.y)-.009)))+.25*exp(-length(wd)*40.));
   c=mix(c,horizon*.3+vec3(.02,.03,.03),mistBank(p,line+.02,.05)*.55);
+  // Garden shrubs one value step darker than the far trees, then the hedge darker still.
+  float shrubs=line+.035+.04*fbm(vec2(p.x*9.+variant*2.,6.))*smoothstep(.2,.6,noise(vec2(p.x*3.,2.)));
+  c=mix(c,vec3(.006,.01,.009)+c*.35,1.-smoothstep(shrubs-.005,shrubs+.005,p.y));
+  c=mix(c,horizon*.25+vec3(.015,.02,.02),mistBank(p,line,.035)*.35);
   vec2 yl=vec2(.4*hw,.37);
   vec3 warm=vec3(1.,.62,.3);
   float lawn=1.-smoothstep(line-.004,line+.002,p.y);
@@ -380,7 +408,7 @@ vec3 porchView(vec2 p,float hw) {
     float blink=smoothstep(.55,1.,sin(time*(.5+h)+fk*3.));
     c+=vec3(.8,1.,.3)*(2.*exp(-length(p-at)*260.)+.25*exp(-length(p-at)*50.))*blink*(1.-day);
   }
-  c+=bokeh(p,line,.7,.8,71.,.8)*.4;
+  c+=bokeh(p*2.,line*2.,.3,.8,71.,.6)*.25;
   return c;
 }
 vec3 carView(vec2 p,float hw) {
@@ -436,71 +464,104 @@ vec3 tentView(vec2 p,float hw) {
   c+=vec3(1.,.55,.22)*exp(-length((p-vec2(-.08,.04))*vec2(1.,3.))*4.)*.3;
   return c;
 }
-vec3 stormView(vec2 p,float hw) {
-  float line=.14;
-  vec3 c=mix(vec3(.32,.19,.15),vec3(.03,.04,.07),smoothstep(line,.62,p.y));
-  c+=vec3(.9,.45,.22)*exp(-(p.y-line)*14.)*.5;
-  c*=.8+.35*fbm(p*vec2(1.2,6.)+vec2(time*.003,4.));
-  float s=mix(.45,1.,smoothstep(.2,.8,hw));
-  float x0=-.15*hw;
-  vec2 q=vec2((p.x-x0)/s,p.y);
+// Cumulonimbus signed distance from lobes large enough to survive the glass blur: a narrow column
+// and flanking congestus under a thin, wide anvil. y carries the billow value for shading.
+vec2 cumulus(vec2 p,float A,float cx,float base) {
   float sd=1e3;
-  for(int k=0;k<6;k++) {
+  for(int k=0;k<4;k++) {
     float fk=float(k);
-    vec2 cen=vec2((mod(fk,2.)-.5)*.13*(1.-fk*.12)+.01*fk,.36+.06*fk);
-    sd=smin(sd,length((q-cen)*vec2(1.,1.15))-(.17-.014*fk),.07);
+    vec2 at=vec2(cx+.05*A*fk/3.+.05*A*sin(fk*2.3+variant*5.),base+.07+.125*fk);
+    sd=smin(sd,length((p-at)*vec2(1.,1.1))-(.24+.08*fk/3.)*A-.015,.1);
   }
-  sd=max(sd,.3-q.y);
-  // Anvil: flat top, sagging underside, tapering to a thin downwind tip; sized to stay on narrow screens.
-  float A=min(.9*hw/s,.8), xl=-.42*A;
-  float t=clamp((q.x-xl)/(A-xl),0.,1.);
-  float th=.1*smoothstep(0.,.22,t)*(1.-pow(t,1.4))+.006;
-  float anvil=max(abs(q.y-.795+th*.85)-th,abs(q.x-(A+xl)*.5)-(A-xl)*.5);
-  sd=smin(sd,anvil,.08);
-  sd=smin(sd,length((q-vec2(.02,.79))*vec2(1.,1.4))-.05,.04);
-  vec2 qt=vec2(q.x*s,q.y);
-  float top=smoothstep(.66,.74,q.y);
-  sd+=.035*(fbm(qt*vec2(8.,7.)+vec2(time*.006,0.))-.5)+.025*(noise(qt*vec2(26.,22.))-.5)*(1.-top)+.03*top*(fbm(vec2(qt.x*3.,q.y*30.))-.5);
-  float mass=1.-smoothstep(-.025-.02*top,.02+.015*top,sd);
-  float inner=fbm(qt*vec2(5.,6.)+3.);
-  vec3 body=mix(vec3(.045,.05,.068),vec3(.3,.29,.31),smoothstep(.28,.75,q.y))*(.55+.7*inner);
-  body+=vec3(.5,.3,.2)*(1.-smoothstep(-.25,.1,q.x))*smoothstep(.3,.6,q.y)*(.3+.5*inner)*.5;
-  float edge=smoothstep(-.07,0.,sd);
-  body+=vec3(1.,.55,.3)*edge*(.35+.65*(1.-smoothstep(-.3,.1,q.x)))*smoothstep(.3,.8,q.y)*.7;
-  body+=vec3(.9,.6,.45)*top*.25*(1.-edge*.5);
-  body*=1.-.35*smoothstep(.55,.66,q.y)*(1.-top)*smoothstep(.1,.3,q.x);
-#ifndef LITE
-  vec2 bq=qt*vec2(13.,10.)+5.;
-  float relief=fbm(bq)-fbm(bq+vec2(.16,-.1));
-  body+=vec3(.75,.55,.45)*clamp(relief*4.,0.,1.)*.22*smoothstep(.3,.6,q.y);
-  body*=1.-.2*clamp(-relief*4.,0.,1.);
-#endif
-  vec2 core=q-vec2(.05+.05*sin(time*.37),.47+.12*sin(time*.23));
-  float glow=exp(-length(core*vec2(3.5,3.)))*smoothstep(.3,.8,inner);
-  float flicker=.05*smoothstep(.75,1.,noise(vec2(time*1.3,7.)));
-  body+=vec3(.62,.7,1.)*(glow*(strike*2.2+flicker)+strike*.5*top*inner);
-  c=mix(c,body,mass);
-  float cx=.1*(q.y-line);
-  float curtain=(1.-smoothstep(.07,.13,abs(q.x-cx)))*smoothstep(line-.01,line+.02,q.y)*(1.-smoothstep(.27,.32,q.y));
-  float streaks=noise(vec2((qt.x+q.y*.25)*45.,q.y*2.));
-  c=mix(c,vec3(.08,.085,.11)+vec3(.5,.55,.8)*strike*.2,curtain*(.45+.4*streaks));
-  float virga=(1.-smoothstep(.04,.1,abs(q.x-.45*A-.08*(q.y-.5))))*smoothstep(.45,.6,q.y)*(1.-smoothstep(.62,.68,q.y));
-  c=mix(c,body*.8,virga*.3*(.5+.5*streaks));
-  float ground=1.-smoothstep(line-.002,line+.002,p.y+.004*noise(vec2(p.x*40.,1.)));
-  vec3 plain=mix(vec3(.006,.007,.009),vec3(.25,.14,.1)*.3,smoothstep(line-.08,line,p.y));
-  c=mix(c,plain,ground);
-  c=mix(c,vec3(.28,.18,.15),exp(-abs(p.y-line-.008)*50.)*.3);
-  c+=bokeh(p*2.4,(line-.005)*2.4,.25,.25,37.,1.)*.6*ground;
+  vec4 fl[4]=vec4[4](vec4(-.52,.07,.17,0.),vec4(-.8,.04,.12,0.),vec4(.5,.065,.15,0.),vec4(.78,.035,.1,0.));
+  for(int k=0;k<4;k++) sd=smin(sd,length((p-vec2(cx+fl[k].x*A,base+fl[k].y))*vec2(1.,1.2))-fl[k].z*A-.01,.08);
+  sd=smin(sd,max(abs(p.y-base-.015)-.022,abs(p.x-cx)-.6*A),.05);
+  // Anvil: broad flat top centred over the column, underside curving up to rounded tips.
+  float ax=p.x-cx-.05*A;
+  float under=.6+.22*pow(smoothstep(0.,1.05*A,abs(ax)),1.25);
+  float anvil=max(max(under-p.y,p.y-.875),abs(ax)-1.05*A);
+  sd=smin(sd,anvil,.07);
+  sd=smin(sd,length(vec2(ax,(p.y-.87)*1.8))-.16*A,.05);
+  float b=fbm(p*vec2(4.,4.5)+vec2(time*.004,0.));
+  float high=smoothstep(.78,.83,p.y);
+  sd+=(.07*(b-.5)+.035*(noise(p*9.+3.)-.5))*(1.-.6*high)+.015*high*(noise(vec2(p.x*3.,p.y*30.))-.5);
+  return vec2(sd,b);
+}
+// Portrait frames raise the low storm horizon clear of the bottom sheet.
+vec2 stormFrame(vec2 p) {
+  float k=(1.-safe.y)*.35;
+  return vec2(p.x,(p.y-k)/(1.-k));
+}
+vec3 stormView(vec2 p,float hw) {
+  p=stormFrame(p);
+  float line=.2, base=.34, h=p.y-line;
+  float A=max(.88*hw,.3), cx=-.3*A;
+  vec3 sun=mix(vec3(1.,.42,.16),vec3(1.,.8,.6),day);
+  // Clearer twilight air behind the storm so the mass reads dark against it.
+  vec3 c=mix(horizon*mix(.55,.85,day)+vec3(.03,.035,.05),mix(vec3(.05,.065,.1),zenith*.7,day),smoothstep(0.,.5,h));
+  c=mix(c,mix(vec3(.012,.016,.03),zenith*.45,day),smoothstep(.55,1.,h));
+  c*=.82+.3*fbm(p*vec2(1.1,5.)+vec2(time*.002,4.));
+  float sunX=.62*hw+.1;
+  // The low sun shows only as a slit between the horizon and the cloud deck.
+  float slit=exp(-max(h,0.)*40.)*(.2+.8*exp(-abs(p.x-sunX)*2.4));
+  c+=sun*slit*mix(.9,.5,day);
+  float bank=line+.02+.025*fbm(vec2(p.x*4.+variant*7.,2.));
+  c=mix(c,mix(c,vec3(.025,.027,.038),.75),(1.-smoothstep(bank-.006,bank+.006,p.y))*step(0.,h));
+  vec2 s=cumulus(p,A,cx,base);
+  float mass=1.-smoothstep(-.015,.02,s.x);
+  if(mass>0.) {
+    vec2 toSun=normalize(vec2(sunX,line-.05)-p);
+    float rim=clamp((cumulus(p+toSun*.03,A,cx,base).x-s.x)*30.,0.,1.)*smoothstep(-.07,0.,s.x);
+    float y=p.y;
+    // Dusk thunderhead: the high tower and anvil still catch the sun while the base sits in shadow.
+    vec3 body=mix(vec3(.03,.033,.043),mix(vec3(.25,.19,.18),vec3(.3,.28,.3),day),smoothstep(base+.08,.86,y))*(.55+.9*s.y);
+    body=mix(body,body*3.+vec3(.1),day*.6);
+    float ax=abs(p.x-cx-.05*A), under=.6+.22*pow(smoothstep(0.,1.05*A,ax),1.25);
+    body*=1.-.45*(1.-smoothstep(0.,.03,y-under))*smoothstep(.55,.65,y)*smoothstep(.25*A,.45*A,ax);
+    float near=exp(-length((p-vec2(sunX,line))*vec2(1.,1.4))*1.4);
+    // Warm light only where lobes face the low sun, plus the anvil's upper lip.
+    body+=sun*rim*(.05+.75*near)*(1.-.4*day)*smoothstep(base+.04,base+.12,y);
+    body+=sun*mix(vec3(1.,.6,.55),vec3(1.),day)*smoothstep(-.08,0.,s.x)*smoothstep(.8,.87,y)*.16;
+    body=mix(body,vec3(.02,.022,.03),smoothstep(base+.04,base-.01,y)*(1.-.5*day)*.6);
+    vec2 core=vec2(cx+.25*A*sin(time*.31+variant*6.),.55+.14*sin(time*.21));
+    float inner=exp(-length((p-core)*vec2(3.2,3.6)))*(.15+1.3*s.y*s.y);
+    float flicker=.05*smoothstep(.78,1.,noise(vec2(time*1.4,7.)));
+    body+=vec3(.62,.7,1.)*(inner*(strike*2.6+flicker)+strike*.25*s.y*s.y*smoothstep(.55,.85,y));
+    c=mix(c,body,mass);
+  }
+  // The precipitation core hides the horizon; lighter slanted shafts hang from the flanks.
+  float sx=p.x+h*.3;
+  float shafts=smoothstep(.3,.7,noise(vec2(sx*5./A+variant*5.,.5)));
+  float core=smoothstep(cx-.5*A,cx-.3*A,sx)*(1.-smoothstep(cx+.25*A,cx+.45*A,sx));
+  float span=smoothstep(cx-.85*A,cx-.6*A,sx)*(1.-smoothstep(cx+.6*A,cx+.85*A,sx));
+  float veil=max(core*(.75+.25*shafts),span*shafts*.7)*smoothstep(line-.03,line+.01,p.y)*(1.-smoothstep(base,base+.03,p.y));
+  float streak=noise(vec2(sx*90.,p.y*4.));
+  c=mix(c,vec3(.05,.054,.068)+sun*slit*.06+vec3(.5,.55,.8)*strike*.3,veil*(.5+.3*streak));
+  float ground=1.-smoothstep(line-.002,line+.002,p.y);
+  float z=max(-h,0.);
+  vec3 water=mix(vec3(.005,.006,.009),horizon*.2+sun*.18*exp(-abs(p.x-sunX)*2.),exp(-z*20.));
+  float rip=noise(vec2(p.x*6.,p.y*320.));
+  water+=sun*smear(p,sunX,line,.06)*.6*(.4+.6*rip);
+  water+=vec3(.5,.55,.8)*strike*exp(-z*9.)*.3*(.5+.5*rip);
+  water=mix(water,vec3(.02,.022,.03),core*exp(-z*25.)*.7);
+  c=mix(c,water,ground);
+  c+=bokeh(p*2.4,(line-.004)*2.4,.2,.25,37.,.8)*.5*ground*(1.-day)*(1.-core);
   return c;
 }
 void main() {
-  vec2 p=vec2((uv.x-.5)*aspect,uv.y);
-  float hw=min(aspect*.5,.8);
+  // Re-centre the composition inside the part of the viewport the UI leaves free.
+  float lift=(1.-safe.y)*.45, z=1./(1.-lift);
+  vec2 p=vec2((uv.x-.5*safe.x)*aspect,uv.y-lift)*z;
+  float hw=min(.5*safe.x*aspect*z,.8);
+  edgeL=-.5*safe.x*aspect*z;
+  edgeR=edgeL+aspect*z;
   vec3 c=vec3(0.);
   if(street>.001) c+=street*cityView(p,hw);
   if(roof>.001) c+=roof*roofView(p,hw);
-  if(forest>.001) c+=forest*forestView(p,hw);
-  if(meadow>.001) c+=meadow*meadowView(p,hw);
+  // Daylight compositions fall to a moonlit grade after dusk.
+  vec3 night=mix(vec3(.09,.11,.17)+horizon*.12,vec3(1.),day);
+  if(forest>.001) c+=forest*forestView(p,hw)*night;
+  if(meadow>.001) c+=meadow*meadowView(p,hw)*night;
   if(storm>.001) c+=storm*stormView(p,hw);
   if(shelter.x>.001) c+=shelter.x*porchView(p,hw);
   if(shelter.y>.001) c+=shelter.y*windowView(p,hw);
@@ -508,20 +569,27 @@ void main() {
   if(shelter.w>.001) c+=shelter.w*tentView(p,hw);
   float framed=max(storm,shelter.y);
   c+=strike*vec3(.8,.87,1.1)*(.1+.42*uv.y)*(1.-.75*framed)*(1.-.6*max(shelter.z,shelter.w));
-  if(hasBolt && uv.y>.46 && uv.y<.98){
-    float t=(uv.y-.46)/.52*16.;
+  // Over open sky the bolt spans the upper frame; in the storm it drops from the shelf to the horizon.
+  bool low=storm>.5;
+  float bottom=low ? .2 : .46, span=low ? .14 : .52;
+  vec2 sp=stormFrame(p);
+  float py=low ? sp.y : uv.y;
+  if(hasBolt && py>bottom && py<bottom+span){
+    float A=max(.88*hw,.3);
+    float u=low ? (p.x+.2*A)/(.9*A)+.5 : uv.x, sx=low ? .9*A : aspect;
+    float t=(py-bottom)/span*16.;
     int i=min(15,int(t));
-    float light=channel(t,boltX[i],boltX[i+1],mix(.16,1.,smoothstep(0.,15.,t)));
+    float light=channel(t,boltX[i],boltX[i+1],mix(.16,1.,smoothstep(0.,15.,t)),u,sx,span);
     float a=float(forkRowA)-t, b=float(forkRowB)-t;
     if(a>=0. && a<4.) {
       int k=int(a);
-      light+=channel(a,forkA[k],forkA[k+1],.46*(1.-a*.25));
+      light+=channel(a,forkA[k],forkA[k+1],.46*(1.-a*.25),u,sx,span);
     }
     if(b>=0. && b<4.) {
       int k=int(b);
-      light+=channel(b,forkB[k],forkB[k+1],.38*(1.-b*.25));
+      light+=channel(b,forkB[k],forkB[k+1],.38*(1.-b*.25),u,sx,span);
     }
-    c+=strike*vec3(.77,.85,1.)*min(2.68,light)*smoothstep(.46,.49,uv.y)*(1.-.6*storm);
+    c+=strike*vec3(.77,.85,1.)*min(2.68,light)*smoothstep(bottom,bottom+.03*span/.52,py)*(low ? 1. : 1.-.6*storm);
   }
   // Reserve two stops of highlight headroom in the RGBA8 mip chain.
   color=vec4(c*.25+(hash(gl_FragCoord.xy)-.5)/255.,1.);

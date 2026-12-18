@@ -247,6 +247,8 @@ export function createRainGlass(
     "meadow",
     "roof",
     "street",
+    "safeX",
+    "safeY",
   ] as const;
   const glowNames = ["glow0", "glow1", "glow2"];
   function render(dt: number, now: number) {
@@ -289,6 +291,7 @@ export function createRainGlass(
     gl.uniform1f(sky.u("meadow"), params.meadow);
     gl.uniform1f(sky.u("roof"), params.roof);
     gl.uniform1f(sky.u("street"), params.street);
+    gl.uniform2f(sky.u("safe"), params.safeX, params.safeY);
     draw();
     gl.bindFramebuffer(gl.FRAMEBUFFER, surface.fb);
     gl.viewport(0, 0, w, h);
@@ -306,6 +309,7 @@ export function createRainGlass(
     gl.uniform1f(glass.u("strike"), flash);
     gl.uniform1f(glass.u("mass"), params.mass);
     gl.uniform4fv(glass.u("shelter"), shelter);
+    gl.uniform2f(glass.u("safe"), params.safeX, params.safeY);
     gl.uniform1f(
       glass.u("unit"),
       dropUnit(canvas.clientWidth, canvas.clientHeight),

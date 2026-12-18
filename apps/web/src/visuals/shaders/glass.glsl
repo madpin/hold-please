@@ -5,6 +5,7 @@ out vec4 color;
 uniform sampler2D scene;
 uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike, unit;
 uniform vec4 shelter;
+uniform vec2 safe;
 uniform vec4 hits[24];
 uniform int hitCount;
 
@@ -61,21 +62,26 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     lit+=warm*smoothstep(.55,.95,noise(vec2(ang*5.,time*.05)))*exp(-r*5.)*(1.-smoothstep(-.1,0.,bd.y))*.08;
 #endif
     float w=mix(.6,1.,hw/.8);
-    float post=band(abs(f.x)-.85*hw,.03*w);
+    float post=band(abs(f.x)-.9*hw,.03*w*w);
     float rail=max(band(f.y-.27,.013),band(f.y-.05,.009));
     float bal=band((fract(f.x/.055)-.5)*.055,.0065*w)*step(f.y,.27)*step(.05,f.y);
-    float beam=smoothstep(.925,.93,f.y)+band(f.x-bulb.x,.0012)*step(bulb.y,f.y);
+    float beam=smoothstep(.95,.955,f.y)+band(f.x-bulb.x,.0012)*step(bulb.y,f.y);
     float sil=clamp(max(max(post,rail),max(bal,beam)),0.,1.);
     float near=exp(-length(f-bulb)*2.2);
     vec3 wood=vec3(.008,.006,.005)+warm*near*(.5*exp(-abs(f.y-.283)*300.)*band(f.y-.27,.013)+.08);
     lit=mix(lit,wood,sil);
+    // Wet porch boards below the rail mirror the bulb.
+    float boards=1.-smoothstep(.035,.04,f.y);
+    float seam=band(fract((f.x+.4*(.04-f.y))*9.)-.5,.03);
+    vec3 deck=vec3(.01,.008,.006)*(1.-.5*seam)+warm*(.5*exp(-abs(f.x-bulb.x)*(6.+90.*max(.04-f.y,0.)))*(.6+.4*noise(vec2(f.x*30.,f.y*200.)))+.08*near);
+    lit=mix(lit,deck,boards);
     lit=mix(lit,vec3(4.,3.2,2.2),1.-smoothstep(.006,.01,r));
     lit+=warm*1.2*exp(-r*70.);
     wet=mix(wet,lit,shelter.x);
   }
   if(shelter.z>.001) {
     float cl=-.35*hw;
-    float top=.12+.055*exp(-pow((f.x-cl)/(.22*hw+.05),2.));
+    float top=.1+.03*(1.-f.x*f.x/(hw*hw))+.055*exp(-pow((f.x-cl)/(.22*hw+.05),2.));
     float rim=exp(-abs(f.y-top)*400.);
     vec3 lit=wet+vec3(.15,.45,.6)*exp(-length((f-vec2(cl,top+.05))*vec2(1.4,4.))*5.)*.35;
     vec3 dash=vec3(.004,.005,.008)+vec3(.06,.08,.1)*exp(-(top-f.y)*60.);
@@ -125,7 +131,9 @@ void main() {
   float id=floor(lane)+layoutSeed;
   float a=hash(vec2(id,92.)), b=hash(vec2(id,8.));
   float phase=time*(.047+.066*a)+b*38.;
-  float travel=fract(phase-.142*sin(phase*6.283));
+  // Stop-and-go: each cycle is split into dwells and quick slides.
+  float steps=2.+floor(3.*a), ph=phase*steps;
+  float travel=fract((floor(ph)+smoothstep(.3+.35*b,1.,fract(ph)))/steps);
   float head=1.13-1.42*travel;
   float dy=p.y-head;
   float dx=(fract(lane)-(.34+.32*b))*aspect/columns
@@ -147,6 +155,10 @@ void main() {
   float dripLength=radius*(2.+9.*mass)*b*b;
   trail+=running*.65*smoothstep(0.,radius,-dy)*(1.-smoothstep(radius,radius+dripLength+.001,-dy));
   float wake=trail*(1.-smoothstep(.42,1.48,abs(dx)/width));
+  // A thin wet track outlives the trail and keeps the glass clear where the drop ran.
+  float tw=radius*(.16+.08*sin(37.*p.y+id*3.));
+  float track=running*smoothstep(.01,.04,dy)*(1.-smoothstep(.2,.3+tail*1.6,dy))*(1.-smoothstep(.5,1.3,abs(dx)/tw));
+  wake=max(wake,track*.8);
   #ifdef LITE
   pinned(field,pd,21.,12.7,chance,wake,1.);
   #else
@@ -185,6 +197,7 @@ void main() {
   vec3 wet=mix(baseColor,mist,frost);
   float channel=dx/width;
   wet+=trail*(exp(-abs(channel+.84)*8.)*.105-exp(-abs(channel-.75)*5.)*.024);
+  wet+=track*.035*(1.-trail);
   float d=field.z;
   float aa=clamp(fwidth(d)*.7,.025,.32);
   wet*=1.-.22*exp(-abs(d-.11)*5.);
@@ -213,38 +226,73 @@ void main() {
     wet=mix(wet,lens,(1.-smoothstep(-aa,aa,d))*mix(1.,.8,frosted));
   }
   float room=shelter.y;
-  vec2 f=vec2((uv.x-.5)*aspect,uv.y);
-  float hw=min(aspect*.5,.8);
-  wet=shelterFore(wet,f,hw);
+  // Same framing as the backdrop so foregrounds stay registered with it.
+  float lift=(1.-safe.y)*.45, z=1./(1.-lift);
+  vec2 f=vec2((uv.x-.5*safe.x)*aspect,uv.y-lift)*z;
+  float hw=min(.5*safe.x*aspect*z,.8);
+  // Shelter frames stay anchored to the screen edges; only the room re-centres on the free area.
+  vec2 fs=vec2((uv.x-.5)*aspect*z,f.y);
+  wet=shelterFore(wet,fs,min(.5*aspect*z,.8));
   if(room>.001) {
-    vec2 lampAt=vec2(.14*hw,.36);
-    vec2 ld=(f-lampAt)*vec2(1.,1.15);
-    float shade=max(abs(ld.y)-.05,abs(ld.x)-(.06+.4*max(0.,.05-ld.y)*.9));
-    float spill=exp(-abs(ld.y+.055)*60.)*(1.-smoothstep(.05,.1,abs(ld.x)));
-    vec3 ghost=vec3(1.,.62,.3)*(.3*exp(-length(ld)*6.)+.32*(1.-smoothstep(-.012,.012,shade))+.5*spill
-      +.12*exp(-length((f-lampAt+vec2(.0,.14))*vec2(3.,6.))));
-    ghost+=vec3(.35,.2,.12)*.18*(1.-smoothstep(0.,.6,uv.y))*(1.-smoothstep(.0,.9,abs(f.x-lampAt.x)));
-    wet+=ghost*room*.45;
-    float bar=.011;
-    float cols=hw<.4 ? 0. : hw*.5;
-    float mx=cols>0. ? abs(f.x-cols*floor(f.x/cols+.5)) : abs(f.x);
-    float my=abs(f.y-.64);
-    float jamb=min((.5-abs(uv.x-.5))*aspect,1.-uv.y);
-    float sill=.1+.012*sin(uv.x*3.);
-    float m=min(min(mx,my),jamb)-bar;
-    float bars=step(min(mx,my),jamb);
-    float frame=1.-smoothstep(-.0015,.0015,m);
-    float side=(cols>0. ? f.x-cols*floor(f.x/cols+.5) : f.x)/bar;
-    float warmSide=exp(-length((f-lampAt)*vec2(.9,1.2))*2.2);
-    vec3 wood=vec3(.035,.026,.022)*(.7+.3*noise(f*vec2(4.,90.)));
-    wood+=vec3(1.,.6,.3)*warmSide*.9*smoothstep(.3,1.,side*sign(lampAt.x-f.x+1e-4))*step(mx,my)*bars;
-    wood+=vec3(1.,.62,.32)*warmSide*.7*smoothstep(.3,1.,(f.y-.64)/bar*sign(lampAt.y-.64))*step(my,mx)*bars;
-    wood+=vec3(.7,.8,1.)*strike*.5*exp(-abs(abs(side)-1.)*4.);
-    float s=1.-smoothstep(sill-.002,sill+.002,uv.y);
-    vec3 ledge=mix(vec3(.05,.03,.022),vec3(.42,.24,.12)*(.4+.9*warmSide),smoothstep(sill-.07,sill,uv.y));
-    ledge+=vec3(1.,.7,.45)*exp(-abs(uv.y-sill+.004)*500.)*(.25+.8*warmSide);
-    wet=mix(wet,mix(wet,wood,frame),room);
-    wet=mix(wet,ledge,s*room);
+    // Dark room around one large casement: lamp reflection in the glass, rim-lit frame, sill still life.
+    vec3 warm=vec3(1.,.6,.3), cool=vec3(.6,.72,1.);
+    float sc=clamp(hw/.56,.55,1.);
+    float W=hw*.84, head=.96, sill=.16+(1.-safe.y)*.42;
+    vec2 lamp=vec2(-W-.25,.32);
+    float lampLight=exp(-length((f-lamp)*vec2(.8,1.1))*2.4);
+    vec2 refl=vec2(.42*W,.38)-f;
+    float shade=max(abs(refl.y)-.045*sc,abs(refl.x)-(.05+.35*max(0.,.045*sc+refl.y))*sc);
+    vec3 ghost=warm*(.28*exp(-length(refl)*7./sc)+.3*(1.-smoothstep(-.01,.01,shade))+.45*exp(-abs(refl.y-.05*sc)*60.)*(1.-smoothstep(.04,.09,abs(refl.x))));
+    ghost+=warm*.07*(1.-smoothstep(sill,.6,f.y))+warm*.12*lampLight;
+    wet+=ghost*room*.5;
+    float out_=max(abs(f.x)-W,max(sill-f.y,f.y-head));
+    float casing=.032*sc, bar=.009*sc;
+    float vb=abs(f.x), tb=abs(f.y-.69);
+    float bars=min(vb,tb)-bar;
+    float grain=.75+.25*noise(f*vec2(5.,120.));
+    vec3 wood=vec3(.03,.022,.018)*grain+warm*lampLight*.35;
+    // Bars catch the lamp on the side facing it and lightning on the other.
+    float sideX=f.x/bar, sideY=(f.y-.69)/bar;
+    vec3 barCol=wood+warm*.9*lampLight*smoothstep(.2,1.,-sideX)*step(vb,tb)+warm*.35*smoothstep(.2,1.,-sideY)*step(tb,vb)*lampLight*2.
+      +cool*(.08+strike*.9)*smoothstep(.3,1.,max(sideX*step(vb,tb),sideY*step(tb,vb)));
+    wet=mix(wet,barCol,(1.-smoothstep(-.0015,.0015,bars))*step(out_,0.)*room);
+    vec3 wall=vec3(.018,.014,.013)+warm*lampLight*.5+cool*strike*.14*exp(-max(out_,0.)*5.);
+    float inner=smoothstep(.0,.006,out_)*(1.-smoothstep(casing-.006,casing,out_));
+    vec3 frame=wood*1.4+cool*(.05+.7*strike)*exp(-out_*90.)+warm*lampLight*.5*step(f.x,0.);
+    vec3 room_=mix(wall,frame,step(out_,casing));
+    room_=mix(room_,wall*.6,smoothstep(casing,casing+.004,out_)*(1.-smoothstep(casing+.004,casing+.03,out_)));
+    float ledge=step(abs(f.x),W+casing+.05*sc);
+    float top=smoothstep(sill-.035*sc,sill-.033*sc,f.y)*(1.-smoothstep(sill,sill+.002,f.y))*ledge;
+    float face=(1.-smoothstep(sill-.036*sc,sill-.033*sc,f.y));
+    vec3 sillCol=vec3(.06,.04,.03)*grain+warm*(.15+.9*lampLight)*smoothstep(sill-.035*sc,sill,f.y)*.6;
+    sillCol+=vec3(1.,.75,.5)*exp(-abs(f.y-sill+.034*sc)*400.)*(.15+.8*lampLight);
+    // Mug and potted plant silhouettes on the sill, rimmed by the lamp.
+    vec2 m=(f-vec2(-.55*W,sill))/sc;
+    float mug=max(abs(m.x)-.032,abs(m.y-.038)-.038);
+    mug=min(mug,abs(length((m-vec2(-.038,.04))*vec2(1.,.8))-.018)-.006);
+    vec2 pt=(f-vec2(.5*W,sill))/sc;
+    float pot=max(abs(pt.x)-.03+.1*pt.y,abs(pt.y-.025)-.025);
+    float leaves=1e3;
+    for(int k=0;k<7;k++) {
+      float fk=float(k), an=-1.25+.42*fk+.1*sin(fk*5.);
+      float len=.05+.035*fract(sin(fk*7.1)*43.);
+      vec2 dir=vec2(sin(an),cos(an));
+      vec2 q=pt-vec2(0.,.05);
+      float along=dot(q,dir);
+      // Leaves arch outward and droop toward their tips.
+      vec2 bent=q+vec2(0.,.5*along*along*abs(dir.x)/len);
+      vec2 l=vec2(dot(bent,dir)-len,dot(bent,vec2(-dir.y,dir.x)));
+      leaves=min(leaves,length(l*vec2(1.,4.))-len);
+    }
+    float obj=min(min(mug,pot),leaves)*sc;
+    float objMask=1.-smoothstep(-.0015,.0015,obj);
+    vec3 objCol=vec3(.008,.007,.007)+warm*lampLight*1.4*exp(-max(-obj,0.)*220.)*step(f.x,.5*W+.02)+cool*strike*.3*exp(-max(-obj,0.)*300.);
+    room_=mix(room_,sillCol,top);
+    room_=mix(room_,vec3(.012,.009,.008)+warm*lampLight*.12,face*ledge);
+    float covered=max(step(0.,out_),max(top,face*ledge));
+    vec3 inside=mix(wet,room_,covered);
+    inside=mix(inside,objCol,objMask);
+    wet=mix(wet,inside,room);
   }
   // Dither before the RGBA8 write so the shoulder cannot magnify quantization bands.
   color=vec4(wet*.25+(hash(gl_FragCoord.xy)-.5)/255.,1.);

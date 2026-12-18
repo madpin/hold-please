@@ -2,6 +2,7 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { createDefaultScene, PRESETS } from "@hold-please/scene";
+import { backdropCss } from "./backdrop";
 import { Flashes } from "./flash";
 import {
   compositions,
@@ -11,6 +12,7 @@ import {
   fromScene,
   normalize,
   palette,
+  safeArea,
   twilight,
 } from "./params";
 import { visualClock } from "./VisualClock";
@@ -169,4 +171,21 @@ test("drop scale follows the short side and ignores pixel density", () => {
   expect(dropUnit(390, 844)).toBe(0.5);
   expect(dropUnit(390 * 3, 844 * 3)).toBe(dropUnit(390, 844));
   expect(dropUnit(0, 0)).toBe(0.5);
+});
+test("safe area leaves the panel side or the sheet out of the frame", () => {
+  expect(safeArea(1440, 900, true).safeX).toBeCloseTo(992 / 1440);
+  expect(safeArea(1440, 900, true).safeY).toBe(1);
+  expect(safeArea(390, 844, true)).toEqual({ safeX: 1, safeY: 0.65 });
+  expect(safeArea(800, 600, true).safeX).toBe(0.5);
+  expect(safeArea(1440, 900, false)).toEqual({ safeX: 1, safeY: 1 });
+  expect(safeArea(0, 0, true)).toEqual({ safeX: 1, safeY: 1 });
+  expect(normalize({ safeX: 2, safeY: -1 })).toMatchObject({
+    safeX: 1,
+    safeY: 0,
+  });
+});
+test("every preset has a CSS frame and custom scenes fall back", () => {
+  for (const id of Object.keys(PRESETS))
+    expect(backdropCss(id)).toContain("gradient");
+  expect(backdropCss("custom")).toBeUndefined();
 });

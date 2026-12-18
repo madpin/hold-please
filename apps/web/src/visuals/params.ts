@@ -21,6 +21,9 @@ export interface VisualParams {
   meadow?: number;
   roof?: number;
   street?: number;
+  /** Fractions of the viewport the UI leaves free: width from the left, height from the top. */
+  safeX?: number;
+  safeY?: number;
 }
 export const defaults: Required<VisualParams> = {
   intensity: 0.5,
@@ -41,6 +44,8 @@ export const defaults: Required<VisualParams> = {
   meadow: 0,
   roof: 0,
   street: 1,
+  safeX: 1,
+  safeY: 1,
 };
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a));
@@ -59,6 +64,13 @@ export function compositions(scene: Scene) {
   const roof = smooth(0.5, 0.8, scene.surfaces.metal) * rest;
   // Whatever is left (including the default scene) is the night street hero.
   return { storm, forest, meadow, roof, street: rest - roof };
+}
+/** Part of the viewport left free by the player UI: the desktop panel docks
+ * right (400px wide, 24px margins), the mobile sheet peeks over the bottom. */
+export function safeArea(width: number, height: number, panel: boolean) {
+  if (!panel || width <= 0 || height <= 0) return { safeX: 1, safeY: 1 };
+  if (width <= 720) return { safeX: 1, safeY: 0.65 };
+  return { safeX: clamp((width - 448) / width, 0.5, 1), safeY: 1 };
 }
 /** Drop scale relative to the viewport height: narrow screens get drops sized
  * to their short side, so a phone frame matches the desktop one. */
