@@ -1,4 +1,5 @@
 // Interactive rain studio and scripted scene controls.
+
 import {
   type CSSProperties,
   useCallback,
@@ -6,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { debugEnabled } from "../debug";
 import {
   type Quality,
   type RainGlass,
@@ -109,16 +111,17 @@ export function Demo() {
   useEffect(() => {
     const api = stage.current;
     if (!api) return;
-    window.__hpVisuals = {
-      get stats() {
-        return api.stats;
-      },
-      setParams(v, seconds) {
-        api.setParams(v, seconds);
-      },
-      flash: api.flash,
-      glassHit: api.glassHit,
-    };
+    if (debugEnabled)
+      window.__hpVisuals = {
+        get stats() {
+          return api.stats;
+        },
+        setParams(v, seconds) {
+          api.setParams(v, seconds);
+        },
+        flash: api.flash,
+        glassHit: api.glassHit,
+      };
     setStats({ ...api.stats });
     const timer = setInterval(() => setStats({ ...api.stats }), 500);
     return () => {
