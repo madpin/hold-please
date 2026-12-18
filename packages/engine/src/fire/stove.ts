@@ -1,7 +1,196 @@
-// Stove cavity and iron ticks.
-// F6 provides the synthesis model.
-import { silentComponent } from "./component";
-import type { FireComponentInit } from "./registry";
-export function createStove(init: FireComponentInit) {
-  return silentComponent(init.rate);
+// Cast-iron, stone and forge bodies radiate into events so housing transmission and distance filter the ring.
+// The chiminea adds a hollow firebox; forge bellows pulse the vent feeding its iron body.
+import { exp2, LN2, sin } from "../dsp/math";
+import { hash, Rng } from "../dsp/rng";
+import { Gate } from "./gate";
+import { FIRE_BASE, FIRE_CODES } from "./ids";
+import { ModalBank } from "./modal";
+import type { FireComponent, FireComponentInit } from "./registry";
+import { BLOCK, FIRE_STOVE_TRIM } from "./trims";
+
+// Independent one-second Poisson processes concatenate on the absolute sample clock.
+class ThermalTicks {
+  private rng = new Rng(0);
+  private second = -1;
+  private next = 0;
+  constructor(
+    private rate: number,
+    private seed: number,
+  ) {}
+  add(frame: number, probability: number, impulses: Float64Array) {
+    const end = frame + BLOCK;
+    let struck = false;
+    for (
+      let sec = Math.floor(frame / this.rate);
+      sec * this.rate < end;
+      sec++
+    ) {
+      const limit = Math.min(end, (sec + 1) * this.rate);
+      if (sec !== this.second) {
+        this.second = sec;
+        this.rng.reset(hash(this.seed, FIRE_BASE + FIRE_CODES.thermal, sec));
+        this.next = this.rate * (sec + this.rng.exponential(1));
+      }
+      while (this.next < limit) {
+        const at = Math.floor(this.next) - frame;
+        const accept = this.rng.uniform(),
+          u = this.rng.uniform();
+        if (at >= 0 && accept < probability) {
+          // Inverse amplitude CDF for energy exponent 1.5, bounded over 40 dB.
+          impulses[at] += 0.9 / (100 - 99 * u);
+          struck = true;
+        }
+        this.next += this.rate * this.rng.exponential(1);
+      }
+    }
+    return struck;
+  }
+}
+
+export function createStove(init: FireComponentInit): FireComponent {
+  const { rate, seed, quality } = init;
+  const gate = new Gate(rate),
+    bank = new ModalBank(rate, quality, seed);
+  const ticks = new ThermalTicks(rate, seed),
+    vent = init.rng(0, -1);
+  const impulses = new Float64Array(BLOCK),
+    ring = new Float64Array(BLOCK);
+  const seconds = BLOCK / rate;
+  const alpha = (tau: number) => 1 - exp2(-seconds / (LN2 * tau));
+  const doorAlpha = alpha(0.2),
+    tempAlpha = alpha(35),
+    draftAlpha = alpha(0.8);
+  const airHigh = 1 - Math.exp((-2 * Math.PI * 600) / rate);
+  const airLow = 1 - Math.exp((-2 * Math.PI * 150) / rate);
+  let temperature = Number.NaN,
+    heatLast = 0,
+    slope = 0,
+    probability = 0;
+  let closed = 0,
+    previousClosed = 0,
+    draft = 0.5,
+    metal = 0,
+    ventGain = 0;
+  let high = 0,
+    low = 0,
+    cavityLow = 0,
+    cavityBand = 0,
+    cavityPole = 0;
+  return {
+    gate,
+    block(d) {
+      if (!quality || d.d.metal <= 0) {
+        gate.target = 0;
+        if (!gate.active) return;
+        probability = ventGain = 0;
+        temperature = Number.NaN;
+        return;
+      }
+      const housing = d.p.fire.housing;
+      bank.configure(housing);
+      const heat = d.curve.heat;
+      if (!Number.isFinite(temperature)) {
+        temperature = d.p.life.start === "embers" ? Math.max(0.85, heat) : 0;
+        heatLast = heat;
+      }
+      slope += draftAlpha * (Math.abs(heat - heatLast) / seconds - slope);
+      heatLast = heat;
+      const difference = Math.abs(heat - temperature);
+      temperature += tempAlpha * (heat - temperature);
+      const motion = difference + 3 * slope;
+      probability =
+        motion > 0.002 ? d.p.stove.iron * Math.min(1, 0.05 + 1.6 * motion) : 0;
+      previousClosed = closed;
+      closed +=
+        doorAlpha * ((housing === "stove" ? 1 - d.p.stove.door : 0) - closed);
+      draft += draftAlpha * (d.curve.draft - draft);
+      metal = d.d.metal;
+      ventGain =
+        d.p.flue.draft *
+        d.p.stove.air *
+        d.I *
+        (0.25 + 0.75 * draft) *
+        (0.06 + 0.24 * closed);
+      if (housing === "forge") {
+        ventGain *= 2.8 + 1.4 * sin(2 * Math.PI * (d.frame / rate) * 0.37);
+      }
+      cavityPole =
+        housing === "chiminea"
+          ? 2 *
+            sin(
+              (Math.PI *
+                (d.d.hollowHzLo +
+                  (d.d.hollowHzHi - d.d.hollowHzLo) *
+                    (0.8 * (1 - d.p.fire.size) + 0.2 * draft))) /
+                rate,
+            )
+          : 0;
+      if (!cavityPole) cavityBand = cavityLow = 0;
+      gate.target =
+        d.excite.count ||
+        bank.active ||
+        ventGain ||
+        probability ||
+        cavityBand ||
+        closed > 1e-8
+          ? 1
+          : 0;
+    },
+    render(d, bus) {
+      if (!gate.active && !gate.start) return;
+      impulses.fill(0);
+      const strikes = gate.target ? Math.min(256, d.excite.count) : 0;
+      for (let j = 0; j < strikes; j++)
+        impulses[d.excite.at[j]] += d.excite.amp[j];
+      const thermal =
+        probability > 0 && ticks.add(d.frame, probability, impulses);
+      const struck = strikes > 0 || thermal;
+      if (bank.active || struck) {
+        ring.fill(0);
+        bank.render(ring, 0, BLOCK, struck ? impulses : undefined);
+      } else if (!ventGain && !cavityBand && !closed) return;
+      else ring.fill(0);
+      let shut = previousClosed;
+      const step = (closed - shut) / BLOCK;
+      for (let i = 0; i < BLOCK; i++) {
+        shut += step;
+        const g = gate.gain[i];
+        // The shut door attenuates interior crackle and sends upper combustion bands
+        // through Housing's existing 1.9 kHz pole. The exterior iron ring follows.
+        const seal = shut * g;
+        if (seal > 1e-9) {
+          const leak = 1 - 0.62 * seal;
+          bus.events.mid[i] =
+            leak * (bus.events.mid[i] + seal * bus.bed.mid[i]);
+          bus.events.side[i] =
+            leak * (bus.events.side[i] + seal * bus.bed.side[i]);
+          bus.bed.mid[i] *= 1 - seal;
+          bus.bed.side[i] *= 1 - seal;
+          bus.air.mid[i] *= leak;
+          bus.air.side[i] *= leak;
+        }
+        let noise = 0;
+        if (ventGain > 0) {
+          high += airHigh * (2 * vent.uniform() - 1 - high);
+          low += airLow * (high - low);
+          noise = (high - low) * ventGain * (0.8 + 0.2 * d.gust[i]);
+        }
+        if (cavityPole) {
+          cavityLow += cavityPole * cavityBand;
+          cavityBand +=
+            impulses[i] * 0.35 +
+            cavityPole * (noise - cavityLow - 0.18 * cavityBand);
+          noise += cavityBand;
+        }
+        bus.events.mid[i] +=
+          FIRE_STOVE_TRIM * metal * g * ((1 + 0.55 * shut) * ring[i] + 0.32 * noise);
+      }
+      if (Math.abs(cavityBand) + Math.abs(cavityLow) < 1e-9)
+        cavityBand = cavityLow = 0;
+      if (!gate.active) {
+        bank.clear();
+        high = low = cavityBand = cavityLow = closed = previousClosed = 0;
+      }
+    },
+  };
 }
