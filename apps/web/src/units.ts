@@ -65,6 +65,35 @@ export const RANGE_STEPS = 1000;
 /** Smallest handle gap in steps: the 2.28x minimum range ratio, rounded up. */
 export const RANGE_MIN_GAP = 137;
 
+/** Clamp supported range-slider keyboard jumps to the selected thumb's allowed interval. */
+export function clampRangeKey(
+  positions: [number, number],
+  thumb: 0 | 1,
+  key: string,
+  shift: boolean,
+): [number, number] | null {
+  let delta: number;
+  if (key === "Home") delta = -Infinity;
+  else if (key === "End") delta = Infinity;
+  else if (
+    key === "PageUp" ||
+    (shift && (key === "ArrowRight" || key === "ArrowUp"))
+  )
+    delta = 10;
+  else if (
+    key === "PageDown" ||
+    (shift && (key === "ArrowLeft" || key === "ArrowDown"))
+  )
+    delta = -10;
+  else return null;
+
+  const [near, far] = positions;
+  const min = thumb === 0 ? 0 : near + RANGE_MIN_GAP;
+  const max = thumb === 0 ? far - RANGE_MIN_GAP : RANGE_STEPS;
+  const next = Math.min(max, Math.max(min, positions[thumb] + delta));
+  return thumb === 0 ? [next, far] : [near, next];
+}
+
 /** Slider position (0..RANGE_STEPS) of a distance on the log scale over the distance range. */
 export function kmToPosition(km: number) {
   const clamped = Math.min(distance.max, Math.max(distance.min, km));

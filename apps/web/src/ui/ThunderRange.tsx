@@ -3,6 +3,7 @@
 import { PARAMS } from "@hold-please/scene";
 import * as R from "@radix-ui/react-slider";
 import {
+  clampRangeKey,
   formatKm,
   positionToKm,
   RANGE_MIN_GAP,
@@ -45,6 +46,30 @@ export function ThunderRange({
             distance,
             spread,
           });
+          onChange(next.distance, next.spread);
+        }}
+        onKeyDown={(event) => {
+          const label = (event.target as HTMLElement).getAttribute(
+            "aria-label",
+          );
+          const thumb = labels.indexOf(label ?? "");
+          if (thumb !== 0 && thumb !== 1) return;
+          const nextPositions = clampRangeKey(
+            positions,
+            thumb,
+            event.key,
+            event.shiftKey,
+          );
+          if (!nextPositions) return;
+          event.preventDefault();
+          const next = thunderFromPositions(
+            nextPositions[0],
+            nextPositions[1],
+            {
+              distance,
+              spread,
+            },
+          );
           onChange(next.distance, next.spread);
         }}
         onDoubleClick={() =>
