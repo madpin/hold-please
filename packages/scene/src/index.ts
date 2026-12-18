@@ -13,6 +13,7 @@ export {
   type TimelineChunk,
 } from "./director";
 export { formatParameterValue, type ParameterPath } from "./display";
+export * from "./fire";
 export { LAYER_TYPES, MAX_LAYERS } from "./layers";
 export {
   type AnyScene,
