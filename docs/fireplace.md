@@ -488,7 +488,7 @@ Each component is gated by a `Gate` with a smooth 50 ms ramp on/off. When a gate
 | Component (file) | Model | Active when | Cost |
 |---|---|---|---|
 | **Roar** (`bed.ts`) | White noise → three one-pole low-passes near 40, 250, 1600 Hz, weighted so the sum falls about 7.5 dB/oct from 40 Hz to 4 kHz (α ≈ 2.5, Chadwick & James) → `× gust(t)` → HP 25 Hz. Level `∝ I^0.7` compressed to +6 dB over `size`; corner moves down with size; `burn.roar` scales; the wood fraction and `fuel.moisture` (−4 dB at 1) shape it. Low band (< 250 Hz) is excluded from the distance low-pass | `burn.roar > 0` | 15–20 |
-| **Gust** | LP noise 0.3–3 Hz (`flickerHz = 1.5/√D` ±15 %) with depth `burn.flicker` 0.15–0.6, plus a slow ±2–4 dB drift at 0.05–0.3 Hz | always | 3 |
+| **Gust** | LP noise 0.3–3 Hz (`flickerHz = 1.5/√D` ±15 %) with depth `burn.flicker` 0.15–0.6, plus slow draft drift (gain depth 0.32 → 0.045, at most −0.40/+0.38 dB) | always | 3 |
 | **Lapping** (`bed.ts`) | LP-noise → 2nd-order resonator (centre 25–60 Hz lower for larger fires, Q 3–8) → drive 10–100× → `tanh` → HP 25 Hz, envelope correlated with the gust LFO; level −20..−8 dB re roar. The clip gives 60–200 Hz harmonics so a laptop speaker has body | `burn.roar > 0`, `burn.flicker > 0` | 25 |
 | **Hiss** (`bed.ts`) | HP 3 kHz noise × (LP noise < 1 Hz)², plus moisture hiss: 3–9 kHz bursts 20–300 ms, level `∝ moisture · I` | `burn.hiss > 0` or `moisture > 0.1` | 15 |
 | **Crackle** (`crackle.ts`, `voices.ts`) | See 4.4 | wood fraction > 0.02 | 5–15 |
@@ -975,7 +975,7 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Event rate | band-pass > 1.5 kHz, envelope, peak-pick at > 12 dB over the 200 ms local median | within ±25 % of the scheduled rate; `∝ intensity^1.5` |
 | Amplitude distribution | log-log histogram of detected peaks | slope ≈ −2 ± 0.5 over ≥ 1.5 decades with a visible top truncation |
 | Clustering | Fano factor of counts in 100 ms windows | > 1.2 wood, ≈ 1 Poisson, < 0.8 electric |
-| Repetition | autocorrelation of the 1–50 Hz envelope and event timing, lags 0.1–60 s; cross-correlation of any two 5 s windows | no secondary peak > 0.3 (except clock and kettle); window cross-correlation < 0.2 |
+| Repetition | autocorrelation of the 1–50 Hz envelope and event timing, lags 0.1–60 s with ≥5 s overlap (previously 1 s); cross-correlation of any two 5 s windows | no secondary peak > 0.3 (except clock and kettle); window cross-correlation < 0.2 |
 | Lapping | 20–200 Hz envelope | modulation at 0.5–6 Hz, depth ≥ 3 dB |
 | Distance | energy at 1 m vs 8 m | −16 to −20 dB, centroid down, event rate down |
 | Indoor fire bus transfer | constant input, 1 m vs 10 m | direct attenuation 17 → 26.76 dB to meet the mixed 1–8 m target. Wet/direct rise for the low roar +15 → −1.38 dB to keep narrow room peaks below 6 dB. Upper buses retain the +15 dB rise |
@@ -983,6 +983,8 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Lifecycle | sleep render over time | event rate and centroid non-increasing, ends at the embers floor |
 | Stove | door closed vs open | energy above 2 kHz down ≥ 6 dB, body resonances at 80–1200 Hz present |
 | Sanity | DC, NaN, silence | \|DC\| < 1e-3, no NaN/Inf, no digital silence > 0.5 s |
+
+Calibration of the [E] estimates uses paired renders. On the wood hearth, holding the gust gain at unity reduced the 40 s frozen-director loudness range from 5.87 to 1.51 LU. Reducing the slow drift retains the puff depth used by the ≥3 dB lapping check. The repetition score requires a 5 s overlap because a peak near 58 s in a 60 s clip compares only its first and last 2 s. A 60 s clip now grades through 55 s. The peak limit remains 0.3.
 
 If MP3 smears crackle at 128 kbps, F10 raises the fire-bearing stream to 160 kbps (a measured change, recorded).
 

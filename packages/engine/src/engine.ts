@@ -327,7 +327,7 @@ export class Engine {
     tFlashSec = candidate.t ?? this.timeSec,
   ) {
     if (!Number.isFinite(tFlashSec)) throw new RangeError("Invalid flash time");
-    if (!this.rainMul || (!this.rainGain.target && !this.frame)) return false;
+    if (!(this.frame === 0 ? this.rainGain.target : this.rainMul)) return false;
     this.thunderUsed = true;
     return this.thunder.trigger(
       candidate,

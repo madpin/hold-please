@@ -50,7 +50,7 @@ export function createGust(init: FireComponentInit): FireComponent {
       const next =
         wind *
         (1 + depth * puff.advance(seconds * rate)) *
-        (1 + 0.32 * drift.advance(seconds * 0.17));
+        (1 + 0.045 * drift.advance(seconds * 0.17));
       const increment = (next - previous) / BLOCK;
       for (let i = 0; i < BLOCK; i++)
         drive.gust[i] = 1 + (previous + (i + 1) * increment - 1) * gate.gain[i];

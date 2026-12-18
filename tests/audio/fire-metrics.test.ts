@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   amplitudeSlope,
   bandEnergyDb,
+  crackleMuteComparison,
   crestFactorDb,
   detectEvents,
   distanceCheck,
@@ -233,6 +234,18 @@ test("repetition metrics distinguish a two-second loop from fresh noise", () => 
   expect(envelopeAutocorr(fresh, sr).lagsEvaluated).toBeGreaterThan(100);
   expect(windowCrossCorr(loop, sr)).toBeGreaterThan(0.3);
   expect(windowCrossCorr(fresh, sr)).toBeLessThan(0.2);
+});
+
+test("a crackle mute separates bed peaks from the crackle contribution", () => {
+  const bed = new Float64Array(2 * sr);
+  bed[sr / 2] = 1;
+  const mixed = bed.slice();
+  mixed[sr] = 0.1;
+  expect(detectEvents(mixed, sr).times).toHaveLength(2);
+  expect(crackleMuteComparison(mixed, bed, sr)).toEqual({
+    muted: 1,
+    difference: 1,
+  });
 });
 
 test("sanity detects DC, NaN, infinity and a second of digital silence", () => {
