@@ -22,6 +22,7 @@ import { FireVoice } from "./fire/voice";
 import {
   BED_TRIM,
   DIRECTED_HEADROOM,
+  FIRE_HEADROOM,
   HEADROOM,
   limit,
   PAIR_TRIM_DB,
@@ -874,6 +875,7 @@ export class Engine {
         this.ambienceSend[i] = this.windBuffer[i] * this.rainSend;
     }
     if (fire !== null && fireMul > 0) {
+      this.headroom = FIRE_HEADROOM;
       for (let i = 0; i < BLOCK; i++) {
         this.dryMid[i] += fire.fireMid[i];
         this.drySide[i] += fire.fireSide[i];

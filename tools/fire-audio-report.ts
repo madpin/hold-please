@@ -268,7 +268,7 @@ const levels = (await Bun.file(join(out, "levels.json")).json()) as ReturnType<
   typeof measureLevels
 >;
 if (!reuse) {
-  const tests = ["smoke", "sweep", "pair-trim"].map(
+  const tests = ["smoke", "sweep", "pair-trim", "bed"].map(
     (id) => `tests/audio/fire-${id}.test.ts`,
   );
   function runGates(paths: string[], seconds: number, destination: string) {
@@ -293,13 +293,12 @@ const smoke = await readGate("smoke"),
   nightly = await readGate("nightly/smoke"),
   sweep = await readGate("sweep"),
   pair = await readGate("pair");
+const nearBedFile = Bun.file(join(out, "near-bed.json"));
+const nearBed: Record<string, number> =
+  reuse && !(await nearBedFile.exists())
+    ? { "fire/bonfire (historical)": -0.54 }
+    : await nearBedFile.json();
 const priorFindings: Finding[] = [
-  {
-    id: "Prior bed test: bonfire at 0.3 m",
-    check: "sample peak dBFS",
-    value: -0.54,
-    limit: "< -1",
-  },
   {
     id: "F3 default room, 134.8 Hz",
     check: "narrow peak prominence dB",
@@ -314,6 +313,15 @@ const priorFindings: Finding[] = [
   },
 ];
 const failures: Finding[] = [...levels.failures, ...priorFindings];
+for (const [id, value] of Object.entries(nearBed)) {
+  if (value >= -1)
+    failures.push({
+      id,
+      check: "0.3 m sample peak dBFS",
+      value,
+      limit: "< -1",
+    });
+}
 for (const [id, check] of Object.entries(cpu.checks)) {
   if (!check.pass)
     failures.push({
@@ -491,8 +499,15 @@ const documents = [
     )}\n\nMuting fire: max residual ${display(pair.mute.maxResidual)}, settled rain sample delta ${display(pair.mute.maxDelta)}.`,
   ),
   section(
+    "Preset beds at 0.3 m",
+    table(
+      ["Preset", "2 s sample peak dBFS (crackle off)"],
+      Object.entries(nearBed),
+    ),
+  ),
+  section(
     "Prior isolated measurements",
-    "The earlier close-distance test measured the bonfire bed at 0.3 m at −0.54 dBFS against < −1 dBFS. The shared room return measured 6.13 dB prominence at 134.8 Hz at default distance and 7.70 dB at 38.1 Hz at 10 and 30 m against a target of approximately 6 dB. These component measurements use different conditions from the preset smoke gate.",
+    "The shared room return measured 6.13 dB prominence at 134.8 Hz at default distance and 7.70 dB at 38.1 Hz at 10 and 30 m against a target of approximately 6 dB. These component measurements use different conditions from the preset smoke gate.",
   ),
   section(
     "Calibration findings",
@@ -510,6 +525,7 @@ save("report", {
   loudness: levels,
   archetypes,
   priorFindings,
+  nearBed,
   smoke,
   nightly,
   sweep,

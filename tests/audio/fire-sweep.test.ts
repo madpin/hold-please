@@ -28,10 +28,12 @@ test(
     const engine = new Engine({ sampleRate: rate, seed: scene.seed });
     const l = new Float32Array(128),
       r = l.slice();
-    const KNOWN_F8B = [
-      { second: 168, check: "peak", measured: -0.544342, limit: "< -1 dBFS" },
-    ];
-    const findings: typeof KNOWN_F8B = [];
+    const findings: {
+      second: number;
+      check: string;
+      measured: number;
+      limit: string;
+    }[] = [];
     let peak = 0;
     Bun.gc(true);
     let before = process.memoryUsage().heapUsed;
@@ -108,13 +110,7 @@ test(
     }
     if (seconds > 12) expect(heapGrowth).toBeLessThan(8 * 1024 * 1024);
     expect(engine.timeSec).toBe(seconds);
-    const expected = KNOWN_F8B.filter((entry) => entry.second < seconds);
-    expect(
-      findings.map((f) => f.second),
-      JSON.stringify(findings),
-    ).toEqual(expected.map((f) => f.second));
-    for (const [i, f] of findings.entries())
-      expect(f.measured).toBeLessThanOrEqual(expected[i].measured + 0.001);
+    expect(findings, JSON.stringify(findings)).toEqual([]);
   },
   Math.max(60_000, seconds * 400),
 );

@@ -11,6 +11,7 @@ export const HEADROOM = LIMITER_CEILING - LIMITER_KNEE;
 
 // Leave margin below −1 dBFS for 16-bit quantization of directed mixes.
 export const DIRECTED_HEADROOM = 0.89 - LIMITER_KNEE;
+export const FIRE_HEADROOM = 10 ** (-3.1 / 20) - LIMITER_KNEE;
 
 // A quiet cell can place an entire preset below its calibrated RMS range.
 // Interpolate linear gain from +2.5 dB at m = 0.3 to unity at m = 1.
