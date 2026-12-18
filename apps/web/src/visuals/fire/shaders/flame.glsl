@@ -38,10 +38,10 @@ vec3 emission(float t) {
 }
 // x, ignition height, tongue reach, root radius; lengths are relative to the bed.
 const vec4 sources[8]=vec4[8](
-    vec4(-.79,.018,.38,.115),vec4(-.54,.035,.68,.164),
-    vec4(-.29,.018,.49,.147),vec4(-.07,.045,.98,.219),
-    vec4(.19,.012,.71,.160),vec4(.40,.044,.48,.142),
-    vec4(.60,.016,.67,.154),vec4(.81,.021,.34,.105));
+    vec4(-.78,-.079,.36,.125),vec4(-.49,-.051,.65,.170),
+    vec4(-.34,.053,.48,.128),vec4(-.04,-.030,.97,.205),
+    vec4(.13,.006,.71,.146),vec4(.32,-.065,.45,.154),
+    vec4(.59,.032,.66,.146),vec4(.79,-.062,.33,.111));
 void main() {
     vec2 p=(uv-origin)*screen/extent;
     if(abs(p.x)>1.24 || p.y<-.17 || p.y>1.24){color=vec4(0);return;}
@@ -54,33 +54,37 @@ void main() {
     float lean=(broad-.47)*(.13+.60*y)+(turn-.47)*(.11+.31*y)
                 + gust*y*.26;
     float x=p.x-lean;
+    float fibre=fbm(vec2(p.x*11.+turn*3.1,p.y*3.9-t*1.53)+seed+39.);
     float skin=0., hot=0.;
     for(int i=0;i<8;i++){
         vec4 s=sources[i];
         if(abs(x-s.x)>.48) continue;
         float reach=s.z*(.87+.22*broad+.10*sin(.9*t+float(i)*4.3+seed));
         float h=(p.y-s.y)/reach;
-        float bend=.079*sin(5.3*h+float(i)*2.8+1.5*t)*smoothstep(0.,.65,h);
+        float bend=.104*sin(6.8*h+float(i)*2.8+1.32*t)*smoothstep(-.1,.60,h);
         float radius=s.w*(1.-.78*clamp(h,0.,1.));
         float side=(x-s.x-bend)/radius;
-        float base=smoothstep(-.105,.075,h+.035*sin(s.x*13.));
+        float base=smoothstep(-.10,.17,h+(fibre-.48)*.24);
         float d=1.-side*side-pow(max(h,0.),1.6)+
-                (fold-.49)*2.9+(turn-.49)*.87;
+                (fold-.49)*1.48+(turn-.49)*.45;
         float tip=1.-smoothstep(.72,1.21,h+.37*(.49-fold));
         float gasShape=1.-abs((p.x-s.x-bend*.38)/(s.w*.63))-.85*h;
         d=mix(d,gasShape,fuel.x*.81);
         float envelope=base*tip;
         // A thin sheet radiates more along a fold where the view grazes it.
-        float rim=exp(-6.3*abs(d-.35));
-        skin+=envelope*smoothstep(-.32,.68,d)*(.49+.48*rim);
-        hot+=envelope*smoothstep(-.05,.91,d)*(.48+.65*rim+.27*fold);
+        float pleat=side+.56*sin(6.9*h+float(i)*2.7+t*.71)+(fold-.49)*2.2;
+        float rim=exp(-4.3*abs(pleat-.13));
+        float thickness=smoothstep(-.50,.62,d);
+        float volume=.14+.67*rim+.39*smoothstep(.35,.68,fibre);
+        skin+=envelope*thickness*volume;
+        hot+=envelope*thickness*(.19+.83*rim+.50*smoothstep(.33,.69,fold));
     }
     float border=(1.-smoothstep(1.04,1.24,abs(p.x)))*(1.-smoothstep(1.09,1.24,p.y));
     skin*=border;
     hot*=border;
-    float alpha=1.-exp(-2.2*skin);
-    float temp=clamp(.19+.58*hot+.15*fold-.082*y+.15*burn,0.,.80+.20*burn);
-    vec3 radiance=emission(temp)*(.75+.45*hot)*flicker*(.72+.38*glow);
+    float alpha=1.-exp(-1.68*skin);
+    float temp=clamp(.13+.45*hot+.19*fibre-.065*y+.13*burn,0.,.80+.20*burn);
+    vec3 radiance=emission(temp)*(.66+.38*hot)*flicker*(.72+.38*glow);
     float blue=(fuel.x+.25*fuel.y)*(1.-smoothstep(.10,.56,y));
     radiance=mix(radiance,vec3(.07,.34,.96)*(.58+.42*hot),blue);
     radiance=mix(radiance, max(radiance.r,radiance.b)*tint,fuel.z*.88);
