@@ -10,6 +10,7 @@ import {
   dropUnit,
   fromScene,
   normalize,
+  safeArea,
   palette,
   twilight,
 } from "./params";
@@ -169,4 +170,16 @@ test("drop scale follows the short side and ignores pixel density", () => {
   expect(dropUnit(390, 844)).toBe(0.5);
   expect(dropUnit(390 * 3, 844 * 3)).toBe(dropUnit(390, 844));
   expect(dropUnit(0, 0)).toBe(0.5);
+});
+test("safe area leaves the panel side or the sheet out of the frame", () => {
+  expect(safeArea(1440, 900, true).safeX).toBeCloseTo(992 / 1440);
+  expect(safeArea(1440, 900, true).safeY).toBe(1);
+  expect(safeArea(390, 844, true)).toEqual({ safeX: 1, safeY: 0.65 });
+  expect(safeArea(800, 600, true).safeX).toBe(0.5);
+  expect(safeArea(1440, 900, false)).toEqual({ safeX: 1, safeY: 1 });
+  expect(safeArea(0, 0, true)).toEqual({ safeX: 1, safeY: 1 });
+  expect(normalize({ safeX: 2, safeY: -1 })).toMatchObject({
+    safeX: 1,
+    safeY: 0,
+  });
 });
