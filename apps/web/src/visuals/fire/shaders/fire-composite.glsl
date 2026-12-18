@@ -18,11 +18,8 @@ void main(){
     float l=max(c.r,max(c.g,c.b)), knee=clamp(l-.08,0.,.16);
     color=vec4(c*max(l-.16,knee*knee/.32)/max(.001,l),1.);
 }
-#else
-uniform sampler2D room,logs,flame,smoke,particles;
-uniform bool hasRoom;
+#elif defined(HEARTH)
 uniform vec2 lightPos,dimensions;
-uniform float illumination;
 float hash(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
     q+=dot(q,q.yzx+19.19);
@@ -38,19 +35,23 @@ vec3 hearth(vec2 p){
     float side=smoothstep(.57,.595,abs(p.x));
     float returns=smoothstep(.47,.575,abs(p.x))*(1.-side);
     vec2 masonry=vec2(p.x+sign(p.x)*returns*.07,p.y+returns*.043);
-    vec2 st=mix(masonry*mix(vec2(4.3,12.),vec2(2.6,6.),side),
+    vec2 st=mix(masonry*mix(vec2(3.9,10.),vec2(2.6,6.),side),
                 p*vec2(2.4,6.)+vec2(p.y*1.6,.37),slab);
     float grain=noise(p*120.), rough=noise(p*35.);
-    st+=.025*vec2(rough,grain);
+    st+=.068*vec2(rough,grain)+.032*noise(p*13.);
     st.x+=floor(st.y)*.5;
     vec2 id=floor(st), cell=fract(st);
     vec2 edge=min(cell,1.-cell);
     float face=smoothstep(.011,.074,min(edge.x*2.7,edge.y));
     float stone=.53+.34*hash(id)+.28*rough+.18*grain;
     float bevel=exp(-19.*cell.y)*face;
-    float key=illumination/(1.+dot(p*vec2(2.5,3.8),p*vec2(2.5,3.8)));
+    vec2 offset=p-vec2(-.025,.075);
+    float key=1.28/(1.+dot(offset*vec2(2.4,3.9),offset*vec2(2.4,3.9)));
+    // The jamb intercepts the low light that reaches the outer surround.
+    key*=1.-.56*smoothstep(.55,.65,abs(p.x))*(1.-slab);
     float soot=.82-.35*noise(p*6.)-.16*smoothstep(.14,.55,p.y);
-    vec3 wall=vec3(.016,.022,.031)+vec3(.47,.225,.098)*key*soot;
+    float mineral=.78+.35*noise(p*16.)+.2*grain;
+    vec3 wall=vec3(.018,.024,.035)+vec3(.55,.242,.085)*key*soot*mineral;
     wall*=1.-.44*returns+.12*side;
     wall*=stone*(.46+.54*face+bevel);
     float lip=exp(-abs(p.y+.112)*155.);
@@ -60,10 +61,21 @@ vec3 hearth(vec2 p){
     float foreground=1.-smoothstep(-.30,-.268,p.y+.024*sin(p.x*4.)+.055*p.x);
     return mix(wall,wall*.18+vec3(.004,.006,.009),foreground)*.25;
 }
-vec3 over(vec3 base, vec4 layer){return base*(1.-layer.a)+layer.rgb;}
 void main(){
     vec2 p=(uv-lightPos)*dimensions/min(dimensions.x,dimensions.y);
-    vec3 c=hasRoom ? texture(room,uv).rgb : hearth(p);
+    color=vec4(hearth(p)+(hash(gl_FragCoord.xy)-.5)/255.,1.);
+}
+#else
+uniform sampler2D room,logs,flame,smoke,particles;
+uniform float illumination;
+float hash(vec2 p){
+    vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+    q+=dot(q,q.yzx+19.19);
+    return fract((q.x+q.y)*q.z);
+}
+vec3 over(vec3 base, vec4 layer){return base*(1.-layer.a)+layer.rgb;}
+void main(){
+    vec3 c=texture(room,uv).rgb*illumination;
     c=over(c,texture(logs,uv));
     c=over(c,texture(flame,uv));
     c=over(c,texture(smoke,uv));

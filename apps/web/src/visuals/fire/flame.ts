@@ -109,6 +109,9 @@ const createComposite: CreatePass = (gl, sources) => {
     empty = target(gl);
   empty.bind(1, 1);
   const levels = Array.from({ length: 3 }, () => target(gl));
+  let surround: ReturnType<typeof program> | undefined;
+  let wall: ReturnType<typeof target> | undefined;
+  let wallGeometry = "";
   let karis: ReturnType<typeof program> | undefined;
   let bloom: ReturnType<typeof program> | undefined;
   function sample(
@@ -128,19 +131,45 @@ const createComposite: CreatePass = (gl, sources) => {
         h = gl.drawingBufferHeight;
       gl.disable(gl.BLEND);
       gl.disable(gl.SCISSOR_TEST);
+      const { textures, uniforms } = frame;
+      let room = textures.get("haze") ?? textures.get("room");
+      let illumination = 1;
+      if (!room) {
+        surround ??= program(
+          gl,
+          sources.vertex,
+          sources["fire-composite"].replace(
+            "#version 300 es",
+            "#version 300 es\n#define HEARTH",
+          ),
+        );
+        wall ??= target(gl);
+        const [x, y] = frame.housing.light;
+        const key = [w, h, x, y].join(",");
+        if (key !== wallGeometry) {
+          if (!surround.use()) return;
+          wall.bind(w / 2, h / 2);
+          gl.uniform2f(surround.loc("dimensions"), w, h);
+          gl.uniform2f(surround.loc("lightPos"), x, y);
+          triangle();
+          wallGeometry = key;
+        }
+        room = wall.texture;
+        const phase =
+          (frame.time % 1000) *
+            (frame.reducedMotion ? 0.35 : 1) *
+            uniforms.flickerHz *
+            2 *
+            Math.PI +
+          ((frame.seed >>> 0) % 4093) / 31;
+        illumination =
+          (0.66 + 0.66 * uniforms.burn) *
+          (1 + 0.035 * Math.sin(phase) + 0.022 * Math.sin(phase * 1.73 + 0.7));
+      }
       if (!compose.use()) return;
       scene.bind(w, h);
-      const { textures, uniforms } = frame;
-      const room = textures.get("haze") ?? textures.get("room");
-      gl.uniform1i(compose.loc("hasRoom"), Number(!!room));
-      gl.uniform2f(compose.loc("dimensions"), w, h);
-      gl.uniform2f(
-        compose.loc("lightPos"),
-        frame.housing.light[0],
-        frame.housing.light[1],
-      );
-      gl.uniform1f(compose.loc("illumination"), 0.6 + 0.95 * uniforms.burn);
-      sample(compose, "room", 0, room ?? empty.texture);
+      gl.uniform1f(compose.loc("illumination"), illumination);
+      sample(compose, "room", 0, room);
       for (const [i, name] of (
         ["log", "flame", "smoke", "particles"] as const
       ).entries()) {
@@ -207,6 +236,8 @@ const createComposite: CreatePass = (gl, sources) => {
         finish,
         karis,
         bloom,
+        surround,
+        wall,
       ])
         resource?.destroy();
     },
