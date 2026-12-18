@@ -271,16 +271,26 @@ if (!reuse) {
   const tests = ["smoke", "sweep", "pair-trim"].map(
     (id) => `tests/audio/fire-${id}.test.ts`,
   );
-  const result = Bun.spawnSync([process.execPath, "test", ...tests], {
-    cwd: join(import.meta.dir, ".."),
-    env: { ...process.env, HP_FIRE_GATE_REPORT: resolve(out) },
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (result.exitCode !== 0) throw new Error("Audio regression gate failed");
+  function runGates(paths: string[], seconds: number, destination: string) {
+    const result = Bun.spawnSync([process.execPath, "test", ...paths], {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        ...process.env,
+        HP_FIRE_GATE_REPORT: resolve(destination),
+        HP_FIRE_SMOKE_SEC: String(seconds),
+        HP_FIRE_SWEEP_SEC: "180",
+      },
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    if (result.exitCode !== 0) throw new Error("Audio regression gate failed");
+  }
+  runGates(tests, 20, out);
+  runGates([tests[0]], 60, join(out, "nightly"));
 }
 const readGate = (name: string) => Bun.file(join(out, `${name}.json`)).json();
 const smoke = await readGate("smoke"),
+  nightly = await readGate("nightly/smoke"),
   sweep = await readGate("sweep"),
   pair = await readGate("pair");
 const failures: Finding[] = [...levels.failures];
@@ -302,14 +312,15 @@ for (const row of archetypes.results) {
       limit: row.expected ?? "",
     });
 }
-for (const scene of smoke.scenes)
-  for (const entry of scene.findings)
-    failures.push({
-      id: scene.id,
-      check: `smoke ${entry.check}`,
-      value: entry.measured,
-      limit: entry.limit,
-    });
+for (const measurement of [smoke, nightly])
+  for (const scene of measurement.scenes)
+    for (const entry of scene.findings)
+      failures.push({
+        id: scene.id,
+        check: `${measurement.seconds} s smoke ${entry.check}`,
+        value: entry.measured,
+        limit: entry.limit,
+      });
 for (const entry of sweep.findings)
   failures.push({
     id: `sweep at ${entry.second} s`,
@@ -421,7 +432,7 @@ const documents = [
   ),
   section(
     "CI smoke and sweep",
-    `Smoke: ${smoke.seconds} s per scene, ${display(smoke.elapsedMs / 1000)} s elapsed locally for ${audioSeconds} s of audio (${display(speed.realtimeMultiple)}× real time including metering). A 3× slower runner would take ${display(speed.estimatedUbuntuSecondsAt3x)} s against the 90 s file budget. Nightly uses HP_FIRE_SMOKE_SEC=60.\n\nSweep: ${display(sweep)}`,
+    `Smoke: ${smoke.seconds} s per scene, ${display(smoke.elapsedMs / 1000)} s elapsed locally for ${audioSeconds} s of audio (${display(speed.realtimeMultiple)}× real time including metering). A 3× slower runner would take ${display(speed.estimatedUbuntuSecondsAt3x)} s against the 90 s file budget. HP_FIRE_SMOKE_SEC=60 measured ${display(nightly.elapsedMs / 1000)} s locally.\n\nSweep: ${display(sweep)}`,
   ),
   section(
     "Pair trim",
@@ -460,6 +471,7 @@ save("report", {
   loudness: levels,
   archetypes,
   smoke,
+  nightly,
   sweep,
   pair,
   failures,
