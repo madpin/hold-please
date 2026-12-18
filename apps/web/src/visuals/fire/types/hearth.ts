@@ -13,8 +13,8 @@ const haze: CreatePass = (gl, sources) => {
       const room = frame.textures.get("room");
       if (!room || frame.tier !== 2 || frame.reducedMotion || !shader.use())
         return;
-      const w = gl.drawingBufferWidth,
-        h = gl.drawingBufferHeight;
+      const w = frame.width,
+        h = frame.height;
       output.bind(w / 2, h / 2);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, room);

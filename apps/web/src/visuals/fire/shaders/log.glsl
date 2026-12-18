@@ -54,42 +54,36 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
     if(alpha<=0.) return vec4(0);
     float sy=clamp(q.y/taper,-.999,.999);
     // Unwrap the grain around the cylinder so plates narrow at its silhouette.
-    vec2 fibre=vec2(q.x,asin(sy)*r);
-    fibre.y+=.012*sin(q.x*5.2+id)+.008*(noise(vec2(q.x*18.,id))-.5);
-    vec2 mat=fibre*vec2(7.,32.)+id;
-    vec2 warp=vec2(noise(mat*.54),noise(mat*.54+8.));
-    vec3 plate=plates(mat+warp*1.6+.23*vec2(noise(mat*2.7),noise(mat*3.+9.)));
-    vec2 strands=fibre*vec2(5.,68.)+id+warp*.45;
-    float grain=noise(strands);
-    float woody=noise(mat*.56+id);
-    float lift=(noise(strands+vec2(0.,.20))-grain)*2.1;
-    float normalY=clamp(sy+lift+.18*plate.y,-.99,.99);
-    float roundness=sqrt(1.-normalY*normalY);
-    float key=max(0.,normalY*.89+roundness*.36);
-    vec2 pores=fibre*vec2(34.,191.)+id;
-    pores.y+=3.8*noise(fibre*vec2(6.,26.)+id)+.95*noise(pores*.48);
-    float sliver=noise(pores);
-    float splinter=noise(pores*vec2(2.8,1.9)+vec2(.5,grain));
-    float material=noise(fibre*vec2(5.,29.)+warp*2.+id);
-    float charred=smoothstep(.22,.69,material+.32*state.g+.20*sliver);
-    float groove=smoothstep(.24,.80,sliver+.24*(splinter-.5));
-    float charPlate=smoothstep(.005,.15,plate.z+.085*(splinter-.5));
-    vec3 splitWood=vec3(.30,.135,.048)*(.37+.69*groove+.23*splinter);
-    vec3 charBark=vec3(.077,.071,.061)*(.58+.42*groove+.32*charPlate);
-    vec3 wood=mix(splitWood,charBark,charred);
-    wood+=vec3(.24,.21,.17)*state.b*smoothstep(.48,.86,woody+.26*sliver)*groove;
-    float relief=clamp(key+.34*(sliver-.5)+.23*(splinter-.5),0.,1.);
-    wood*=vec3(.48,.51,.58)+vec3(3.2,1.85,.94)*relief*(.37+.63*state.r);
-    wood*=mix(.48,1.,charPlate)*(.57+.43*groove);
-    float edgeLight=pow(max(0.,normalY),3.)*smoothstep(.38,.75,sliver);
-    wood+=vec3(.13,.070,.034)*edgeLight*state.r;
-    float under=pow(max(0.,-normalY),1.6)*state.r;
-    wood+=vec3(.23,.059,.009)*under*(.27+.73*noise(mat*.58));
-    float breach=smoothstep(.52,.87,noise(mat*.58)+.18*sliver);
-    float hot=state.r*(.64+.44*breach);
-    float opened=(1.-charPlate)*smoothstep(.24,.70,sliver+.2*grain);
-    wood*=.55+.45*noise(fibre*vec2(4.,14.)+id);
-    wood+=embers(hot)*breach*(opened*.48+.012*groove*groove);
+    float twist=.21*sin(q.x*4.+id)+.12*sin(q.x*7.7+id);
+    vec2 rind=vec2(q.x*6.8,(asin(sy)+twist)*2.9)+vec2(id,-id*.41);
+    rind.y+=.36*noise(vec2(q.x*13.+id,sy*3.));
+    vec2 fault=vec2(noise(rind*.59),noise(rind*.63+17.));
+    vec3 plate=plates(rind+fault*1.35);
+    float knots=noise(rind*.53+8.1);
+    float ridges=noise(vec2(rind.x*.83,rind.y*3.1)+fault*2.);
+    float grit=noise(rind*vec2(4.4,6.2));
+    vec2 fibers=rind*vec2(4.1,9.7)+vec2(3.2*knots,2.4*grit);
+    float pits=noise(fibers*2.7+fault);
+    float cleft=abs(noise(fibers)-.48);
+    float splinters=smoothstep(.018,.19,cleft+.042*(pits-.5));
+    float crack=1.-smoothstep(.007,.11,plate.z+.058*(grit-.5));
+    float normalY=clamp(sy+.32*plate.y+.17*(ridges-.5),-.98,.98);
+    float front=sqrt(1.-normalY*normalY);
+    float key=clamp(.19+.69*normalY+.35*front-.44*plate.x,0.,1.);
+    float peeled=smoothstep(.57,.84,knots+.16*plate.y+.13*grit-.18*state.g);
+    float dust=state.b*smoothstep(.34,.80,knots+.26*grit);
+    vec3 charcoal=mix(vec3(.028,.024,.021),vec3(.106,.098,.090),.48*ridges+.52*grit);
+    vec3 sapwood=mix(vec3(.16,.092,.057),vec3(.29,.176,.088),noise(vec2(id,3.)));
+    vec3 wood=mix(charcoal,sapwood,peeled);
+    wood=mix(wood,vec3(.255,.239,.21)*(.72+.48*pits),dust*.78);
+    wood*=vec3(.53,.56,.63)+state.r*key*vec3(2.94,1.35,.59);
+    wood*=(1.-.65*crack)*(.28+.72*splinters)*(.62+.67*pits);
+    float rim=pow(max(0.,normalY),4.)*(.25+.75*grit);
+    wood+=vec3(.17,.064,.017)*state.r*rim;
+    float under=pow(max(0.,-normalY),1.6)*(.32+.68*knots);
+    wood+=state.r*vec3(.26,.061,.012)*under;
+    float breach=smoothstep(.53,.87,noise(rind*1.63+21.)+.17*pits);
+    wood+=embers(state.r*(.75+.27*knots))*crack*breach*(.15+.45*under);
     // A chipped outer rind frames the oblique split end and its radial checks.
     vec2 end=vec2((q.x-len)*1.65,q.y)/taper;
     float er=length(end);
@@ -99,7 +93,7 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
         float eroded=length(centre)+.11*noise(end*3.+id)+.037*noise(end*8.);
         float growth=.5+.5*sin(eroded*27.+.84*sin(angle*2.7));
         float check=abs(sin(angle*2.65+1.25*sin(angle*1.4)+.48*noise(end*5.)));
-        vec3 face=vec3(.15,.089,.057)*(.60+.25*growth+.32*noise(end*9.+id));
+        vec3 face=mix(vec3(.09,.058,.040),vec3(.22,.129,.072),growth)*(.59+.55*noise(end*9.+id));
         face*=.57+.85*smoothstep(-1.,1.,end.y);
         face*=mix(1.,.28,(1.-smoothstep(.02,.12,check))*smoothstep(.21,.62,eroded));
         face+=state.r*vec3(.18,.06,.014)*smoothstep(.22,.88,end.y-.31*end.x);
@@ -109,26 +103,29 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
 }
 // Cellular crust and luminous interstices on the coal mound.
 vec4 coalBank(vec2 p,vec3 state){
-    vec2 bedSpace=vec2(p.x,(p.y+.15)*3.9);
+    vec2 bedSpace=vec2(p.x*.97,(p.y+.255)*3.48);
     float mound=1.-length(bedSpace);
     if(mound<-.15) return vec4(0.);
-    vec2 cells=p*vec2(13.,20.)+seed;
+    vec2 cells=p*vec2(17.,21.)+seed;
     float coarse=noise(cells*.55), grit=noise(cells*3.7);
     cells+=vec2(noise(cells*.62+6.),coarse)*1.3;
     vec3 plate=plates(cells+.15*grit);
     float boundary=mound+.11*(coarse-.5)+.095*(plate.z-.35);
-    float alpha=smoothstep(-.012,.045,boundary);
+    float alpha=smoothstep(-.053,.08,boundary+.063*(grit-.5));
     float height=smoothstep(.008,.33,plate.z);
     float rim=exp(-plate.z*(9.+7.*coarse));
     float faceLight=clamp(.48+.84*plate.y-.45*plate.x+.32*(grit-.5),0.,1.);
     float dust=state.b*smoothstep(.32,.68,coarse+.45*plate.y);
-    vec3 shell=mix(vec3(.021,.017,.016),vec3(.17,.155,.14),dust);
+    vec3 shell=mix(vec3(.062,.047,.039),vec3(.23,.205,.17),dust);
     shell*=height*(.35+faceLight)*(.56+.9*grit);
     float hollow=noise(cells*.28+11.);
     float radiant=sqrt(state.r)*clamp(.67+.42*hollow+.24*coarse,0.,1.12);
     float chips=smoothstep(.54,.89,grit+.18*plate.y)*smoothstep(.45,.72,hollow);
     float exposed=(rim*(.42+.75*coarse)+.65*chips+.34*smoothstep(.42,.78,grit*.52+coarse*.51+.22*plate.y))*smoothstep(.015,.23,boundary);
-    vec3 glow=embers(radiant)*exposed;
+    float cavities=smoothstep(.35,.76,hollow+.27*(coarse-.5)+.22*(grit-.5));
+    float interior=smoothstep(-.54,-.27,p.y);
+    vec3 glow=embers(radiant)*exposed*cavities*(.28+.72*interior);
+    shell+=vec3(.08,.071,.061)*(1.-interior)*grit;
     shell+=vec3(.12,.038,.007)*state.r*faceLight*(.3+.7*coarse);
     return vec4((shell+glow)*alpha,alpha);
 }
@@ -136,15 +133,22 @@ void main() {
     vec2 p=(uv-lightPos)*viewScale/span;
     if(abs(p.x)>1.16 || p.y<-.66 || p.y>.45){color=vec4(0);return;}
     vec3 state=texture(lifecycle,p/vec2(2.32,.95)+vec2(.5,.6)).rgb;
-    vec4 result=coalBank(p,state);
+    float dustNoise=noise(p*vec2(21.,49.)+seed);
+    vec2 ashPos=(p-vec2(-.015,-.39))*vec2(.91,6.4);
+    float ash=1.-smoothstep(.76,1.08,length(ashPos)+.18*(dustNoise-.5));
+    float speck=noise(p*vec2(124.,91.)+seed);
+    vec3 dust=vec3(.11,.081,.060)*(.33+.80*dustNoise+.44*speck);
+    dust+=embers(state.r*.85)*smoothstep(.67,.89,dustNoise*.62+speck*.56)*.55;
+    vec4 coals=coalBank(p,state);
+    vec4 result=coals+vec4(dust*ash,ash)*(1.-coals.a);
     if(coal<1.){
         float r=radius*(.18+.82*sqrt(mass));
         for(int i=0;i<3;i++){
             vec2 a,b;
-            if(i==0){a=vec2(-.83,-.12);b=vec2(.22,.115);}
-            else if(i==1){a=vec2(-.21,-.205);b=vec2(.84,.018);}
+            if(i==0){a=vec2(-.77,-.16);b=vec2(.14,.155);}
+            else if(i==1){a=vec2(-.27,-.245);b=vec2(.82,.073);}
             else {a=vec2(-.87,-.065);b=vec2(.51,-.272);}
-            vec4 logLayer=timber(p,a,b,r*(i==2?1.24:.85),seed+float(i)*7.19,state)*(1.-coal);
+            vec4 logLayer=timber(p,a,b,r*(i==2?1.14:(i==1?.76:.96)),seed+float(i)*7.19,state)*(1.-coal);
             vec2 axis=b-a;
             float reach=clamp(dot(p-a,axis)/dot(axis,axis),0.,1.);
             vec2 shadow=p-a-axis*reach-vec2(.014,-.044);

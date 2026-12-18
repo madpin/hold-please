@@ -88,20 +88,39 @@ void main() {
     float panelEdge=abs(fract(p.x*3.4+.11)-.5);
     float panelInset=smoothstep(.025,.055,panelEdge)*smoothstep(.012,.024,abs(p.y+.08));
     material=mix(material,vec3(.28,.205,.157)*(.63+.34*panelInset+.7*trim+.14*noise(p*vec2(64.,7.))),panel);
-    float ceiling=smoothstep(.57,.58,p.y-.012*p.x);
-    float cornice=exp(-abs(p.y-.565-.012*p.x)*135.);
+    float ceiling=smoothstep(.55,.605,p.y-.012*p.x+.007*(plaster-.5));
+    float cornice=.42*exp(-abs(p.y-.565-.012*p.x)*102.);
     material=mix(material,vec3(.29,.26,.24),ceiling)+vec3(.25,.22,.18)*cornice;
     float floorMask=mask(p.y+.21-.025*p.x,soft);
-    vec2 floorUV=vec2(p.x/max(.17,.28-p.y),1./max(.17,.28-p.y));
-    float fiber=noise(floorUV*vec2(6.,87.));
-    float boards=floorUV.y*5.7+.17*floorUV.x;
-    float board=floor(boards);
-    float knot=noise(floorUV*vec2(2.,11.)+board);
-    float grain=noise(vec2(floorUV.x*2.5+3.*board,boards*26.+3.*knot));
-    float seam=smoothstep(.01,.08,min(fract(boards),1.-fract(boards)));
-    vec3 floorMat=vec3(.35,.225,.14)*(.53+.26*hash(vec2(board,17.))+.39*grain);
-    material=mix(material,floorMat*(.62+.38*seam),floorMask);
-
+    float groundZ=1./max(.19,.12-p.y);
+    vec2 ground=vec2(p.x*groundZ,groundZ);
+    vec2 stoneUV=ground*vec2(2.15,2.85);
+    float course=floor(stoneUV.y);
+    stoneUV.x+=.43*course+.33*hash(vec2(course,9.));
+    vec2 joint=.5-abs(fract(stoneUV)-.5);
+    float seam=smoothstep(.002,.021,min(joint.x,joint.y));
+    float stoneNoise=noise(ground*18.)*.64+.36*noise(ground*53.);
+    vec3 slate=mix(vec3(.20,.17,.15),vec3(.39,.30,.22),hash(floor(stoneUV)))
+                *(.69+.56*stoneNoise)*(.66+.34*seam);
+    vec2 textile=mat2(.997,-.078,.078,.997)*(ground-vec2(.18,1.56));
+    vec2 rugSize=vec2(.59,1.00);
+    float hem=min(rugSize.x-abs(textile.x),rugSize.y-abs(textile.y));
+    float yarn=noise(textile*vec2(220.,128.));
+    float rug=smoothstep(-.013,.002,hem+.008*(yarn-.5));
+    float wear=noise(textile*6.)*.67+.33*noise(textile*21.);
+    vec2 repeatUV=textile*vec2(3.2,2.6);
+    repeatUV.x+=.5*mod(floor(repeatUV.y),2.);
+    vec2 motif=abs(fract(repeatUV)-.5);
+    float diamond=motif.x+.86*motif.y;
+    float dye=exp(-abs(diamond-.29)*31.)+.7*exp(-abs(diamond-.12)*43.);
+    float border=exp(-abs(hem-.032)*104.)+.84*exp(-abs(hem-.125)*83.);
+    float braid=exp(-abs(hem-.078-.018*sin(55.*(textile.x+textile.y)))*89.);
+    vec3 wool=mix(vec3(.25,.135,.099),vec3(.49,.38,.245),clamp(dye+border+.58*braid,0.,1.));
+    float guard=smoothstep(.034,.052,hem)*(1.-smoothstep(.109,.13,hem));
+    wool=mix(wool,vec3(.16,.18,.16),guard*(1.-braid)*.86);
+    wool=mix(wool,vec3(.16,.14,.12),.65*(1.-smoothstep(.04,.11,diamond)));
+    wool=mix(wool,vec3(.27,.20,.16),smoothstep(.43,.81,wear)*.52);
+    material=mix(material,mix(slate,wool*(.72+.48*yarn),rug),floorMask);
     float stonePlane=0.;
     switch(surround) {
     case 1: {
@@ -144,18 +163,24 @@ void main() {
         depth=mix(depth,.083,face);
         depth=mix(depth,.15,inside);
         float mantel=box(q-vec2(0,.399),vec2(.374,.023));
-        float ledge=box(q-vec2(0,-.112),vec2(.365,.032));
-        float lip=mask(min(mantel,ledge),.0025);
-        float bevel=exp(-abs(q.y-.379)*215.)+exp(-abs(q.y+.080)*175.);
         float timberGrain=noise(q*vec2(14.,305.)+fracture);
+        float bevel=exp(-abs(q.y-.379)*215.);
         float ogee=exp(-abs(q.y-.388)*285.)-.46*exp(-abs(q.y-.395)*220.);
         vec3 shelfWood=vec3(.40,.235,.12)*(.53+.52*timberGrain+.25*grit+1.4*bevel+ogee);
-        material=mix(material,shelfWood,lip);
-        float top=mask(abs(q.y+.078)-.014,.003)*mask(abs(q.x)-.363,.003);
-        float contact=exp(-dot(q*vec2(4.,24.)+vec2(0.,1.76),q*vec2(4.,24.)+vec2(0.,1.76)));
-        material=mix(material,vec3(.44,.30,.20)*(.65+.4*grit)*(1.-.84*contact),top);
-        height=mix(height,.002*strata,max(lip,top));
-        stonePlane=max(face,lip);
+        material=mix(material,shelfWood,mask(mantel,.002));
+        float nearEdge=-.158+.018*p.x;
+        float top=mask(abs(p.x)-(.31-.30*p.y),.002)*
+                  smoothstep(nearEdge-.003,nearEdge+.003,p.y)*
+                  (1.-smoothstep(-.013,.002,p.y));
+        float fascia=mask(abs(p.x)-.36,.002)*mask(abs(p.y-nearEdge+.014)-.014,.002);
+        float chips=noise(q*vec2(118.,187.));
+        vec3 slab=vec3(.32,.23,.16)*(.59+.52*fracture+.22*chips);
+        float rear=smoothstep(-.16,-.02,q.y);
+        material=mix(material,slab*(1.-.39*rear),top);
+        material=mix(material,slab*(.52+.47*exp(-abs(p.y-nearEdge)*230.)),fascia);
+        height=mix(height,.0011*fracture,top);
+        depth=mix(depth,.061,top);
+        stonePlane=max(face,max(top,fascia));
         break;
     }
     default: break;
@@ -175,19 +200,30 @@ void main() {
         float projected=max(exp(-iron.x*iron.x),exp(-iron.y*iron.y));
         visibility*=1.-.50*projected*smoothstep(.035,.14,abs(p.y));
     }
-    vec3 ambient=vec3(.055,.062,.074)*(.88+.12*plaster);
-    vec3 c=ambient*(.52+material)+power*2.7*key*material*attenuation*incidence*visibility;
+    vec3 ambient=vec3(.043,.047,.058)*(.88+.12*plaster);
+    vec3 c=ambient*(.52+material)+power*(2.18+.86*stonePlane)*key*material*attenuation*incidence*visibility;
     vec2 fromFloor=(p-vec2(lamp.x+.09,-.18))*vec2(2.4,3.8);
     float bounce=1./(1.+dot(fromFloor,fromFloor));
     c+=power*material*vec3(.31,.125,.054)*bounce*(1.-stonePlane)*(1.-floorMask);
     float cheek=smoothstep(.331,.35,p.x)*(1.-smoothstep(.373,.396,p.x))*
                 smoothstep(-.19,-.17,p.y)*(1.-smoothstep(.389,.41,p.y));
     c*=1.-.53*cheek;
-    vec2 pool=(p-vec2(lamp.x,-.225))*vec2(2.8,5.9);
-    c+=floorMask*power*vec3(.21,.087,.024)*exp(-dot(pool,pool))*(.19+.65*grain+.36*fiber)*visibility;
+    float rough=.64*noise(ground*3.7)+.36*noise(ground*11.7);
+    float walk=max(0.,-.20-p.y);
+    vec2 pool=vec2((p.x-lamp.x+.052*(rough-.5))/(.27+.38*walk),walk/.37);
+    float radiance=1./(1.+dot(pool,pool)*2.8);
+    c+=power*floorMask*material*vec3(1.38,.67,.26)*radiance*visibility;
     c+=power*vec3(.24,.084,.027)*exp(-abs(arch(p))*96.)*smoothstep(.01,.20,p.y)*(.40+.60*plaster);
-    float reflectionGlint=exp(-abs(p.x-lamp.x+.026*sin(boards*1.7))*(5.2+4.*grain));
-    c+=power*floorMask*reflectionGlint*vec3(.089,.035,.008)*smoothstep(.31,.76,grain)*seam;
+    if(surround==1){
+        float archDistance=arch(p);
+        float innerFace=exp(-abs(archDistance-.017)*22.)*smoothstep(.017,.095,p.y);
+        float underside=exp(-abs(p.y-.376)*163.)*mask(abs(p.x)-.372,.008);
+        float hearthEdge=exp(-abs(p.y+.158-.018*p.x)*153.)*mask(abs(p.x)-.358,.007);
+        float spill=(.89*innerFace+2.3*underside+1.9*hearthEdge)*attenuation;
+        c+=power*material*vec3(1.54,.48,.12)*spill*visibility;
+    }
+    float floorReflection=exp(-pool.x*pool.x*1.6-pool.y*pool.y*.80);
+    c+=power*floorMask*(1.-rug)*vec3(.051,.022,.008)*floorReflection*(.31+.69*rough)*seam;
     float windowGlow=mask(glass,soft)*(1.-mask(sash,soft))*(1.-mask(lampShape,soft));
     c+=vec3(.009,.018,.032)*windowGlow*(.70+.30*noise(pane*vec2(23.,4.)))*(.72+.28*pane.y/.181);
     float veil=exp(-length((p-lamp-vec2(.012,.10))*vec2(6.5,4.7)));

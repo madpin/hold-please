@@ -128,8 +128,8 @@ const createComposite: CreatePass = (gl, sources) => {
   const triangle = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   return {
     draw(frame) {
-      const w = gl.drawingBufferWidth,
-        h = gl.drawingBufferHeight;
+      const w = frame.width,
+        h = frame.height;
       gl.disable(gl.BLEND);
       gl.disable(gl.SCISSOR_TEST);
       const { textures, uniforms } = frame;
@@ -218,7 +218,7 @@ const createComposite: CreatePass = (gl, sources) => {
           for (let i = 0; i < count; i++) {
             const shader = i ? bloom : karis;
             shader.use();
-            levels[i].bind(w / 2 ** (i + 1), h / 2 ** (i + 1));
+            levels[i].bind(w / 4 ** (i + 1), h / 4 ** (i + 1));
             sample(
               shader,
               "scene",
@@ -230,7 +230,7 @@ const createComposite: CreatePass = (gl, sources) => {
         }
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, w, h);
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       if (!finish.use()) return;
       sample(finish, "scene", 0, scene.texture);
       for (let i = 0; i < 3; i++)
@@ -306,8 +306,8 @@ function layer(name: "flame" | "smoke"): CreatePass {
       draw(frame) {
         if (!shader.use()) return;
         const u = frame.uniforms;
-        const width = gl.drawingBufferWidth,
-          height = gl.drawingBufferHeight;
+        const width = frame.width,
+          height = frame.height;
         const scale =
           name === "flame" && frame.tier === 2
             ? 1

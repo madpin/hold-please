@@ -92,7 +92,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
         camera: [0.48, 0.5, housing.camera[2]],
       };
     }
+    const scale = controller.stats.resolutionScale;
     const frame: Frame = {
+      width: Math.max(1, Math.round(gl.drawingBufferWidth * scale)),
+      height: Math.max(1, Math.round(gl.drawingBufferHeight * scale)),
       events: currentEvents,
       textures,
       time,
@@ -124,8 +127,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   function resize() {
     const scale = controller.stats.tier === 1 ? 0.6 : 1;
     controller.stats.resolutionScale = controller.stats.tier ? scale : 0;
-    const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+    const width = Math.max(1, Math.round(canvas.clientWidth));
+    const height = Math.max(1, Math.round(canvas.clientHeight));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     draw();

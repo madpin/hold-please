@@ -40,8 +40,8 @@ const createLogs: CreatePass = (gl, sources) => {
     draw(frame) {
       const { uniforms: u, housing, tier, time, seed } = frame;
       const scale = tier === 2 ? 1 : 0.5;
-      const w = Math.max(1, Math.round(gl.drawingBufferWidth * scale));
-      const h = Math.max(1, Math.round(gl.drawingBufferHeight * scale));
+      const w = Math.max(1, Math.round(frame.width * scale));
+      const h = Math.max(1, Math.round(frame.height * scale));
       const tick = Math.floor(time * (tier === 2 ? 8 : 4));
       const [x, y] = housing.light;
       const key = [

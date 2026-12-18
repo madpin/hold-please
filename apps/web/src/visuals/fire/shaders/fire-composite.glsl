@@ -87,12 +87,12 @@ vec3 grate(vec3 base,vec2 p){
     float rim=0.,shadow=0.;
     for(int i=0;i<2;i++){
         float x=i==0 ? -.71 : .72;
-        vec2 foot=vec2(x-.035,-.46+.027*x);
+        vec2 foot=vec2(x-.052,-.427+.027*x);
         vec2 joint=vec2(x,-.3+.027*x);
         vec2 tip=vec2(x-.044,-.078+.026*x);
         vec2 contact=(p-foot-vec2(.02,-.016))*vec2(7.,32.);
-        shadow+=.69*exp(-dot(contact,contact));
-        float leg=segment(p,foot,joint);
+        shadow+=.86*exp(-dot(contact,contact));
+        float leg=min(segment(p,foot,joint),segment(p,foot-vec2(.032,0),foot+vec2(.045,.002)));
         float tooth=segment(p,joint,tip)-mix(.022,.012,smoothstep(joint.y,tip.y,p.y));
         iron=min(iron,min(leg-.017,tooth));
         rim=max(rim,exp(-abs(tooth+.003)*210.)*smoothstep(-.30,-.10,p.y));
@@ -106,6 +106,12 @@ vec3 over(vec3 base, vec4 layer){return base*(1.-layer.a)+layer.rgb;}
 void main(){
     vec3 c=texture(room,uv).rgb*illumination;
     vec3 background=c;
+    if(hearthScale>0.){
+        vec2 bed=(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan);
+        vec2 umbra=(bed-vec2(0.,-.405))*vec2(.99,6.8);
+        vec2 penumbra=(bed-vec2(.023,-.449))*vec2(.86,5.3);
+        c*=1.-.75*exp(-1.6*dot(umbra,umbra))-.18*exp(-dot(penumbra,penumbra));
+    }
     c=over(c,texture(logs,uv));
     c=over(c,texture(flame,uv));
     if(fallbackHearth || hearthScale>0.) c=grate(c,(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan));

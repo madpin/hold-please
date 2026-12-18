@@ -144,8 +144,8 @@ const createParticles: CreatePass = (gl, sources) => {
       }
       active = sparks ? active.slice(-sparks) : [];
       if (!shader.use()) return;
-      const w = gl.drawingBufferWidth,
-        h = gl.drawingBufferHeight;
+      const w = frame.width,
+        h = frame.height;
       output.bind(w, h);
       gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0, 0, 0, 0);

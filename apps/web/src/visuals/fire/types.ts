@@ -28,6 +28,8 @@ export interface Room {
   create?: CreatePass;
 }
 export interface Frame {
+  width: number;
+  height: number;
   time: number;
   seed: number;
   tier: Tier;
