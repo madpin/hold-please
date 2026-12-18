@@ -32,11 +32,11 @@ export function particlePosition(
 ) {
   const t = Math.max(0, time - birth);
   const [a, b, c, d] = motionSeed(seed);
-  const lift = (0.065 + 0.075 * b) * (0.7 + 0.6 * burn);
+  const lift = (0.086 + 0.098 * b) * (0.7 + 0.6 * burn);
   const drag = (1 - Math.exp(-1.6 * t)) / 1.6;
   if (kind === "spark")
     return [
-      (a - 0.5) * 0.24 * drag + 0.016 * gust * t,
+      (a - 0.46) * 0.39 * drag + 0.016 * gust * t,
       (lift * 2.7 + 0.05) * t - 0.155 * t * t,
     ];
   function curl(x: number, y: number) {
@@ -49,7 +49,7 @@ export function particlePosition(
   const [x, y] = curl(6.28 * c, 6.28 * d);
   const [nx, ny] = curl(6.28 * c + 0.7 * t, 6.28 * d + 1.8 * t);
   return [
-    (a - 0.5) * 0.1 * drag + gust * 0.032 * t + 0.021 * (nx - x),
+    (a - 0.46) * 0.23 * drag + (0.016 + gust * 0.032) * t + 0.021 * (nx - x),
     lift * (t - 0.55 * drag) + 0.021 * (ny - y),
   ];
 }
@@ -101,6 +101,17 @@ const createParticles: CreatePass = (gl, sources) => {
   const ambient = gl.createBuffer();
   const events = gl.createBuffer();
   const vao = gl.createVertexArray();
+  const corners = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+    gl.STATIC_DRAW,
+  );
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
   let priorSeed: number | undefined;
   let previousTime = -Infinity;
   let active: Birth[] = [];
@@ -108,9 +119,9 @@ const createParticles: CreatePass = (gl, sources) => {
   function instances(buffer: WebGLBuffer | null, base = 0) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     for (let i = 0; i < 2; i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, base * 32 + i * 16);
-      gl.vertexAttribDivisor(i, 1);
+      gl.enableVertexAttribArray(i + 1);
+      gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, 32, base * 32 + i * 16);
+      gl.vertexAttribDivisor(i + 1, 1);
     }
   }
   return {
@@ -150,7 +161,7 @@ const createParticles: CreatePass = (gl, sources) => {
               hash(s + 4) * 16,
               hash(s + 5) * 2 - 1,
               0.38 + 0.62 * hash(s + 6),
-              0,
+              hash(s + 7),
             ],
             i * 8,
           );
@@ -205,6 +216,7 @@ const createParticles: CreatePass = (gl, sources) => {
     },
     destroy() {
       gl.deleteVertexArray(vao);
+      gl.deleteBuffer(corners);
       gl.deleteBuffer(ambient);
       gl.deleteBuffer(events);
       shader.destroy();
