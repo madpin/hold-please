@@ -27,3 +27,19 @@ test("a 10 s re-render of drizzle-leaves matches the table within 0.3 LU", () =>
     table.presets["drizzle-leaves"].peakDbfs + 0.01,
   );
 });
+
+test("a render whose length is not a whole number of blocks handles the partial tail", () => {
+  // 7 s plus 50 frames: 50 is not a multiple of the 128-frame block.
+  const odd = measureLoudness(PRESETS["drizzle-leaves"], 7 + 50 / 48000);
+  const whole = measureLoudness(PRESETS["drizzle-leaves"], 7);
+  expect(Number.isFinite(odd.lufs)).toBe(true);
+  expect(Number.isFinite(odd.peakDbfs)).toBe(true);
+  expect(Math.abs(odd.lufs - whole.lufs)).toBeLessThan(0.05);
+});
+
+test("measureLoudness rejects durations too short to measure", () => {
+  for (const seconds of [0, -1, NaN, Infinity, 3])
+    expect(() => measureLoudness(PRESETS["drizzle-leaves"], seconds)).toThrow(
+      RangeError,
+    );
+});

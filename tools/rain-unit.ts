@@ -54,6 +54,21 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+const maxSeconds = 3600;
+
+/** Throws a RangeError for run counts and durations the bench cannot measure. */
+export function validateRainUnitOptions(seconds: number, runs: number) {
+  if (!Number.isSafeInteger(runs) || runs < 1)
+    throw new RangeError(`runs must be a positive safe integer, got ${runs}`);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > maxSeconds)
+    throw new RangeError(
+      `seconds must be a positive number of at most ${maxSeconds}, got ${seconds}`,
+    );
+  const blocks = Math.ceil((seconds * sampleRate) / block);
+  if (!Number.isSafeInteger(blocks) || blocks < 1)
+    throw new RangeError(`seconds ${seconds} gives no whole render block`);
+}
+
 function measurePreset(
   scene: (typeof PRESETS)[keyof typeof PRESETS],
   seconds: number,
@@ -75,6 +90,7 @@ export function measureRainUnit(
   options: { seconds?: number; runs?: number } = {},
 ): RainUnitResult {
   const { seconds = 20, runs = 3 } = options;
+  validateRainUnitOptions(seconds, runs);
   const results: RainUnitRun[] = [];
   for (let run = 0; run < runs; run++) {
     const perPreset: Record<string, number> = {};
@@ -91,17 +107,26 @@ export function measureRainUnit(
 
 function argument(name: string, fallback: number): number {
   const index = process.argv.indexOf(name);
-  const value = index < 0 ? fallback : Number(process.argv[index + 1]);
+  if (index < 0) return fallback;
+  const raw = process.argv[index + 1];
+  const value = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
   if (!Number.isFinite(value) || value <= 0)
-    throw new Error(`${name} needs a positive number`);
+    throw new Error(`${name} needs a positive number, got ${raw ?? "nothing"}`);
   return value;
 }
 
 if (import.meta.main) {
-  const result = measureRainUnit({
-    runs: argument("--runs", 3),
-    seconds: argument("--seconds", 20),
-  });
+  let runs: number;
+  let seconds: number;
+  try {
+    runs = argument("--runs", 3);
+    seconds = argument("--seconds", 20);
+    validateRainUnitOptions(seconds, runs);
+  } catch (error) {
+    console.error(`rain-unit: ${(error as Error).message}`);
+    process.exit(2);
+  }
+  const result = measureRainUnit({ runs, seconds });
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(result, null, 2));
   } else {
@@ -119,7 +144,7 @@ if (import.meta.main) {
   if (process.argv.includes("--write")) {
     writeFileSync(
       rainUnitFile,
-      `${JSON.stringify({ quality, sampleRate, block, seconds: argument("--seconds", 20), ...result }, null, 2)}\n`,
+      `${JSON.stringify({ quality, sampleRate, block, seconds, ...result }, null, 2)}\n`,
     );
     console.error(`wrote ${rainUnitFile}`);
   }

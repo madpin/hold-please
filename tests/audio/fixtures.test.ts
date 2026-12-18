@@ -15,6 +15,10 @@ import {
   listScenes,
   renderHashes,
 } from "../../tools/make-fixtures";
+import {
+  measureRainUnit,
+  validateRainUnitOptions,
+} from "../../tools/rain-unit";
 
 const scenesDir = join(fixturesDir, "scenes");
 const { _raw: raw, ...hashes } = JSON.parse(
@@ -79,4 +83,53 @@ for (const [file, canonical] of Object.entries(raw)) {
 test("a standalone two-second render matches the ten-second prefix", () => {
   const scene = PRESETS["window-storm"];
   expect(renderHashes(scene, ["2s"])["2s"]).toBe(renderHashes(scene)["2s"]);
+});
+
+test("measureRainUnit rejects bad runs and seconds before measuring anything", () => {
+  const bad: [number, number][] = [
+    [20, 0],
+    [20, -1],
+    [20, 1.5],
+    [20, NaN],
+    [20, Infinity],
+    [20, Number.MAX_SAFE_INTEGER + 2],
+    [0, 3],
+    [-5, 3],
+    [NaN, 3],
+    [Infinity, 3],
+    [3601, 3],
+  ];
+  for (const [seconds, runs] of bad) {
+    expect(() => validateRainUnitOptions(seconds, runs)).toThrow(RangeError);
+    expect(() => measureRainUnit({ seconds, runs })).toThrow(RangeError);
+  }
+  expect(() => validateRainUnitOptions(20, 3)).not.toThrow();
+  expect(() => validateRainUnitOptions(3600, 1)).not.toThrow();
+});
+
+test("the rain-unit CLI rejects bad input with a clear error", () => {
+  for (const args of [
+    ["--runs", "0"],
+    ["--runs", "2.5"],
+    ["--runs", "abc"],
+    ["--seconds", "-1"],
+    ["--seconds"],
+    ["--seconds", "999999"],
+  ]) {
+    const result = Bun.spawnSync(["bun", "tools/rain-unit.ts", ...args], {
+      cwd: join(import.meta.dir, "../.."),
+    });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain("rain-unit:");
+  }
+});
+
+test("check-no-wallclock.sh detects every planted wall-clock form", () => {
+  const result = Bun.spawnSync(
+    ["bash", "scripts/check-no-wallclock.sh", "--self-test"],
+    { cwd: join(import.meta.dir, "../..") },
+  );
+  expect(result.stderr.toString()).toBe("");
+  expect(result.stdout.toString()).toContain("self-test ok");
+  expect(result.exitCode).toBe(0);
 });

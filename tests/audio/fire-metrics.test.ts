@@ -109,6 +109,22 @@ test("regular clicks recover the scheduled rate and have low Fano factor and hig
   expect(crestFactorDb(x, sr, { windowSec: 1 }).median).toBeGreaterThan(20);
 });
 
+test("fanoFactor bins quotients within rounding error of an integer (0.3 / 0.1) into the exact window", () => {
+  expect(0.3 / 0.1).toBeLessThan(3); // the floating-point trap this guards against
+  // One event exactly on every 0.1 s boundary: one per window, so zero variance.
+  const boundaries = Array.from({ length: 10 }, (_, i) => i * 0.1);
+  expect(fanoFactor(boundaries, { duration: 1, windowSec: 0.1 })).toBe(0);
+  // duration / windowSec = 0.3 / 0.1 must give three windows, so the third event is counted.
+  // counts [1, 1, 2]: mean 4/3, variance 2/9, Fano 1/6.
+  expect(
+    fanoFactor([0.05, 0.15, 0.25, 0.25], { duration: 0.3, windowSec: 0.1 }),
+  ).toBeCloseTo(1 / 6, 10);
+  // 0.3 belongs to window 3, not 2: counts [1, 0, 0, 3], mean 1, Fano 6 / 4.
+  expect(
+    fanoFactor([0.3, 0.3, 0.3, 0.05], { duration: 0.4, windowSec: 0.1 }),
+  ).toBeCloseTo(1.5, 10);
+});
+
 test("detected Poisson and clustered trains have distinct Fano factors", () => {
   const duration = 20;
   const rand = random(32);
@@ -180,6 +196,26 @@ test("sine crest is 3.01 dB at both window sizes", () => {
   }
 });
 
+test("envelopeAutocorr on a clip too short for any lag is ungraded, not a passing zero", () => {
+  const short = noise(1, 9);
+  const result = envelopeAutocorr(short, sr);
+  expect(result.lagsEvaluated).toBe(0);
+  expect(Number.isNaN(result.peak)).toBe(true);
+  expect(Number.isNaN(result.lag)).toBe(true);
+  const row = runArchetypeChecks(short, sr, "gas").find(
+    ({ check }) => check === "Envelope autocorrelation",
+  );
+  expect(row?.pass).toBe(null);
+  expect(row?.expected).not.toBe(null);
+  const table = formatTable(
+    runArchetypeChecks(short, sr, "gas").filter(
+      ({ check }) => check === "Envelope autocorrelation",
+    ),
+  );
+  expect(table).toContain("n/a");
+  expect(table).not.toContain("PASS");
+});
+
 test("repetition metrics distinguish a two-second loop from fresh noise", () => {
   const seed = noise(2);
   const loop = Float64Array.from(
@@ -194,6 +230,7 @@ test("repetition metrics distinguish a two-second loop from fresh noise", () => 
   expect(repeated.peak).toBeGreaterThan(0.3);
   expect(repeated.lag / 2).toBeCloseTo(Math.round(repeated.lag / 2), 2);
   expect(envelopeAutocorr(fresh, sr).peak).toBeLessThan(0.3);
+  expect(envelopeAutocorr(fresh, sr).lagsEvaluated).toBeGreaterThan(100);
   expect(windowCrossCorr(loop, sr)).toBeGreaterThan(0.3);
   expect(windowCrossCorr(fresh, sr)).toBeLessThan(0.2);
 });
@@ -272,6 +309,21 @@ test("lifecycle and MP3 comparison expose differences and pass unchanged round t
   expect(lifecycleTrend(x.slice().reverse(), sr).pass).toBe(false);
   expect((await mp3Check(x, sr, async (pcm) => pcm.slice())).pass).toBe(true);
   expect((await mp3Check(x, sr, () => dark)).pass).toBe(false);
+});
+
+test("mp3Check measures the original PCM, so an encoder that mutates its input changes nothing", async () => {
+  const x = noise(10, 51).map((sample) => sample * 0.05);
+  for (let i = 0; i < 10; i++) x[Math.round((i + 0.5) * sr)] += 0.9;
+  const original = x.slice();
+  const honest = await mp3Check(x, sr, (pcm) => pcm.slice());
+  const mutating = await mp3Check(x, sr, (pcm) => {
+    const decoded = pcm.slice();
+    pcm.fill(0); // a hostile encoder wipes its input
+    return decoded;
+  });
+  expect(mutating).toEqual(honest);
+  expect(honest.pass).toBe(true);
+  expect(x).toEqual(original);
 });
 
 function wav(bits: number, channels: number, floating: boolean) {

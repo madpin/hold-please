@@ -4,6 +4,13 @@
 // director timeline); we record the median 3 s short-term LUFS (first 3 s
 // skipped) and the sample peak in dBFS. `bun tools/make-loudness-reference.ts
 // [--check]`; --check compares to the committed file instead of writing it.
+//
+// Averaging: `shortTermLoudness` gives one LUFS value per 400 ms window every
+// 100 ms; `slidingMeans(…, 30)` takes the arithmetic mean of 30 of those LUFS
+// values (a 3 s span). The mean is therefore in the LUFS (dB) domain, not a
+// power mean, so it reads a little lower than the energy-averaged loudness of
+// a fluctuating signal. Docs §4.2 calls this the "3 s short-term loudness";
+// that is this quantity, and fire results must be measured the same way.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Engine } from "../packages/engine/src/index";
@@ -25,17 +32,24 @@ export type LoudnessRow = { lufs: number; peakDbfs: number };
 
 /** Median 3 s short-term LUFS (first 3 s skipped) and sample peak of a render. */
 export function measureLoudness(scene: Scene, seconds: number): LoudnessRow {
-  const frames = seconds * sampleRate;
+  const frames = Math.round(seconds * sampleRate);
+  if (!Number.isSafeInteger(frames) || frames < 7 * sampleRate)
+    throw new RangeError(
+      `seconds must be at least 7 (3 s skipped, then 3 s means), got ${seconds}`,
+    );
   const left = new Float32Array(frames);
   const right = new Float32Array(frames);
   const engine = new Engine({ sampleRate, seed: scene.seed });
   engine.setScene(scene, 0);
-  for (let offset = 0; offset < frames; offset += block)
+  // The last block is partial when `frames` is not a multiple of the block size.
+  for (let offset = 0; offset < frames; offset += block) {
+    const count = Math.min(block, frames - offset);
     engine.render(
-      left.subarray(offset, offset + block),
-      right.subarray(offset, offset + block),
-      block,
+      left.subarray(offset, offset + count),
+      right.subarray(offset, offset + count),
+      count,
     );
+  }
   const means = slidingMeans(shortTermLoudness(left, right, sampleRate), 30);
   let peak = 0;
   for (let i = 0; i < frames; i++)

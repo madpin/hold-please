@@ -418,6 +418,14 @@ export function amplitudeSlope(peaks: ArrayLike<number>) {
   };
 }
 
+/** Floors a quotient, treating one within rounding error of an integer (0.3 / 0.1) as that integer. */
+function snappedFloor(quotient: number) {
+  const nearest = Math.round(quotient);
+  return Math.abs(quotient - nearest) <= 1e-9 * Math.max(1, Math.abs(nearest))
+    ? nearest
+    : Math.floor(quotient);
+}
+
 export function fanoFactor(
   times: ArrayLike<number>,
   {
@@ -426,11 +434,11 @@ export function fanoFactor(
   }: { windowSec?: number; duration: number },
 ) {
   if (!(windowSec > 0) || !Number.isFinite(duration)) return NaN;
-  const windows = Math.floor(duration / windowSec + 1e-9);
+  const windows = snappedFloor(duration / windowSec);
   if (windows < 2) return NaN;
   const counts = new Float64Array(windows);
   for (let i = 0; i < times.length; i++) {
-    const bin = Math.floor(times[i] / windowSec);
+    const bin = snappedFloor(times[i] / windowSec);
     if (bin >= 0 && bin < windows) counts[bin]++;
   }
   return covariance(counts, counts) / (windows * mean(counts));
@@ -483,11 +491,15 @@ export function envelopeAutocorr(
     }
     return product / Math.sqrt(firstEnergy * secondEnergy) || 0;
   };
+  // No lag in range (clip too short): nothing was graded, so the peak is NaN, never a passing 0.
+  if (start > end) return { peak: NaN, lag: NaN, lagsEvaluated: 0 };
   let peak = 0;
   let lag = 0;
-  let previous = start <= end ? correlation(start - 1) : 0;
-  let current = start <= end ? correlation(start) : 0;
+  let lagsEvaluated = 0;
+  let previous = correlation(start - 1);
+  let current = correlation(start);
   for (let step = start; step <= end; step++) {
+    lagsEvaluated++;
     const next = correlation(step + 1);
     if (current > peak && current >= previous && current >= next) {
       peak = current;
@@ -496,7 +508,7 @@ export function envelopeAutocorr(
     previous = current;
     current = next;
   }
-  return { peak, lag };
+  return { peak, lag, lagsEvaluated };
 }
 
 // Cross-correlation uses the 1–50 Hz RMS envelope, with full-window normalization at every lag.
@@ -605,18 +617,22 @@ export async function mp3Check(
   sr: number,
   encode: (pcm: Pcm) => Pcm | Promise<Pcm>,
 ) {
-  const decoded = await encode(pcm);
-  if (!decoded.length || !pcm.length)
+  if (!pcm.length) throw new RangeError("MP3 comparison requires nonempty PCM");
+  // Measure the original before encoding, and hand the encoder a copy it may mutate.
+  const originalCrest = THRESHOLDS.crest.windowsSec.map(
+    (windowSec) => crestFactorDb(pcm, sr, { windowSec }).median,
+  );
+  const before = detectEvents(pcm, sr).times.length;
+  const decoded = await encode(pcm.slice());
+  if (!decoded.length)
     throw new RangeError("MP3 comparison requires nonempty PCM");
   const crestDeltaDb = Math.max(
-    ...THRESHOLDS.crest.windowsSec.map((windowSec) =>
+    ...THRESHOLDS.crest.windowsSec.map((windowSec, i) =>
       Math.abs(
-        crestFactorDb(decoded, sr, { windowSec }).median -
-          crestFactorDb(pcm, sr, { windowSec }).median,
+        crestFactorDb(decoded, sr, { windowSec }).median - originalCrest[i],
       ),
     ),
   );
-  const before = detectEvents(pcm, sr).times.length;
   const after = detectEvents(decoded, sr).times.length;
   const relativeCountError = Math.abs(after - before) / Math.max(1, before);
   return {
@@ -836,11 +852,8 @@ function measure(pcm: Pcm | Stereo, sr: number, archetype?: Archetype): Row[] {
     "Envelope autocorrelation",
     repeat,
     archetype ? `peak ≤ ${peak}` : null,
-    archetype &&
-      duration >=
-        THRESHOLDS.repetition.minOverlapSec + THRESHOLDS.repetition.lagRange[0]
-      ? repeat.peak <= peak
-      : null,
+    // A clip too short for any lag is ungraded (n/a), not a pass.
+    archetype && repeat.lagsEvaluated > 0 ? repeat.peak <= peak : null,
   );
   add(
     `Envelope cross-correlation (${windowSec} s)`,
@@ -880,7 +893,7 @@ export function formatTable(rows: readonly Row[]): string {
       check,
       display(value),
       expected ?? "",
-      pass === null ? "" : pass ? "PASS" : "FAIL",
+      pass === null ? (expected === null ? "" : "n/a") : pass ? "PASS" : "FAIL",
     ]),
   ];
   const widths = cells[0].map((_, i) =>
