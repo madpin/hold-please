@@ -815,6 +815,15 @@ function measure(pcm: Pcm | Stereo, sr: number, archetype?: Archetype): Row[] {
           bandEnergy(psd, ...THRESHOLDS.roar.highBand),
       ),
   );
+  if (sr / 2 > 16000) {
+    add(
+      "Above 16 kHz relative to 2–8 kHz (dB)",
+      10 *
+        Math.log10(
+          bandEnergy(psd, 16000, sr / 2) / bandEnergy(psd, 2000, 8000),
+        ),
+    );
+  }
   add("Mean short-time centroid (Hz)", mean(shortTimeCentroid(x, sr)));
   for (const windowSec of THRESHOLDS.crest.windowsSec) {
     const bounds =
@@ -1241,22 +1250,30 @@ function eventTimingPeak(times: number[], seconds: number) {
     counts = new Float64Array(seconds * rate);
   for (const time of times)
     counts[Math.min(counts.length - 1, Math.floor(time * rate))]++;
-  const avg = mean(counts);
-  for (let i = 0; i < counts.length; i++) counts[i] -= avg;
   if (!times.length) return null;
-  let peak = 0;
+  let peak: number | null = null;
   for (let lag = 10; lag <= Math.min(6000, counts.length - rate); lag++) {
     let cross = 0,
       a = 0,
-      b = 0;
+      b = 0,
+      sumA = 0,
+      sumB = 0;
     for (let i = lag; i < counts.length; i++) {
       const first = counts[i - lag],
         second = counts[i];
       cross += first * second;
       a += first * first;
       b += second * second;
+      sumA += first;
+      sumB += second;
     }
-    if (a * b) peak = Math.max(peak, cross / Math.sqrt(a * b));
+    const n = counts.length - lag;
+    const variance = (a - (sumA * sumA) / n) * (b - (sumB * sumB) / n);
+    if (sumA >= 5 && sumB >= 5 && variance > 0)
+      peak = Math.max(
+        peak ?? 0,
+        (cross - (sumA * sumB) / n) / Math.sqrt(variance),
+      );
   }
   return peak;
 }
@@ -1300,12 +1317,23 @@ export async function runFireArchetypeReport() {
         );
       }
       const repeat = eventTimingPeak(events, seconds);
-      const clock = FIRE_PRESETS[id].layers[0].params.foley.clock > 0;
+      const foley = FIRE_PRESETS[id].layers[0].params.foley;
+      const periodicFoley = foley.clock > 0 || foley.kettle > 0;
+      if (periodicFoley)
+        for (const row of rows) {
+          if (
+            row.check.startsWith("Envelope autocorrelation") ||
+            row.check.startsWith("Envelope cross-correlation")
+          ) {
+            row.expected = null;
+            row.pass = null;
+          }
+        }
       rows.push({
         check: "Event timing autocorrelation (10 ms bins)",
         value: { peak: repeat, events: events.length },
-        expected: clock ? null : "peak ≤ 0.3",
-        pass: repeat === null || clock ? null : repeat <= 0.3,
+        expected: periodicFoley ? null : "peak ≤ 0.3",
+        pass: repeat === null || periodicFoley ? null : repeat <= 0.3,
       });
       if (domain === "MP3") append(id, "codec", await codecRows(original, x));
       append(id, domain, rows);
@@ -1498,7 +1526,7 @@ export async function runFireArchetypeReport() {
     codec,
     results,
     limitations: [
-      "Clock and kettle may produce a periodic signal. Event-timing correlation is ungraded when the detector yields no events.",
+      "Clock- and kettle-bearing scenes report repetition diagnostically. Event-timing Pearson correlation is centered for each lag and requires at least five events and nonzero variance on both sides of each overlap.",
       "Coal grate uses the embers proxy, candle the gas proxy, and the forge the stove proxy. The scheduled-onset comparison counts wood voices only.",
       "Sleep uses a continuous 610 s render and the minimum 10 minute sleep arc. MP3 sleep trends use delay-aligned encodes in successive one-minute sections.",
     ],
