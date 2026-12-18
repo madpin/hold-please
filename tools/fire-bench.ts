@@ -64,7 +64,12 @@ function mixer(rain?: PresetId) {
   return () => engine.render(l, r, BLOCK);
 }
 
-function component(spec: FireComponentSpec, forceOpen: boolean, roar = 1) {
+function component(
+  spec: FireComponentSpec,
+  forceOpen: boolean,
+  roar = 1,
+  stressMoisture?: number,
+) {
   const item = spec.create({
     seed,
     rate,
@@ -101,6 +106,18 @@ function component(spec: FireComponentSpec, forceOpen: boolean, roar = 1) {
     e.b[2] = 0.01;
     e.c[2] = 3;
     e.cool[2] = 30;
+  }
+  if (stressMoisture !== undefined) {
+    drive.I =
+      drive.p.burn.crackle =
+      drive.p.burn.pop =
+      drive.p.fire.size =
+      drive.p.fuel.resin =
+        1;
+    drive.p.fuel.species = "pine";
+    drive.p.fuel.logSize = 4;
+    drive.p.fuel.moisture = stressMoisture;
+    if (!forceOpen) drive.d.woodFraction = 0;
   }
   const buses = createBuses();
   // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
@@ -143,6 +160,21 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     const components: Record<string, ReturnType<typeof report>> = {};
     for (const spec of FIRE_COMPONENTS)
       components[spec.id] = report(timed(component(spec, true), blocks * 4));
+    const crackle = FIRE_COMPONENTS.find((spec) => spec.id === "crackle");
+    if (crackle) {
+      for (const moisture of [0, 0.6, 1])
+        components[`crackleStress${moisture}`] = report(
+          timed(component(crackle, true, 1, moisture), blocks * 4),
+        );
+      components.crackleStress = [
+        components.crackleStress0,
+        components["crackleStress0.6"],
+        components.crackleStress1,
+      ].reduce((a, b) => (a.rainUnits > b.rainUnits ? a : b));
+      components.crackleClosed = report(
+        timed(component(crackle, false, 1, 1), blocks * 16),
+      );
+    }
     // Both gate timings use the identical dispatcher with an actual bed controlled by roar.
     const foley = FIRE_COMPONENTS.find((spec) => spec.id === "foley");
     if (!foley) throw new Error("Missing registered foley");
@@ -176,6 +208,7 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     shell: [median(results.map((r) => r.shell.rainUnits)), 0.05],
     bedAndGust: [costs(["bed", "gust"]), 0.3],
     crackle: [costs(["crackle"]), 0.2],
+    crackleStress: [costs(["crackleStress"]), 0.2],
     fuels: [costs(["gas", "coal", "electric", "candle"]), 0.15],
     stoveAndFlue: [costs(["stove", "flue"]), 0.2],
     foley: [costs(["foley"]), 0.1],
