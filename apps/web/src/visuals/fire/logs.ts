@@ -54,12 +54,13 @@ const createLogs: CreatePass = (gl, sources) => {
         seed,
         u.fire.size,
         u.logRadius,
+        u.logShift,
         u.fuel.coal,
         u.projection,
         u.heat,
         u.mass,
       ].join(",");
-      if (key === previous && !frame.events.length) return;
+      if (key === previous) return;
       if (!logs.use() || !heat.use()) return;
       const phase = (((tick / (tier === 2 ? 8 : 4)) % 1000) + 1000) % 1000;
       const seedOffset = (seed >>> 0) % 1021;
@@ -75,7 +76,7 @@ const createLogs: CreatePass = (gl, sources) => {
       gl.uniform1i(logs.loc("lifecycle"), 0);
       const short = Math.min(w, h);
       gl.uniform2f(logs.loc("viewScale"), w / short, h / short);
-      gl.uniform2f(logs.loc("lightPos"), x, y);
+      gl.uniform2f(logs.loc("lightPos"), x + u.logShift, y);
       const span = Math.min(
         0.25 + 0.21 * u.fire.size,
         (w / short) * (0.92 * Math.min(x, 1 - x) + 0.03),
