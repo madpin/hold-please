@@ -26,8 +26,10 @@ class Voice {
   y2 = 0;
   noise1 = 0;
   noise2 = 0;
-  phase = 0;
-  increment = 0;
+  // Second-order oscillators advance each mode with two multiplies per sample.
+  modes = new Float64Array(3);
+  last = new Float64Array(3);
+  coeff = new Float64Array(3);
   decay = 0;
   envelope = 1;
   delay: Float64Array;
@@ -93,12 +95,19 @@ class Voice {
         : duration * 0.22;
     this.decay = exp2(-1 / (LN2 * tau * this.rate));
     this.envelope = 1;
-    this.phase = 0;
-    this.increment =
-      (2 *
-        Math.PI *
-        (type === 3 ? 40 + 110 * u : Math.min(bright, this.rate * 0.1) / 4.1)) /
-      this.rate;
+    if (type === 1 || type === 3) {
+      const fundamental =
+        type === 3 ? 40 + 110 * u : Math.min(bright * 0.7, this.rate * 0.11);
+      for (let m = 0; m < (type === 3 ? 1 : 3); m++) {
+        const w =
+          (2 * Math.PI * fundamental * (m === 0 ? 1 : m === 1 ? 2.3 : 4.1)) /
+          this.rate;
+        this.coeff[m] = 2 * cos(w);
+        this.modes[m] = 0;
+        this.last[m] =
+          -sin(w) * (type === 3 ? 1 : m === 0 ? 0.55 : m === 1 ? 0.28 : 0.17);
+      }
+    }
     this.itd =
       type === 1 && quality === 2
         ? Math.floor(Math.abs(pan) * 0.0003 * this.rate)
@@ -145,14 +154,14 @@ class Voice {
       x *= 9;
     }
     if (this.type === 1 || this.type === 3) {
-      x +=
-        this.envelope *
-        (this.type === 3
-          ? sin(this.phase)
-          : 0.55 * sin(this.phase) +
-            0.28 * sin(2.3 * this.phase) +
-            0.17 * sin(4.1 * this.phase));
-      this.phase += this.increment;
+      let modal = 0;
+      for (let m = 0; m < (this.type === 3 ? 1 : 3); m++) {
+        const current = this.modes[m];
+        this.modes[m] = this.coeff[m] * current - this.last[m] + 1e-20 - 1e-20;
+        this.last[m] = current;
+        modal += current;
+      }
+      x += this.envelope * modal;
     }
     this.envelope *= this.decay;
     return (

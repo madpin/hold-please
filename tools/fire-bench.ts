@@ -68,7 +68,7 @@ function component(
   spec: FireComponentSpec,
   forceOpen: boolean,
   roar = 1,
-  stressCrackle = false,
+  stressMoisture?: number,
 ) {
   const item = spec.create({
     seed,
@@ -107,7 +107,7 @@ function component(
     e.c[2] = 3;
     e.cool[2] = 30;
   }
-  if (stressCrackle) {
+  if (stressMoisture !== undefined) {
     drive.I =
       drive.p.burn.crackle =
       drive.p.burn.pop =
@@ -116,7 +116,8 @@ function component(
         1;
     drive.p.fuel.species = "pine";
     drive.p.fuel.logSize = 4;
-    drive.p.fuel.moisture = 0.6;
+    drive.p.fuel.moisture = stressMoisture;
+    if (!forceOpen) drive.d.woodFraction = 0;
   }
   const buses = createBuses();
   // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
@@ -160,10 +161,20 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     for (const spec of FIRE_COMPONENTS)
       components[spec.id] = report(timed(component(spec, true), blocks * 4));
     const crackle = FIRE_COMPONENTS.find((spec) => spec.id === "crackle");
-    if (crackle)
-      components.crackleStress = report(
-        timed(component(crackle, true, 1, true), blocks * 4),
+    if (crackle) {
+      for (const moisture of [0, 0.6, 1])
+        components[`crackleStress${moisture}`] = report(
+          timed(component(crackle, true, 1, moisture), blocks * 4),
+        );
+      components.crackleStress = [
+        components.crackleStress0,
+        components["crackleStress0.6"],
+        components.crackleStress1,
+      ].reduce((a, b) => (a.rainUnits > b.rainUnits ? a : b));
+      components.crackleClosed = report(
+        timed(component(crackle, false, 1, 1), blocks * 16),
       );
+    }
     // Both gate timings use the identical dispatcher with an actual bed controlled by roar.
     const foley = FIRE_COMPONENTS.find((spec) => spec.id === "foley");
     if (!foley) throw new Error("Missing registered foley");
