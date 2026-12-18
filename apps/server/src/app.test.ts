@@ -93,7 +93,7 @@ function expectSecurity(response: Response) {
   );
   expect(
     [...response.headers.keys()].some((name) =>
-      name.startsWith("access-control-allow-"),
+      name.startsWith("access-control-"),
     ),
   ).toBe(false);
 }
@@ -128,6 +128,7 @@ test("serves the health endpoint, the SPA and static assets with appropriate cac
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(response.headers.get("cache-control")).toBe("no-cache");
+    expectSecurity(response);
     expect(await response.text()).toBe(html);
   }
 
@@ -136,6 +137,7 @@ test("serves the health endpoint, the SPA and static assets with appropriate cac
   expect(asset.headers.get("cache-control")).toBe(
     "public, max-age=31536000, immutable",
   );
+  expectSecurity(asset);
   expect(await asset.text()).toBe("export {};");
 
   const plain = await app.request("/assets/plain.txt");
@@ -383,6 +385,7 @@ test("share pages count against the scene-read quota", async () => {
     app.request("/s/12345678", undefined, { socketAddress: "192.0.2.4" });
   for (let i = 0; i < 120; i++) expect((await request()).status).toBe(404);
   const limited = await request();
+  expectSecurity(limited);
   expect(limited.status).toBe(429);
   expect(limited.headers.get("retry-after")).toBe("1");
   expectSecurity(limited);
@@ -439,7 +442,7 @@ test("request logs contain only method, path, status, and duration", async () =>
   const record = JSON.parse(String(log.mock.calls[0]?.[0]));
   expect(record).toEqual({
     method: "POST",
-    path: "/api/unknown",
+    path: "/api/*",
     status: 404,
     duration: expect.any(Number),
   });
@@ -500,8 +503,6 @@ test("unexpected errors log only the error class and return a generic 500", asyn
     expect(records(errorLog)).toEqual([
       {
         event: "error",
-        method: "GET",
-        path: "/api/scenes/12345678",
         error: "TypeError",
       },
     ]);
@@ -624,10 +625,12 @@ test("rejects unavailable formats, invalid options and missing saved scenes", as
     ["12345678", 404, "not_found"],
   ] as const) {
     const result = await app.request(`/stream/${path}`);
+    expectSecurity(result);
     expect(result.status).toBe(status);
     expect(await result.json()).toMatchObject({ error: { code } });
   }
   const limited = await app.request("/stream/12345678");
+  expectSecurity(limited);
   expect(limited.status).toBe(429);
   expect(limited.headers.get("Retry-After")).toBe("6");
 });
@@ -660,6 +663,7 @@ test("serves shared MP3 responses, reports listener counts and enforces the rend
   const other = await app.request(`${path}?f=mp3&seed=10`);
   expect(other.status).toBe(200);
   const full = await app.request(`${path}?seed=11`);
+  expectSecurity(full);
   expect(full.status).toBe(503);
   expect(full.headers.get("Retry-After")).toBe("30");
   expect(await full.json()).toMatchObject({ error: { code: "at_capacity" } });
@@ -703,4 +707,186 @@ test("serves Ogg Opus and honors the disabled tier setting", async () => {
   } finally {
     disabled.stopTimers();
   }
+});
+
+test("HTML errors use fixed copy and preserve machine routes and SPA routing", async () => {
+  const headers = { Accept: "text/html", Origin: "https://foreign.example" };
+  async function page(path: string, status: number) {
+    const res = await app.request(path, { headers });
+    expect(res.status).toBe(status);
+    expectSecurity(res);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const body = await res.text();
+    expect(body).toContain(`<h1>${status}</h1>`);
+    expect(body).not.toMatch(/<script|src=|secret-detail|private\.db/);
+  }
+  await page("/.env", 404);
+  await page("/assets/missing.js", 404);
+  for (const path of ["/alexa/unknown", "/stream", "/api/missing"]) {
+    const r = await app.request(path, { headers });
+    expectSecurity(r);
+    expect(await r.json()).toMatchObject({ error: { code: "not_found" } });
+  }
+  const method = await app.request("/stream/id", {
+    headers,
+    method: "OPTIONS",
+  });
+  expect(method.status).toBe(405);
+  expectSecurity(method);
+  const { id } = (await (await post({ seed: 1 })).json()) as { id: string };
+  const fail = spyOn(scenePackage, "upgradeScene").mockImplementation(() => {
+    throw new Error("secret-detail /tmp/private.db");
+  });
+  try {
+    await page(`/s/${id}`, 500);
+    const stream = await app.request(`/stream/${id}`, { headers });
+    expect(stream.status).toBe(500);
+    expectSecurity(stream);
+    expect(await stream.json()).toEqual({
+      error: { code: "internal_error", message: "Internal server error" },
+    });
+    expect(
+      JSON.stringify([...errorLog.mock.calls, ...log.mock.calls]),
+    ).not.toMatch(/secret-detail|private\.db/);
+  } finally {
+    fail.mockRestore();
+  }
+  for (let i = 1; i < 120; i++) await app.request("/api/scenes/missing");
+  await page("/s/missing", 429);
+  await rm(join(webRoot, "index.html"));
+  await page("/client/route", 503);
+});
+
+test("access, upstream failure and stream lifecycle logs omit request material", async () => {
+  const key = "sk-or-private-test",
+    custom = "private-endpoint-key",
+    prompt = "private-rain-prompt";
+  const socketAddress = "192.0.2.34";
+  const headers = {
+    "X-HP": "1",
+    Cookie: "cookie-private",
+    Authorization: "Bearer private-auth",
+    "X-Forwarded-For": "162.158.1.1",
+    "CF-Connecting-IP": "203.0.113.56",
+  };
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  let exchanges = 0,
+    completions = 0,
+    resolutions = 0;
+  app.stopTimers();
+  app = build({
+    alexaEnabled: true,
+    alexaSkillId: "amzn1.ask.skill.test",
+    openrouterApiKey: key,
+    fetch: async (url, init) => {
+      if (url.endsWith("/auth/keys")) exchanges++;
+      else {
+        expect(new Headers(init.headers).get("authorization")).toBe(
+          `Bearer ${key}`,
+        );
+        completions++;
+      }
+      throw new Error(key);
+    },
+    resolveEndpoint: async () => {
+      if (++resolutions > 1) throw new Error(custom);
+      return [{ address: "8.8.8.8", family: 4 }];
+    },
+  });
+  const send = (path: string, body: unknown, cookie = headers.Cookie) =>
+    app.request(
+      path,
+      {
+        method: "POST",
+        headers: { ...headers, Cookie: cookie },
+        body: JSON.stringify(body),
+      },
+      { socketAddress },
+    );
+  try {
+    const { id } = (await (
+      await send("/api/scenes", { scene: { name: prompt } })
+    ).json()) as { id: string };
+    const stream = await app.request(
+      `/stream/${id}.mp3?sig=private-signature`,
+      { headers },
+      { socketAddress },
+    );
+    expect(stream.status).toBe(200);
+    await stream.body?.cancel();
+    for (let i = 0; i < 10; i++)
+      await app.request(
+        "/stream/private-id.mp3",
+        { headers },
+        { socketAddress },
+      );
+    expect(records(log).some((r) => r.event === "rate_limited")).toBe(true);
+    await send("/api/director/timeline", {});
+    await send("/alexa", {});
+    expect((await send("/api/nl", { prompt })).status).toBe(502);
+    expect(
+      (
+        await send("/api/llm/openrouter/exchange", {
+          code: "private-code",
+          verifier: "private-verifier".repeat(4),
+        })
+      ).status,
+    ).toBe(502);
+    const connected = await send("/api/llm/connect", {
+      baseUrl: "https://private-host.test/v1",
+      key: custom,
+      model: "test",
+    });
+    expect(connected.status).toBe(200);
+    const cookie = connected.headers.getSetCookie()[0].split(";")[0];
+    expect(
+      (await send("/api/nl", { prompt }, cookie)).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect([exchanges, completions, resolutions]).toEqual([1, 1, 2]);
+    db.run("DROP TABLE scenes");
+    expect((await send("/api/scenes", { scene: { seed: 3 } })).status).toBe(
+      500,
+    );
+    app.stopTimers();
+    const logs = JSON.stringify([
+      ...log.mock.calls,
+      ...warn.mock.calls,
+      ...errorLog.mock.calls,
+    ]);
+    expect(logs).toContain("stream_stop");
+    for (const sensitive of [
+      key,
+      custom,
+      prompt,
+      socketAddress,
+      headers.Cookie,
+      headers.Authorization,
+      headers["X-Forwarded-For"],
+      headers["CF-Connecting-IP"],
+      "private-code",
+      "private-verifier",
+      "private-host",
+      "private-signature",
+      "private-id",
+      cookie,
+      "Authorization",
+      "Set-Cookie",
+    ])
+      expect(logs).not.toContain(sensitive);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("Bun fallback emits a protected generic error even for a renamed exception", async () => {
+  const { serverError } = await import("./security");
+  const cause = new Error("private-path");
+  cause.name = "privateOverride";
+  const res = serverError(new URL(origin), cause);
+  expectSecurity(res);
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({
+    error: { code: "internal_error", message: "Internal server error" },
+  });
+  expect(records(errorLog)).toEqual([{ event: "error", error: "Error" }]);
 });

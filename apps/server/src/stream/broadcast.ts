@@ -82,7 +82,6 @@ class Broadcast {
   opusListeners = 0;
 
   constructor(
-    private key: string,
     renderer: Promise<StreamRenderer>,
     private clock: Clock,
     private onStop: () => void,
@@ -273,7 +272,7 @@ class Broadcast {
       subscriber.controller.error(cause);
     }
     this.releaseOpus();
-    console.warn(JSON.stringify({ event: "stream_opus_error", key: this.key }));
+    console.warn(JSON.stringify({ event: "stream_opus_error" }));
   }
 
   private releaseOpus() {
@@ -282,17 +281,15 @@ class Broadcast {
     try {
       opus?.encoder.free();
     } catch {
-      console.warn(
-        JSON.stringify({ event: "stream_opus_free_error", key: this.key }),
-      );
+      console.warn(JSON.stringify({ event: "stream_opus_free_error" }));
     }
   }
 
-  private closeSubscriber(subscriber: Subscriber) {
+  private closeSubscriber(subscriber: Subscriber, mp3Tail?: Uint8Array) {
     subscriber.remove();
     try {
-      const tail = subscriber.muxer?.finish();
-      if (tail) subscriber.controller.enqueue(tail);
+      const tail = subscriber.muxer ? subscriber.muxer.finish() : mp3Tail;
+      if (tail?.length) subscriber.controller.enqueue(tail);
       subscriber.controller.close();
     } catch (cause) {
       subscriber.controller.error(cause);
@@ -310,7 +307,6 @@ class Broadcast {
       console.info(
         JSON.stringify({
           event: "stream_backpressure",
-          key: this.key,
           dropped: this.dropped,
         }),
       );
@@ -324,13 +320,14 @@ class Broadcast {
     this.cancelTimer = undefined;
     const renderer = this.renderer;
     this.renderer = undefined;
+    let tail: Uint8Array | undefined;
     try {
-      const tail = renderer?.close();
-      if (tail?.length && this.subscribers.size) this.publishMp3(tail);
+      tail = renderer?.close();
     } catch {
       reason = "encoder_close_error";
     }
-    for (const subscriber of this.subscribers) this.closeSubscriber(subscriber);
+    for (const subscriber of this.subscribers)
+      this.closeSubscriber(subscriber, tail);
     this.releaseOpus();
     this.mp3Ring = undefined;
     this.mp3RingBytes = 0;
@@ -338,7 +335,6 @@ class Broadcast {
     console.info(
       JSON.stringify({
         event: "stream_stop",
-        key: this.key,
         reason,
         dropped: this.dropped,
       }),
@@ -436,7 +432,6 @@ export class BroadcastRegistry {
       }
       const makeRenderer = this.options.renderer ?? createRenderer;
       broadcast = new Broadcast(
-        key,
         makeRenderer(
           scene,
           seed,

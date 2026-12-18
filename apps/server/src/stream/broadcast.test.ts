@@ -215,15 +215,17 @@ test("failed and interrupted initialization release reservations and resources",
   expect(f.timers.size).toBe(0);
 });
 
-test("shutdown delivers the encoder tail before closing connected readers", async () => {
+test("shutdown delivers the encoder tail before closing a reader exactly at its backlog limit", async () => {
   const f = fixture({
     renderer: async () => ({
-      render: () => new Uint8Array(),
+      render: () => new Uint8Array(12800),
       close: () => Uint8Array.of(42),
     }),
   });
   const reader = (await f.registry.subscribe(request)).getReader();
   f.registry.stop();
+  for (let i = 0; i < 10; i++)
+    expect((await reader.read()).value?.length).toBe(12800);
   expect((await reader.read()).value).toEqual(Uint8Array.of(42));
   expect((await reader.read()).done).toBe(true);
   expect(f.timers.size).toBe(0);

@@ -122,7 +122,12 @@ test("the Bun server exits nonzero before listening when SQLite is corrupt", asy
     const result = Bun.spawn(
       [process.execPath, join(import.meta.dir, "server.ts")],
       {
-        env: { ...process.env, NODE_ENV: "test", DATA_DIR: directory },
+        env: {
+          ...process.env,
+          NODE_ENV: "test",
+          DATA_DIR: directory,
+          SECRET: Buffer.alloc(32).toString("base64"),
+        },
         stdout: "pipe",
         stderr: "pipe",
       },
@@ -134,7 +139,7 @@ test("the Bun server exits nonzero before listening when SQLite is corrupt", asy
     ]);
     expect(exit).toBe(1);
     expect(stdout).not.toContain("listening");
-    expect(stderr).toContain("SQLite integrity check failed");
+    expect(JSON.parse(stderr)).toEqual({ event: "error", error: "Error" });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

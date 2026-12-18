@@ -43,3 +43,15 @@ jobs:
         run: |
           docker rm -f hold-please-ci || true
           docker volume rm hold-please-ci-data || true
+
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun audit --audit-level=high
+        env:
+          BUN_CONFIG_REGISTRY: https://registry.npmjs.org
