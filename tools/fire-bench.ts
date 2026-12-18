@@ -1,6 +1,10 @@
 // Q2 fire component, shell, and mixer thread CPU relative to this run's rainUnit.
 import { hash, Rng } from "../packages/engine/src/dsp/rng";
-import { createBuses, createDrive } from "../packages/engine/src/fire/drive";
+import {
+  createBuses,
+  createDrive,
+  DIRECTOR_KINDS,
+} from "../packages/engine/src/fire/drive";
 import { FireEventRing } from "../packages/engine/src/fire/events";
 import { FIRE_BASE } from "../packages/engine/src/fire/ids";
 import {
@@ -77,9 +81,39 @@ function component(spec: FireComponentSpec, forceOpen: boolean, roar = 1) {
     drive.p.burn.hiss = 0;
     drive.p.fuel.moisture = 0;
   }
+  const busyFoley = forceOpen && spec.id === "foley";
+  if (busyFoley) {
+    Object.assign(drive.p.foley, {
+      poker: 0.5,
+      kettle: 0.5,
+      clock: 0.5,
+      purr: 0.5,
+      night: 0.5,
+    });
+    const e = drive.events;
+    e.kind.set(
+      (["poker", "steam", "kettle", "purr"] as const).map((kind) =>
+        DIRECTOR_KINDS.indexOf(kind),
+      ),
+    );
+    e.at.set([0, 5, 11, 17]);
+    e.a.set([0, 0, 0.01, 30]);
+    e.b[2] = 0.01;
+    e.c[2] = 3;
+    e.cool[2] = 30;
+  }
   const buses = createBuses();
   // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
   return () => {
+    if (busyFoley) {
+      // Keep impact and steam tails overlapping the whistle, cooling bubbles, and purr.
+      drive.events.count =
+        drive.frame % (BLOCK * 8192) === 0
+          ? 4
+          : drive.frame % (BLOCK * 64) === 0
+            ? 2
+            : 0;
+    }
     item.block(drive);
     if (forceOpen) item.gate.target = 1;
     if (item.gate.active) {
@@ -110,6 +144,9 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     for (const spec of FIRE_COMPONENTS)
       components[spec.id] = report(timed(component(spec, true), blocks * 4));
     // Both gate timings use the identical dispatcher with an actual bed controlled by roar.
+    const foley = FIRE_COMPONENTS.find((spec) => spec.id === "foley");
+    if (!foley) throw new Error("Missing registered foley");
+    const closedFoley = timed(component(foley, false), blocks * 16);
     const closed = timed(component(bed, false, 0), blocks * 16);
     const open = timed(component(bed, false, 1), blocks * 16);
     const medianPreset = Object.keys(perPreset).sort(
@@ -120,6 +157,7 @@ export function fireBench(runs = 3, rainSeconds = 20) {
       shell: report(timed(shell([]), blocks * 4)),
       shellAndBed: report(timed(shell(FIRE_COMPONENTS), blocks)),
       components,
+      closedFoleyFraction: closedFoley / components.foley.nsPerSample,
       closedBed: report(closed),
       openBed: report(open),
       closedFraction: closed / open,
@@ -143,6 +181,10 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     foley: [costs(["foley"]), 0.1],
     fireOnly: [median(results.map((r) => r.fireOnly.rainUnits)), 1],
     layered: [median(results.map((r) => r.layered.rainUnits)), 2],
+    closedFoleyFraction: [
+      median(results.map((r) => r.closedFoleyFraction)),
+      0.01,
+    ],
     closedFraction: [median(results.map((r) => r.closedFraction)), 0.01],
   };
   const checks = Object.fromEntries(
