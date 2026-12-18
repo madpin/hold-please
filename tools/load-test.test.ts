@@ -199,7 +199,7 @@ test("supplied scenes are costed from the scene itself", () => {
   const both = classifyScene(mixFor("rain+fire", 2));
   expect(both.kind).toBe("rain+fire");
   expect(both.renderCost).toBe(kindCost("rain+fire"));
-  const muted = mixFor("rain+fire", 3);
+  const muted = structuredClone(mixFor("rain+fire", 3));
   for (const layer of muted.layers)
     if (layer.type === "rain") layer.mute = true;
   expect(classifyScene(muted)).toEqual({
