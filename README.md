@@ -247,4 +247,4 @@ CI runs lint, typecheck, test and a Docker build with a smoke test on every pull
 
 ## Licence
 
-[MIT](LICENSE). MP3 output is encoded with LAME (LGPL) through `wasm-media-encoders`, and Opus with libopus (BSD-3-Clause); both are linked as npm dependencies, not copied into this repository. The app ships no fonts, images or audio samples: its art is SVG and GLSL written in this repository.
+[MIT](LICENSE). MP3 output is encoded with LAME (LGPL) through `wasm-media-encoders`, and Opus with libopus (BSD-3-Clause); both are linked as npm dependencies, not copied into this repository. Notices for everything bundled are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The app ships no fonts, images or audio samples: its art is SVG and GLSL written in this repository.

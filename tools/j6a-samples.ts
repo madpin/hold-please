@@ -1,6 +1,6 @@
 // Storm profile listening samples and minute-by-minute measurements.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   Engine,
   type EngineEvent,
@@ -14,9 +14,7 @@ import {
   type TimelineChunk,
 } from "../packages/scene/src/index";
 
-const dir = process.env.NAMELESS_PROJECT_OUT
-  ? join(process.env.NAMELESS_PROJECT_OUT, "hold-please-audio", "J6a")
-  : resolve(import.meta.dir, "../../hold-please-audio-J6a");
+const dir = join(process.env.HP_OUT_DIR ?? ".out", "hold-please-audio", "J6a");
 const profiles = [
   "static",
   "building",

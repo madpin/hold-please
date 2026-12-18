@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Scene } from "../packages/scene/src/model";
 
 const defaults = {
-  base: "https://hold-please.madpin.dev",
+  base: "http://localhost:3000",
   out: "load-test.md",
   label: "load test",
   duration: 60,

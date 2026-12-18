@@ -1,6 +1,5 @@
 // Stereo listening samples and reference measurements for the wind, listeners and acoustic spaces.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { surfaces } from "../packages/engine/src/drops/physics";
 import {
@@ -19,9 +18,7 @@ import { indoorWindowLevel, responseErrors } from "./environment-analysis";
 import { benchmarkFullScene, componentTimings } from "./j4c-benchmark";
 import { measureReverb } from "./reverb-analysis";
 
-const root =
-  process.env.NAMELESS_PROJECT_OUT ??
-  join(homedir(), ".nameless/workspace/by-project/hold-please");
+const root = process.env.HP_OUT_DIR ?? ".out";
 const dir = join(root, "hold-please-audio", "J4c");
 mkdirSync(dir, { recursive: true });
 const rate = 48000;
