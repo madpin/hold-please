@@ -69,9 +69,36 @@ export class ThunderBus {
   constructor(
     private readonly rate: number,
     private readonly mono: boolean,
+    voices = 19,
   ) {
-    this.free = Array.from({ length: 19 }, () => new ThunderVoice(rate));
+    this.free = Array.from({ length: voices }, () => new ThunderVoice(rate));
     this.strike = strikeResult(this.free[0].plan);
+  }
+  static warmup(rate: number, mono: boolean) {
+    const scratch = new ThunderBus(rate, mono, 1);
+    scratch.trigger(
+      { u: 0, z: 0, beta: 1, bearing: 0.25, strokes: 1, seed: 1 },
+      {
+        thunder: {
+          rate: 1,
+          distance: 0.5,
+          spread: 0,
+          power: 1,
+          roll: 1,
+          delayMode: "realistic",
+        },
+        env: { temperature: 15 },
+        rain: { intensity: 0.5 },
+      },
+      0,
+      1,
+      [],
+      0,
+    );
+    // Skip the propagation delay and exercise the crack and roll on scratch buffers.
+    const onset = scratch.pending[0].onset;
+    scratch.render(0, 0, 1, 1);
+    for (let i = 0; i < 8; i++) scratch.render(onset + 128 * i, 0, 128, 1);
   }
   trigger(
     candidate: LightningCandidate,

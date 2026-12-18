@@ -54,6 +54,8 @@ export interface EngineOptions {
   seed: number;
   solo?: Solo | "wind";
   quality?: 0 | 1 | 2;
+  /** Disable scratch thunder warm-up for cold-start comparisons. */
+  warmup?: boolean;
 }
 
 export type EngineEvent =
@@ -281,6 +283,7 @@ export class Engine {
     seed,
     startSec = 0,
     quality = 2,
+    warmup = true,
     solo,
   }: EngineOptions) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
@@ -301,6 +304,7 @@ export class Engine {
       solo === "wind" ? undefined : solo,
       this.events,
     );
+    if (warmup && solo !== "wind") ThunderBus.warmup(sampleRate, quality === 0);
     this.thunder = new ThunderBus(sampleRate, quality === 0);
     this.mid = new RainChannel(
       sampleRate,
