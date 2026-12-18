@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { thunderRangeKm } from "@hold-please/scene";
 import {
+  clampRangeKey,
   formatKm,
   kmToPosition,
   nextRate,
@@ -16,6 +17,15 @@ import {
   thunderRangePositions,
   thunderRangeText,
 } from "./units";
+
+test("range slider keys clamp each thumb to the minimum gap", () => {
+  expect(clampRangeKey([11, 999], 0, "End", false)).toEqual([862, 999]);
+  expect(clampRangeKey([11, 999], 1, "Home", false)).toEqual([11, 148]);
+  expect(clampRangeKey([11, 999], 0, "PageUp", false)).toEqual([21, 999]);
+  expect(clampRangeKey([11, 999], 1, "PageUp", false)).toEqual([11, 1000]);
+  expect(clampRangeKey([11, 999], 0, "ArrowRight", true)).toEqual([21, 999]);
+  expect(clampRangeKey([11, 999], 0, "ArrowRight", false)).toBeNull();
+});
 
 test("rate labels agree with their displayed precision", () => {
   expect(quantity(0.99, "strikes/min", 1)).toBe("1 strike/min");
