@@ -85,6 +85,7 @@ let localCalls: unknown[][];
 let requests: { url: string; options?: RequestInit }[];
 let probeStatus: number;
 let saveStatus: number;
+let pendingSave: Promise<Response> | undefined;
 let elapsedMs: number;
 const globals = new Map<string, PropertyDescriptor | undefined>();
 function globalValue(name: string, value: unknown) {
@@ -99,6 +100,7 @@ beforeEach(async () => {
   requests = [];
   probeStatus = 200;
   saveStatus = 200;
+  pendingSave = undefined;
   elapsedMs = 0;
   globalValue("performance", { now: () => elapsedMs });
   playbackState = "";
@@ -133,6 +135,7 @@ beforeEach(async () => {
   globalValue("fetch", async (url: string, options?: RequestInit) => {
     requests.push({ url, options });
     if (url === "/api/scenes") {
+      if (pendingSave) return pendingSave;
       if (!saveStatus) throw new Error("offline");
       return Response.json({ id: "saved" }, { status: saveStatus });
     }
@@ -187,6 +190,21 @@ test("hands off on playing and returns at the stream position", async () => {
   await output.toggle();
   expect(localCalls.at(-1)).toEqual(["resume", 45.2, true]);
   expect(audio.src).toBe("");
+});
+
+test("ignores a scene save that completes after cancelling", async () => {
+  let complete: (response: Response) => void = () => {};
+  pendingSave = new Promise((resolve) => {
+    complete = resolve;
+  });
+  const start = output.toggle();
+  expect(player.getState().background).toBe("connecting");
+  await output.toggle();
+  complete(Response.json({ id: "saved" }));
+  await start;
+  expect(requests[0].options?.signal?.aborted).toBe(true);
+  expect(audio.urls).toEqual([]);
+  expect(player.getState().background).toBe("local");
 });
 
 test("shows capacity and keeps playing locally", async () => {

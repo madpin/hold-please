@@ -60,8 +60,8 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
         this.tier = data.tier ?? this.tier;
         this.engine = this.makeEngine();
         this.scheduler = new StrikeScheduler(this.scene.seed);
-        for (const chunk of (data.chunks ?? [data.chunk]) as TimelineChunk[])
-          this.scheduler.push(chunk, this.engine, this.sceneOffset);
+        if (data.chunk)
+          this.scheduler.push(data.chunk, this.engine, this.sceneOffset);
         this.ready = false;
       }
       if (data.type === "scene" || data.type === "params") {

@@ -1,6 +1,6 @@
 // Gesture-owned audio graph, transport and visual synchronization.
 import type { EngineEvent } from "@hold-please/engine";
-import { directorSlice } from "@hold-please/scene";
+import type { Scene } from "@hold-please/scene";
 import { player } from "../state/store";
 import type { RainGlass } from "../visuals/renderer";
 import { scheduleFlash } from "../visuals/schedule";
@@ -9,7 +9,11 @@ import { mediaSession } from "./mediaSession";
 import { automate, hold } from "./outputGain";
 import { RemoteTimeline } from "./RemoteTimeline";
 import { sleep } from "./sleep";
-import { LocalTimeline, TimelinePlayback } from "./timeline";
+import {
+  LocalTimeline,
+  TimelinePlayback,
+  type TimelineSource,
+} from "./timeline";
 import { bead } from "./timing";
 import url from "./worklet?worker&url";
 
@@ -105,6 +109,42 @@ function metadata() {
   if (!background.active)
     mediaSession(s.scene.name, s.playing, play, pause, pause);
 }
+function createTimeline(
+  scene: Scene,
+  source: TimelineSource = new LocalTimeline(),
+) {
+  const playback = new TimelinePlayback(
+    scene,
+    source,
+    (chunk, restart) => {
+      if (timeline !== playback) return;
+      probe.timelineLoads++;
+      if (!restart) {
+        node?.port.postMessage({ type: "timeline", chunk });
+        return;
+      }
+      const send = () =>
+        node?.port.postMessage({
+          type: "restart",
+          scene: { ...player.getState().scene, seed: chunk.seed },
+          chunk,
+        });
+      if (ctx?.state !== "running") return send();
+      hold(gain.gain, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.03);
+      setTimeout(() => {
+        if (timeline !== playback) return;
+        send();
+        envelope(0.08);
+      }, 40);
+    },
+    (time) => {
+      if (timeline === playback)
+        node?.port.postMessage({ type: "dropAfter", time });
+    },
+  );
+  return playback;
+}
 export async function play() {
   if (background.active) return background.play();
   if (busy || player.getState().playing) return;
@@ -115,30 +155,9 @@ export async function play() {
     if (!node) {
       await ctx.audioWorklet.addModule(url);
       const scene = player.getState().scene;
-      const playback = new TimelinePlayback(
+      const playback = createTimeline(
         scene,
         remoteTimeline ? new RemoteTimeline() : new LocalTimeline(),
-        (chunk, restart) => {
-          probe.timelineLoads++;
-          if (!restart) {
-            node?.port.postMessage({ type: "timeline", chunk });
-            return;
-          }
-          const send = () =>
-            node?.port.postMessage({
-              type: "restart",
-              scene: { ...player.getState().scene, seed: chunk.seed },
-              chunk,
-            });
-          if (ctx?.state !== "running") return send();
-          hold(gain.gain, ctx.currentTime);
-          gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.03);
-          setTimeout(() => {
-            send();
-            envelope(0.08);
-          }, 40);
-        },
-        (time) => node?.port.postMessage({ type: "dropAfter", time }),
       );
       const chunk = await playback.initialChunk();
       probe.timelineLoads++;
@@ -280,20 +299,16 @@ const background = new BackgroundOutput({
     busy = true;
     try {
       const scene = player.getState().scene;
-      const source = new LocalTimeline();
-      const from = Math.floor(position / 300) * 300;
-      const chunks = [source.load(directorSlice(scene), from)];
-      if (position >= from + 240)
-        chunks.push(source.load(directorSlice(scene), from + 300));
+      timeline = createTimeline(scene);
+      hold(gain.gain, ctx.currentTime);
+      gain.gain.setValueAtTime(0, ctx.currentTime);
       node.port.postMessage({
         type: "restart",
         scene,
-        chunks,
         position,
         tier: preferredTier(),
       });
-      hold(gain.gain, ctx.currentTime);
-      gain.gain.setValueAtTime(0, ctx.currentTime);
+      timeline.advance(position, scene.seed);
       if (playing) {
         await ctx.resume();
         setSleepRemaining(seconds);

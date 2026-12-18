@@ -94,7 +94,6 @@ export class StreamPlayer {
   constructor(
     private readonly audio: StreamAudio,
     private readonly callbacks: Callbacks,
-    private readonly probe = fetch,
   ) {
     const switchToMP3 = () => {
       if (this.active && this.format === "opus") {
@@ -192,7 +191,7 @@ export class StreamPlayer {
       checking = true;
       let code: number | undefined;
       try {
-        const response = await this.probe(url, {
+        const response = await fetch(url, {
           signal: controller.signal,
           cache: "no-store",
         });

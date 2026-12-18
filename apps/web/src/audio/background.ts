@@ -64,7 +64,8 @@ export class BackgroundOutput {
     this.saving = controller;
     player.setState({ background: "connecting", streamNotice: "" });
     const timeout = setTimeout(() => {
-      this.show("Could not reach the server. Try again.");
+      if (!controller.signal.aborted)
+        this.show("Could not reach the server. Try again.");
     }, 8000);
     try {
       this.prepare();
