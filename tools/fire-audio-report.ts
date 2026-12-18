@@ -1,17 +1,14 @@
 // Fireplace audio measurements and listening excerpts for the F8 calibration report.
+
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { sceneEvents } from "../apps/server/src/stream/events";
 import { LIMITER_KNEE } from "../packages/engine/src/gain-staging";
 import { Engine, writeWav } from "../packages/engine/src/index";
 import {
-  director,
-  directorSlice,
   FIRE_PRESETS,
-  fireDirector,
-  fireSlice,
   MIX_PRESETS,
   type Mix,
-  splitMix,
 } from "../packages/scene/src/index";
 import {
   loudnessStats,
@@ -19,21 +16,17 @@ import {
   shortTermLoudness,
   slidingMeans,
 } from "../tests/audio/loudness";
+import { presetCpuBench } from "./fire-bench";
 
 const rate = 48000;
 function measure(mix: Mix, seconds: number, wav?: string) {
   const engine = new Engine({ sampleRate: rate, seed: mix.seed, quality: 2 });
   engine.setMix(mix, 0);
-  const scene = splitMix(mix);
-  if (scene.layers.rain)
-    engine.pushTimeline(director(directorSlice(scene.base), 0, 300));
-  if (scene.layers.fire)
-    engine.pushFireTimeline(
-      fireDirector(fireSlice(mix.seed, scene.layers.fire.params), 0, 300),
-    );
+  const timeline = sceneEvents(mix, 0);
   const left = new Float32Array(seconds * rate),
     right = new Float32Array(left.length);
   for (let at = 0; at < left.length; at += 128) {
+    if (at % rate === 0) timeline.feed(at / rate, at / rate + 1, engine);
     const n = Math.min(128, left.length - at);
     engine.render(left.subarray(at, at + n), right.subarray(at, at + n), n);
   }
@@ -161,7 +154,7 @@ function measureLevels(out: string) {
       for (const mode of ["steady", "tended"] as const) {
         const copy = structuredClone(preset);
         const fire = copy.layers.find((l) => l.type === "fire");
-        if (!fire) throw new Error(id);
+        if (fire?.type !== "fire") throw new Error(id);
         const reuse = mode === "steady" && fire.params.life.mode === mode;
         fire.params.life.mode = mode;
         const stats = reuse
@@ -212,11 +205,263 @@ function option(name: string, fallback: string) {
     throw new Error(`${name} requires a value`);
   return Bun.argv[i + 1];
 }
+const runs = Number(option("--runs", "3"));
+if (!Number.isSafeInteger(runs) || runs < 1)
+  throw new Error("--runs requires a positive integer");
 const out = option("--out", process.env.HP_OUT_DIR ?? ".out");
 mkdirSync(join(out, "wavs"), { recursive: true });
+function jsonNumber(_: string, value: unknown) {
+  return typeof value === "number" && !Number.isFinite(value)
+    ? String(value)
+    : value;
+}
 const save = (name: string, data: unknown) =>
   writeFileSync(
     join(out, `${name}.json`),
-    `${JSON.stringify(data, null, 2)}\n`,
+    `${JSON.stringify(data, jsonNumber, 2)}\n`,
   );
-if (!Bun.argv.includes("--reuse-levels")) save("levels", measureLevels(out));
+if (!Bun.argv.includes("--reuse-measurements"))
+  save("levels", measureLevels(out));
+if (Bun.argv.includes("--levels-only")) process.exit(0);
+
+function display(value: unknown): string {
+  if (typeof value === "number")
+    return value.toLocaleString("en-US", {
+      useGrouping: false,
+      maximumFractionDigits: 5,
+    });
+  if (typeof value === "object" && value !== null)
+    return JSON.stringify(value, (_, v) =>
+      typeof v === "number" ? Number(v.toPrecision(6)) : v,
+    );
+  return String(value ?? "—");
+}
+function table(headers: string[], rows: unknown[][]) {
+  const cells = (row: unknown[]) =>
+    `| ${row.map((x) => display(x).replaceAll("|", "\\|").replaceAll("\n", " ")).join(" | ")} |`;
+  return [
+    cells(headers),
+    cells(headers.map(() => "---")),
+    ...rows.map(cells),
+  ].join("\n");
+}
+function section(name: string, body: string) {
+  return `## ${name}\n\n${body}\n`;
+}
+const reuse = Bun.argv.includes("--reuse-measurements");
+async function measurements<T>(
+  name: string,
+  run: () => Promise<T> | T,
+): Promise<T> {
+  if (reuse) return (await Bun.file(join(out, `${name}.json`)).json()) as T;
+  const data = await run();
+  save(name, data);
+  return data;
+}
+const cpu = await measurements("cpu", () => presetCpuBench(runs));
+if (cpu.runs.length !== runs)
+  throw new Error("CPU evidence run count differs from --runs");
+const archetypes = await measurements("archetypes", async () =>
+  (await import("./fire-metrics")).runFireArchetypeReport(),
+);
+const levels = (await Bun.file(join(out, "levels.json")).json()) as ReturnType<
+  typeof measureLevels
+>;
+if (!reuse) {
+  const tests = ["smoke", "sweep", "pair-trim"].map(
+    (id) => `tests/audio/fire-${id}.test.ts`,
+  );
+  const result = Bun.spawnSync([process.execPath, "test", ...tests], {
+    cwd: join(import.meta.dir, ".."),
+    env: { ...process.env, HP_FIRE_GATE_REPORT: resolve(out) },
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (result.exitCode !== 0) throw new Error("Audio regression gate failed");
+}
+const readGate = (name: string) => Bun.file(join(out, `${name}.json`)).json();
+const smoke = await readGate("smoke"),
+  sweep = await readGate("sweep"),
+  pair = await readGate("pair");
+const failures: Finding[] = [...levels.failures];
+for (const [id, check] of Object.entries(cpu.checks)) {
+  if (!check.pass)
+    failures.push({
+      id,
+      check: "CPU budget",
+      value: check.actual,
+      limit: `${id.startsWith("closed/") ? "<" : "≤"} ${check.limit}`,
+    });
+}
+for (const row of archetypes.results) {
+  if (row.pass === false)
+    failures.push({
+      id: `${row.preset} (${row.domain})`,
+      check: row.check,
+      value: row.value,
+      limit: row.expected ?? "",
+    });
+}
+for (const scene of smoke.scenes)
+  for (const entry of scene.findings)
+    failures.push({
+      id: scene.id,
+      check: `smoke ${entry.check}`,
+      value: entry.measured,
+      limit: entry.limit,
+    });
+for (const entry of sweep.findings)
+  failures.push({
+    id: `sweep at ${entry.second} s`,
+    check: entry.check,
+    value: entry.measured,
+    limit: entry.limit,
+  });
+const audioSeconds =
+  smoke.seconds *
+  smoke.scenes.reduce(
+    (n: number, s: { pairedFireMedian?: number }) =>
+      n + (s.pairedFireMedian === undefined ? 1 : 2),
+    0,
+  );
+const speed = {
+  secondsPerPreset: smoke.seconds,
+  audioSeconds,
+  elapsedSeconds: smoke.elapsedMs / 1000,
+  realtimeMultiple: (audioSeconds * 1000) / smoke.elapsedMs,
+  estimatedUbuntuSecondsAt3x: (smoke.elapsedMs * 3) / 1000,
+};
+const method =
+  "48 kHz stereo, quality 2, 128 frames, preset seed and director timelines. Level percentiles use the rain fixture convention (3 s sliding means of 400 ms K-weighted LUFS, 100 ms hop, initial 3 s skipped). Peaks include startup. The inter-sample peak is a 4× cubic interpolation estimate. Limiter engagement counts channel samples above the limiter knee. Isolated layers retain their preset gains and paired trim. The fire target is −20 LUFS and the rain reference is the same directed rain scene at unity gain.";
+const documents = [
+  "# F8a fireplace audio measurements\n",
+  method,
+  section(
+    "Preset levels",
+    table(
+      [
+        "Preset / variant",
+        "Seconds",
+        "Median LUFS",
+        "p5",
+        "p95",
+        "Peak dBFS",
+        "4× estimate dBFS",
+        "Limiter %",
+      ],
+      Object.entries(levels.levels).map(([id, r]) => [
+        id,
+        r.seconds,
+        r.median,
+        r.p5,
+        r.p95,
+        r.samplePeak,
+        r.truePeakEstimate,
+        r.limiterPercent,
+      ]),
+    ),
+  ),
+  section(
+    "Loudness comparisons",
+    table(
+      ["Scene", "Check", "Measured", "Limit"],
+      levels.comparisons.map((r) => [r.id, r.check, r.value, r.limit]),
+    ),
+  ),
+  section(
+    "CPU",
+    `${cpu.method}\n\n${display(cpu.machine)}\n\nRain reference in ms thread CPU per rendered second: ${cpu.runs.map((r) => display(r.rainUnit)).join(", ")}. Each cell gives ns/sample and rainUnits. Component probes are isolated and totals measure the engine.\n\n${table(
+      ["Scene", "Metric", ...cpu.runs.map((_, i) => `Run ${i + 1}`)],
+      Object.entries(cpu.runs[0].rows).flatMap(([scene, metrics]) =>
+        Object.keys(metrics).map((metric) => [
+          scene,
+          metric,
+          ...cpu.runs.map((run) => {
+            const r = run.rows[scene][metric];
+            return `${display(r.nsPerSample)} / ${display(r.rainUnits)}`;
+          }),
+        ]),
+      ),
+    )}`,
+  ),
+  section(
+    "CPU budget checks",
+    table(
+      ["Probe", "Median or aggregate", "Cap", "Pass"],
+      Object.entries(cpu.checks).map(([id, c]) => [
+        id,
+        c.actual,
+        c.limit,
+        c.pass,
+      ]),
+    ),
+  ),
+  section(
+    "MP3 at 128 kbps",
+    `The stream encoder is bundled with the frozen Bun install. The test job and Dockerfile do not provision ffmpeg. The decoder is probed at runtime and its absence skips the codec checks. Codec failures are F10 findings.\n\n${table(
+      ["Scene", "Check", "Measured", "Limit", "Pass"],
+      archetypes.results
+        .filter((r) => r.domain === "codec")
+        .map((r) => [r.preset, r.check, r.value, r.expected, r.pass]),
+    )}`,
+  ),
+  section(
+    "Section 8 and MP3",
+    `${display(archetypes.codec)}\n\n${display(archetypes.mapping)}\n\n${archetypes.limitations.join("\n\n")}\n\n${table(
+      ["Scene", "Domain", "Check", "Measured", "Expected", "Pass"],
+      archetypes.results.map((r) => [
+        r.preset,
+        r.domain,
+        r.check,
+        r.value,
+        r.expected,
+        r.pass,
+      ]),
+    )}`,
+  ),
+  section(
+    "CI smoke and sweep",
+    `Smoke: ${smoke.seconds} s per scene, ${display(smoke.elapsedMs / 1000)} s elapsed locally for ${audioSeconds} s of audio (${display(speed.realtimeMultiple)}× real time including metering). A 3× slower runner would take ${display(speed.estimatedUbuntuSecondsAt3x)} s against the 90 s file budget. Nightly uses HP_FIRE_SMOKE_SEC=60.\n\nSweep: ${display(sweep)}`,
+  ),
+  section(
+    "Pair trim",
+    `${table(
+      [
+        "Layer",
+        "Paired dB",
+        "Release envelope dB (100 ms windows)",
+        "Max envelope error dB",
+      ],
+      ["rain", "fire"].map((id) => [
+        id,
+        pair[id].pairedDb,
+        pair[id].envelopeDb,
+        pair[id].maxErrorDb,
+      ]),
+    )}\n\nMuting fire: max residual ${display(pair.mute.maxResidual)}, settled rain sample delta ${display(pair.mute.maxDelta)}.`,
+  ),
+  section(
+    "Prior isolated measurements",
+    "F3 measured the bonfire bed at 0.3 m at −0.54 dBFS against < −1 dBFS. The shared room return measured 6.13 dB prominence at 134.8 Hz at default distance and 7.70 dB at 38.1 Hz at 10 and 30 m against a target of approximately 6 dB. These component measurements use different conditions from the preset smoke gate.",
+  ),
+  section(
+    "Calibration findings",
+    table(
+      ["Scene", "Check", "Measured", "Limit"],
+      failures.map((r) => [r.id, r.check, r.value, r.limit]),
+    ),
+  ),
+  "Listening gate (async, does not block merge): compare hearth and campfire attacks, gas hiss and electric repetition, then mute fire in hearth-rain and listen for a rain-level step.\n",
+];
+save("report", {
+  method,
+  speed,
+  cpu,
+  loudness: levels,
+  archetypes,
+  smoke,
+  sweep,
+  pair,
+  failures,
+});
+writeFileSync(join(out, "report.md"), documents.join("\n"));
