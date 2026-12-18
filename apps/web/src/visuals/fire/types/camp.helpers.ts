@@ -1,5 +1,4 @@
 import { program, target } from "../flame";
-import { passes } from "../particles";
 import { flameLight } from "../rooms/living";
 import type { CreatePass, Frame, Housing } from "../types";
 
@@ -114,27 +113,75 @@ const ledColors = {
 } as const;
 
 const particles: CreatePass = (gl, sources) => {
-  const create = passes.particles;
-  if (!create) throw Error("Outdoor spark pass unavailable");
-  const pass = create(gl, sources);
+  const fragment = sources["embers-camp"];
+  const shader = program(
+    gl,
+    fragment.replace(
+      "#version 300 es",
+      "#version 300 es\n#define EMBER_VERTEX",
+    ),
+    fragment,
+  );
+  const output = target(gl);
   return {
-    ...pass,
     draw(frame) {
+      frame.textures.delete("particles");
+      if (!shader.use()) return;
       const { x, y, scale } = composition(frame);
-      const { surround } = frame.housing;
-      const chimney = surround === "chiminea";
-      const pit = surround === "pit";
-      const lift = chimney ? 0.64 : pit ? 0.088 : 0.1;
-      const yScale = Math.min(frame.width, frame.height) / frame.height;
-      pass.draw({
-        ...frame,
-        housing: { ...frame.housing, light: [x, y + lift * scale * yScale, 0] },
-        uniforms: {
-          ...frame.uniforms,
-          projection: scale * (chimney ? 0.38 : pit ? 0.67 : 1.28),
-          sparks: frame.uniforms.sparks * (chimney ? 0.48 : pit ? 0.65 : 1.3),
-        },
-      });
+      const { width, height, housing, tier, uniforms, reducedMotion } = frame;
+      const { burn, sparks, gust } = uniforms;
+      if (sparks <= 0 || burn <= 0) return;
+      const style =
+        housing.surround === "chiminea"
+          ? 3
+          : housing.surround === "pit"
+            ? 2
+            : 1;
+      const lift = style === 3 ? 0.648 : style === 2 ? 0.135 : 0.15;
+      const localTime = ((frame.time % 100) + 100) % 100;
+      const burst = frame.events.reduce(
+        (sum, event) =>
+          sum + event.amp * Math.exp(-3 * (frame.time - event.at)),
+        0,
+      );
+      const base = style === 3 ? 22 : style === 2 ? 40 : 102;
+      const count = reducedMotion
+        ? 14
+        : tier === 2
+          ? base
+          : Math.ceil(base * 0.63);
+      output.bind(width, height);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const loc = shader.loc;
+      gl.uniform2f(loc("viewport"), width, height);
+      gl.uniform2f(
+        loc("source"),
+        x,
+        y + (lift * scale * Math.min(width, height)) / height,
+      );
+      gl.uniform1f(loc("zoom"), scale);
+      gl.uniform1f(loc("seed"), (frame.seed >>> 0) % 997);
+      gl.uniform1f(loc("time"), localTime);
+      gl.uniform1f(loc("burn"), burn);
+      gl.uniform1f(loc("gust"), gust);
+      gl.uniform1f(
+        loc("activity"),
+        Math.min(1, sparks * Math.sqrt(burn) * 2.45 + burst * 0.22),
+      );
+      gl.uniform1f(loc("burst"), burst);
+      gl.uniform1i(loc("style"), style);
+      gl.uniform1i(loc("reduced"), Number(reducedMotion));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+      gl.disable(gl.BLEND);
+      frame.textures.set("particles", output.texture);
+    },
+    destroy() {
+      shader.destroy();
+      output.destroy();
     },
   };
 };

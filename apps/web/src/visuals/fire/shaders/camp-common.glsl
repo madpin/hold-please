@@ -37,7 +37,7 @@ float lightPower() {
 }
 vec2 localPoint(vec2 coords) { return (coords-origin)*aspect/zoom; }
 
-vec4 timber(vec2 p, vec2 a, vec2 b, float radius, float id, float power) {
+vec4 timber(vec2 p, vec2 a, vec2 b, float radius, float id, float power, bool emberLit) {
     vec2 axis=normalize(b-a);
     vec2 d=p-a;
     float x=dot(d,axis), y=dot(d,vec2(-axis.y,axis.x));
@@ -47,20 +47,39 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float radius, float id, float power) {
     float cut=ellipse(q,vec2(r*.51,r));
     float shape=min(cut,box(q-vec2(l*.5,0),vec2(l*.49,r),r*.43));
     if (shape>.004) return vec4(0);
-    float bark=grain(vec2(x*36.,y*232.)+id*8.);
-    float groove=noise(vec2(x*14.+id,y*284.+2.8*noise(vec2(x*17.,id))));
-    float fissure=smoothstep(.54,.77,.62*bark+.38*groove);
+    float bark=grain(vec2(x*27.,y*190.)+id*8.);
+    float twist=grain(vec2(x*13.+id,y*32.));
+    float strain=y/r*4.65+.74*twist+.36*sin(x*15.+id)+.23*noise(vec2(x*19.+id,y*111.));
+    float ridge=sin(6.283*strain);
+    float groove=exp(-abs(ridge-.91)*12.);
+    float strength=.29+.71*noise(vec2(x*34.+id,strain*2.7));
     float normal=sqrt(max(0.,1.-sq(y/r)));
-    float edge=.26+.74*normal;
-    vec3 wood=vec3(.063,.043,.039)*(1.12-.85*fissure)*edge;
-    wood+=power*mix(vec3(.12,.029,.012),vec3(.39,.141,.04),bark)*edge*(.57+.43*sign(y));
-    if(cut<.002 && x<r*.26) {
+    float facing=clamp(normal*.58-y/r*.37,0.,1.);
+    float charred=smoothstep(.35,.68,twist+.22*(1.-facing));
+    float soot=emberLit ? charred : .62*charred;
+    vec3 coal=vec3(.029,.023,.023)+vec3(.10,.066,.046)*bark;
+    vec3 wood=mix(vec3(.23,.124,.065),coal,soot)*
+        (.36+.62*facing+.26*ridge*strength)*(1.-.53*groove*strength);
+    wood+=power*mix(vec3(.052,.026,.016),vec3(.35,.129,.037),facing)*
+          (.30+.63*bark+.19*ridge)*(1.-.64*groove);
+    float crack=groove*smoothstep(.46,.79,bark+.14*strength)*
+                smoothstep(.49,.81,noise(vec2(x*17.+id,strain*1.6)))*smoothstep(.15,.55,soot);
+    if(emberLit) wood+=power*vec3(2.31,.32,.025)*crack*(.47+.53*facing);
+    if(cut<.002 && x<r*.27) {
         vec2 face=q/vec2(r*.51,r);
-        float rings=sin(28.*length(face+vec2(.15,-.11))+2.7*noise(face*4.));
-        float crack=abs(atan(face.y,face.x+.08));
-        float split=(1.-smoothstep(.015,.075,abs(crack-2.1)))*smoothstep(.23,.71,length(face));
-        vec3 end=vec3(.092,.066,.049)+power*vec3(.27,.118,.043);
-        wood=mix(wood,end*(.78+.17*rings+.4*bark)*(1.-.73*split),mask(cut+.001,.0018));
+        float dist=length(face+vec2(.15,-.11));
+        float rings=sin(29.*dist+3.1*noise(face*4.));
+        float angle=atan(face.y,face.x+.08);
+        float split=(1.-smoothstep(.021,.116,abs(sin(angle*2.5+.81))))*
+                    smoothstep(.16,.76,dist);
+        float ember=emberLit ? smoothstep(.41,.78,grain(face*7.+id))*
+                    (.46+.54*split)*power : 0.;
+        vec3 end=vec3(.12,.076,.049)+power*vec3(.31,.132,.042);
+        float crust=smoothstep(.68,1.05,dist+.13*bark);
+        end*=.69+.22*rings+.35*bark+.31*facing;
+        end=mix(end,coal,crust*.89)*(1.-.73*split);
+        end+=vec3(1.34,.22,.022)*ember;
+        wood=mix(wood,end,mask(cut+.001,.0018));
     }
     float alpha=mask(shape,.0025);
     return vec4(wood*alpha,alpha);
