@@ -4,6 +4,7 @@ export function mediaSession(
   playing: boolean,
   play: () => void,
   pause: () => void,
+  stop: () => void,
 ) {
   try {
     const nav = navigator as Navigator & { audioSession?: { type: string } };
@@ -14,7 +15,14 @@ export function mediaSession(
       artist: "hold-please",
     });
     nav.mediaSession.playbackState = playing ? "playing" : "paused";
-    nav.mediaSession.setActionHandler("play", play);
-    nav.mediaSession.setActionHandler("pause", pause);
+    for (const [action, handler] of [
+      ["play", play],
+      ["pause", pause],
+      ["stop", stop],
+    ] as const) {
+      try {
+        nav.mediaSession.setActionHandler(action, handler);
+      } catch {}
+    }
   } catch {}
 }

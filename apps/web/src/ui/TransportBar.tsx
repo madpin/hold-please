@@ -1,7 +1,7 @@
 // Playback, mute, master volume and sleep controls.
 
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { toggle } from "../audio/EngineHost";
+import { toggle, toggleBackground } from "../audio/EngineHost";
 import { player, prefer } from "../state/store";
 import { quantity } from "../units";
 import { Icon } from "./Icon";
@@ -9,7 +9,13 @@ import s from "./Player.module.css";
 import { SleepChip } from "./SleepChip";
 import { Slider } from "./Slider";
 export function TransportBar() {
-  const { prefs, playing } = player();
+  const { prefs, playing, background } = player();
+  const backgroundLabel =
+    background === "stream"
+      ? "Resume here"
+      : background === "connecting"
+        ? "Cancel background playback"
+        : "Play in background";
   return (
     <div className={s.transport}>
       <button
@@ -46,6 +52,26 @@ export function TransportBar() {
         onChange={(volume) => prefer({ volume })}
       />
       <SleepChip />
+      <Tooltip.Provider>
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <button
+              type="button"
+              aria-label={backgroundLabel}
+              aria-pressed={background === "stream"}
+              disabled={!playing && background === "local"}
+              onClick={() => void toggleBackground()}
+            >
+              <Icon name="panel" />
+            </button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Content className={s.tip}>
+              {backgroundLabel}
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      </Tooltip.Provider>
     </div>
   );
 }

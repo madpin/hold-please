@@ -5,6 +5,8 @@ export const player = create(() => ({
   ...restoreScene(),
   prefs: restorePrefs(matchMedia("(prefers-reduced-motion: reduce)").matches),
   playing: false,
+  background: "local" as "local" | "connecting" | "stream",
+  streamNotice: "",
   begun: false,
   notice: "",
   tab: "Rain",

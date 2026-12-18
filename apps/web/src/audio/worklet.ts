@@ -56,10 +56,12 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
       }
       if (data.type === "restart") {
         this.scene = data.scene;
-        this.sceneOffset = 0;
+        this.sceneOffset = data.position ?? 0;
+        this.tier = data.tier ?? this.tier;
         this.engine = this.makeEngine();
         this.scheduler = new StrikeScheduler(this.scene.seed);
-        this.scheduler.push(data.chunk, this.engine, 0);
+        if (data.chunk)
+          this.scheduler.push(data.chunk, this.engine, this.sceneOffset);
         this.ready = false;
       }
       if (data.type === "scene" || data.type === "params") {
@@ -84,7 +86,11 @@ class HoldPleaseProcessor extends AudioWorkletProcessor {
   process(_: unknown, outputs: Float32Array[][]) {
     const [left, right] = outputs[0];
     if (!this.ready) {
-      this.port.postMessage({ type: "ready", origin: currentTime });
+      this.port.postMessage({
+        type: "ready",
+        origin: currentTime,
+        sceneOffset: this.sceneOffset,
+      });
       this.ready = true;
     }
     this.engine.render(left, right, left.length);
