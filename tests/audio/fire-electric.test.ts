@@ -8,12 +8,19 @@ import {
   FireEventRing,
 } from "../../packages/engine/src/fire/events";
 import { Engine } from "../../packages/engine/src/index";
-import { FIRE_PRESETS } from "../../packages/scene/src/index";
+import {
+  FIRE_PRESETS,
+  fireDirector,
+  fireSlice,
+} from "../../packages/scene/src/index";
 import {
   detectEvents,
+  envelopeAutocorr,
+  eventTimingPeak,
   fanoFactor,
   toMono,
   welchPsd,
+  windowCrossCorr,
 } from "../../tools/fire-metrics";
 import { percentile } from "./loudness";
 
@@ -61,6 +68,24 @@ test("electric motor lines and high-frequency share distinguish the fuel presets
   expect(times.length / 8).toBeWithin(2.7, 3.3);
   expect(fanoFactor(times, { duration: 8 })).toBeLessThan(0.8);
 });
+
+test("electric motor and speaker ticks avoid repeating five-second envelopes", () => {
+  const scene = FIRE_PRESETS["fire/electric-flame"];
+  const seconds = 60;
+  const engine = new Engine({ sampleRate: rate, seed: scene.seed });
+  engine.setMix(scene, 0);
+  engine.pushFireTimeline(
+    fireDirector(fireSlice(scene.seed, scene.layers[0].params), 0, seconds),
+  );
+  const left = new Float32Array(seconds * rate),
+    right = new Float32Array(left.length);
+  engine.render(left, right, left.length);
+  const mono = toMono(left, right);
+  expect(envelopeAutocorr(mono, rate).peak).toBeLessThanOrEqual(0.3);
+  expect(windowCrossCorr(mono, rate)).toBeLessThan(0.2);
+  const { times } = detectEvents(mono, rate);
+  expect(eventTimingPeak(times, seconds)).toBeLessThanOrEqual(0.3);
+}, 30000);
 
 test("thermostat relay emits at the start of its audible 1.8 ms click", () => {
   const rate = 16000,

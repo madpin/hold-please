@@ -4,7 +4,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Engine, writeWav } from "../../packages/engine/src/index";
 import { Reverb } from "../../packages/engine/src/reverb";
-import { FIRE_PRESETS } from "../../packages/scene/src/index";
+import {
+  FIRE_PRESETS,
+  fireDirector,
+  fireSlice,
+} from "../../packages/scene/src/index";
 import { levels, spectrum } from "../../tools/audio-analysis";
 
 const rate = 48000;
@@ -75,6 +79,29 @@ test("fire-only roar is finite and grows quieter and darker with distance", () =
     join(dir, "distance.json"),
     `${JSON.stringify(rows, null, 2)}\n`,
   );
+});
+
+test("the directed hearth loses 16–20 dB from 1 to 8 m with wind and room audible", () => {
+  function energy(distance: number) {
+    const mix = structuredClone(hearth);
+    const params = mix.layers[0].params;
+    params.fire.distance = distance;
+    const engine = new Engine({ sampleRate: rate, seed: mix.seed });
+    engine.setMix(mix, 0);
+    engine.pushFireTimeline(fireDirector(fireSlice(mix.seed, params), 0, 8));
+    const left = new Float32Array(8 * rate);
+    const right = new Float32Array(left.length);
+    engine.render(left, right, left.length);
+    let sum = 0;
+    for (let i = 0; i < left.length; i++) {
+      const mid = 0.5 * (left[i] + right[i]);
+      sum += mid * mid;
+    }
+    return sum / left.length;
+  }
+  const dropDb = 10 * Math.log10(energy(1) / energy(8));
+  expect(dropDb).toBeGreaterThanOrEqual(16);
+  expect(dropDb).toBeLessThanOrEqual(20);
 });
 
 test("auto space follows the audible fire room and explicit space takes priority", () => {

@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { Engine } from "../../packages/engine/src/index";
 import { Reverb } from "../../packages/engine/src/reverb";
+import { FIRE_PRESETS } from "../../packages/scene/src/index";
+import { toMono, welchPsd } from "../../tools/fire-metrics";
+import { percentile } from "./loudness";
 
 const rate = 48000;
 function impulse(space: Parameters<Reverb["setSpace"]>[0], seconds: number) {
@@ -56,3 +60,27 @@ test("cabin and hall T30 extrapolate to their intended reverberation times", () 
     expect(Math.abs(measured / target - 1)).toBeLessThan(0.25);
   }
 });
+
+test("the distant hearth bed keeps narrow room modes below 6 dB", () => {
+  const mix = structuredClone(FIRE_PRESETS["fire/wood-hearth"]);
+  mix.layers[0].params.fire.distance = 10;
+  mix.layers[0].params.burn.crackle = 0;
+  mix.shared.wind.speed = 0;
+  const engine = new Engine({ sampleRate: rate, seed: mix.seed });
+  engine.setMix(mix, 0);
+  const left = new Float32Array(20 * rate);
+  const right = new Float32Array(left.length);
+  engine.render(left, right, left.length);
+  const { psd, binHz } = welchPsd(toMono(left, right), rate, {
+    segment: 32768,
+  });
+  let peak = 0;
+  for (let k = Math.ceil(30 / binHz); k <= 8000 / binHz; k++) {
+    const floor = percentile(
+      [...psd.slice(k - 8, k - 1), ...psd.slice(k + 2, k + 9)],
+      0.5,
+    );
+    peak = Math.max(peak, 10 * Math.log10(psd[k] / floor));
+  }
+  expect(peak).toBeLessThan(6);
+}, 30_000);

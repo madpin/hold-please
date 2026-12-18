@@ -219,6 +219,9 @@ export class FireVoice {
       d = this.distance;
     h.configure(this.drive);
     const gain = d.gain * ctx.layerGain;
+    // Limit roar below 250 Hz in the room return, especially when wet exceeds dry.
+    const roarSend = Math.min(d.send, 0.48 / Math.max(1, d.send));
+    const lowSendCut = gain * h.bodyGain * (d.send - roarSend);
     for (let i = 0; i < BLOCK; i++) {
       const mid =
         gain *
@@ -237,7 +240,7 @@ export class FireVoice {
             foley.side[i] +
             h.filter(1, h.airGain * air.side[i] + events.side[i]),
         );
-      const send = mid * d.send;
+      const send = mid * d.send - low.mid[i] * lowSendCut;
       if (this.drive.debug) {
         if (!Number.isFinite(mid)) throw new Error("non-finite fire mid bus");
         if (!Number.isFinite(side)) throw new Error("non-finite fire side bus");
