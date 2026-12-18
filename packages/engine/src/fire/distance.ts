@@ -3,7 +3,10 @@ import { exp2, LN2, pow } from "../dsp/math";
 import type { FireDrive } from "./drive";
 import {
   DISTANCE_CUTOFF,
+  DISTANCE_OUTDOOR_LOSS,
+  DISTANCE_REFERENCE_METRES,
   DISTANCE_ROLLOFF,
+  DISTANCE_ROOM_LOSS,
   EVENT_FLOOR,
   OUTDOOR_CUTOFF,
   OUTDOOR_SEND,
@@ -35,6 +38,11 @@ export class Distance {
     this.pole = 1 - exp2((-2 * Math.PI * d.lowpassHz) / (LN2 * drive.rate));
     this.second = d.distance > SECOND_POLE_METRES;
     this.gain = exp2(d.distanceDb / 6.020599913279624);
+    // Compensate for increasing reflected energy beyond the reference distance.
+    const spread = Math.max(0, d.distance / DISTANCE_REFERENCE_METRES - 1);
+    const scattering = outdoors ? DISTANCE_OUTDOOR_LOSS : DISTANCE_ROOM_LOSS;
+    const loss = Math.sqrt(1 + scattering * spread * spread);
+    this.gain = Math.max(0.1, this.gain / loss);
     d.eventFloor = EVENT_FLOOR / this.gain;
     this.send =
       nearSend *
