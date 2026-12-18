@@ -2,7 +2,10 @@
 import type { Scene } from "../../scene/src/index";
 import { exp2, LN2, sin } from "./dsp/math";
 
-type Space = Exclude<Scene["env"]["space"], "auto">;
+export type RoomSpace =
+  | Exclude<Scene["env"]["space"], "auto">
+  | "cabin"
+  | "hall";
 
 export const SPACES = {
   field: { rt60: 0.4, hfRatio: 0.3, preMs: 12, size: 0.85 },
@@ -10,8 +13,10 @@ export const SPACES = {
   forest: { rt60: 0.8, hfRatio: 0.3, preMs: 20, size: 1.2 },
   room: { rt60: 0.6, hfRatio: 0.6, preMs: 8, size: 1 },
   car: { rt60: 0.15, hfRatio: 0.3, preMs: 3, size: 0.3 },
+  cabin: { rt60: 0.35, hfRatio: 0.32, preMs: 6, size: 0.75 },
+  hall: { rt60: 2.2, hfRatio: 0.82, preMs: 30, size: 1.5 },
   none: { rt60: 0.1, hfRatio: 0.3, preMs: 0, size: 0.22 },
-} satisfies Record<Space, unknown>;
+} satisfies Record<RoomSpace, unknown>;
 
 // Delay lengths in samples at 48 kHz and size 1. Tier 1 takes every other line
 // and adds an allpass inside each loop to make up the echo density of eight lines.
@@ -66,7 +71,7 @@ export class Reverb {
   private readPre = 0;
   private preStep = 0;
   private position = 0;
-  private space: Space = "field";
+  private space: RoomSpace = "field";
   private settling = true;
   private moving = true;
   private started = false;
@@ -119,7 +124,7 @@ export class Reverb {
     this.setSpace("field");
   }
 
-  setSpace(space: Space): void {
+  setSpace(space: RoomSpace): void {
     if (this.started && space === this.space) return;
     this.space = space;
     this.settling = true;

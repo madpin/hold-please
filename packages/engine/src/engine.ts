@@ -1,5 +1,11 @@
 // Fixed-block stereo rain rendering and scene controls.
-import type { Scene, TimelineChunk } from "../../scene/src/index";
+import type {
+  AnyScene,
+  FireParams,
+  FireTimelineChunk,
+  Scene,
+  TimelineChunk,
+} from "../../scene/src/index";
 import { DropBus } from "./drops/bus";
 import type { Solo } from "./drops/physics";
 import { Biquad } from "./dsp/biquad";
@@ -9,11 +15,16 @@ import { hash, Rng } from "./dsp/rng";
 import { defaultSpaces, EnvironmentChannel } from "./environment";
 import { EventRing } from "./events";
 import { AirTilt, FarField, octavesBeyond100, tiltCorner } from "./far-field";
+import { newFireParams } from "./fire/defaults";
+import { type FireEngineEvent, FireEventRing } from "./fire/events";
+import { FireTimeline } from "./fire/timeline";
+import { FireVoice } from "./fire/voice";
 import {
   BED_TRIM,
   DIRECTED_HEADROOM,
   HEADROOM,
   limit,
+  PAIR_TRIM_DB,
   PATTER_TRIM,
   profileGain,
 } from "./gain-staging";
@@ -47,9 +58,11 @@ function brightness(table: readonly number[], distance: number) {
   const n = Math.floor(x);
   return table[n] + (table[n + 1] - table[n]) * (x - n);
 }
-type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
+export type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
 
 export interface EngineOptions {
+  pairTrimDb?: number;
+  debugFinite?: boolean;
   sampleRate: number;
   startSec?: number;
   seed: number;
@@ -71,6 +84,38 @@ export type EngineEvent =
 function approach(value: number, target: number, alpha: number): number {
   const difference = target - value;
   return Math.abs(difference) < 1e-8 ? target : value + alpha * difference;
+}
+
+const LAYER_RAMP = 0.2;
+const FIRE_SPACES = {
+  living: "room",
+  outdoors: "field",
+  cabin: "cabin",
+  hall: "hall",
+} as const;
+
+class BlockRamp {
+  private remaining = 0;
+  target: number;
+  constructor(public value: number) {
+    this.target = value;
+  }
+  set(target: number, blocks: number) {
+    if (blocks === 0) this.value = target;
+    if (this.target === target && blocks !== 0) return;
+    this.target = target;
+    this.remaining = blocks;
+  }
+  step() {
+    if (this.remaining > 0) {
+      this.value =
+        this.remaining === 1
+          ? this.target
+          : approach(this.value, this.target, 1 / this.remaining);
+      this.remaining--;
+    }
+    return this.value;
+  }
 }
 
 export function patterRate(intensity: number): number {
@@ -169,6 +214,30 @@ function finite(value: number | undefined, fallback: number): number {
 
 export class Engine {
   private readonly rate: number;
+  private readonly quality: 0 | 1 | 2;
+  private readonly debugFinite: boolean;
+  private readonly pairTrim: number;
+  private readonly pairGain = new BlockRamp(1);
+  private readonly rainGain = new BlockRamp(1);
+  private readonly fireGain = new BlockRamp(0);
+  private readonly firePresence = new BlockRamp(0);
+  private rainPresent = true;
+  private firePresent = false;
+  private rainMul = 1;
+  private windowOpen = 0;
+  private fire: FireVoice | null = null;
+  private fireParams?: FireParams;
+  private fireTimeline?: FireTimeline;
+  private fireEvents?: FireEventRing;
+  private readonly fireContext = {
+    frame: 0,
+    timeSec: 0,
+    windGust: 0,
+    rainPresent: true,
+    rainLevel: 0,
+    layerGain: 0,
+    quality: 2 as 0 | 1 | 2,
+  };
   private timeline?: Timeline;
   private readonly seed: number;
   private readonly startSec: number;
@@ -235,7 +304,9 @@ export class Engine {
   readonly events = new EventRing();
   private color = 3000;
 
-  private readonly thunder: ThunderBus;
+  private thunder: ThunderBus;
+  private thunderUsed = false;
+  private readonly pastThunder: EngineEvent[] = [];
   private readonly thunderScene: ThunderScene = {
     thunder: {
       rate: 1,
@@ -253,6 +324,8 @@ export class Engine {
     tFlashSec = candidate.t ?? this.timeSec,
   ) {
     if (!Number.isFinite(tFlashSec)) throw new RangeError("Invalid flash time");
+    if (!this.rainMul || (!this.rainGain.target && !this.frame)) return false;
+    this.thunderUsed = true;
     return this.thunder.trigger(
       candidate,
       this.thunderScene,
@@ -296,12 +369,19 @@ export class Engine {
     startSec = 0,
     quality = 2,
     warmup = true,
+    pairTrimDb = PAIR_TRIM_DB,
+    debugFinite = false,
     solo,
   }: EngineOptions) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
       throw new RangeError("Expected a positive sample rate");
     }
     this.rate = sampleRate;
+    this.quality = this.fireContext.quality = quality;
+    this.debugFinite = debugFinite;
+    this.pairTrim = exp2(
+      (finite(pairTrimDb, PAIR_TRIM_DB) * Math.LOG2E * Math.LN10) / 20,
+    );
     this.seed = seed;
     this.startSec = startSec;
     this.solo = solo;
@@ -353,8 +433,158 @@ export class Engine {
     return this.frame / this.rate;
   }
 
-  setScene(scene: Scene, rampSec = DEFAULT_RAMP): void {
-    this.setParams(scene, rampSec);
+  setScene(scene: Scene, rampSec?: number): void {
+    this.setMix(scene, rampSec);
+  }
+
+  setMix(mix: AnyScene, rampSec?: number): void {
+    // Layer fades default to 200 ms independently of scene parameter smoothing.
+    const layerRamp = rampSec ?? LAYER_RAMP;
+    if (!("layers" in mix)) {
+      this.setParams(mix, rampSec);
+      this.setLayer("rain", 0, false, layerRamp);
+      this.removeLayer("fire", layerRamp);
+      return;
+    }
+    const rain = mix.layers.find((layer) => layer.type === "rain");
+    const fire = mix.layers.find((layer) => layer.type === "fire");
+    const solo = mix.layers.some((layer) => layer.solo);
+    this.setParams({ ...mix.shared, ...rain?.params }, rampSec);
+    if (rain)
+      this.setLayer(
+        "rain",
+        rain.gain,
+        rain.mute || (solo && !rain.solo),
+        layerRamp,
+      );
+    else this.removeLayer("rain", layerRamp);
+    if (fire) {
+      this.setFireParams(fire.params, rampSec);
+      this.setLayer(
+        "fire",
+        fire.gain,
+        fire.mute || (solo && !fire.solo),
+        layerRamp,
+      );
+    } else this.removeLayer("fire", layerRamp);
+  }
+
+  private rampBlocks(seconds: number) {
+    return this.frame === 0
+      ? 0
+      : Math.ceil(
+          (Math.max(0, finite(seconds, LAYER_RAMP)) * this.rate) / BLOCK,
+        );
+  }
+
+  private refreshPairGain() {
+    this.pairGain.set(
+      this.rainPresent && this.firePresent ? this.pairTrim : 1,
+      this.rampBlocks(1),
+    );
+  }
+
+  setLayer(
+    type: "rain" | "fire",
+    gain: number,
+    mute: boolean,
+    rampSec = LAYER_RAMP,
+  ): void {
+    const target = mute
+      ? 0
+      : exp2(
+          (Math.max(-24, Math.min(6, finite(gain, 0))) *
+            Math.LOG2E *
+            Math.LN10) /
+            20,
+        );
+    const blocks = this.rampBlocks(rampSec);
+    if (type === "rain") {
+      // A paused bus can contain scheduled onsets in the past. Resume with a fresh
+      // pool on the control path and preserve notifications already played.
+      if (target && this.rainMul === 0 && this.thunderUsed) {
+        this.thunder.drain(this.pastThunder);
+        this.thunder = new ThunderBus(this.rate, this.quality === 0);
+        this.thunderUsed = false;
+      }
+      this.rainPresent = true;
+      this.rainGain.set(target, blocks);
+    } else {
+      this.firePresent = true;
+      if (!this.fire) {
+        this.fireEvents ??= new FireEventRing();
+        this.fireTimeline ??= new FireTimeline(this.seed);
+        this.fire = new FireVoice({
+          rate: this.rate,
+          seed: this.seed,
+          quality: this.quality,
+          debugFinite: this.debugFinite,
+          ring: this.fireEvents,
+          timeline: this.fireTimeline,
+        });
+        if (this.fireParams) this.fire.setParams(this.fireParams, 0);
+      }
+      this.fireGain.set(target, blocks);
+      this.firePresence.set(Number(!mute), blocks);
+      this.resolveSpace();
+    }
+    this.refreshPairGain();
+  }
+
+  removeLayer(type: "rain" | "fire", rampSec = LAYER_RAMP): void {
+    if (type === "rain") {
+      this.rainPresent = false;
+      this.rainGain.set(0, this.rampBlocks(rampSec));
+    } else {
+      this.firePresent = false;
+      const blocks = this.rampBlocks(rampSec);
+      this.fireGain.set(0, blocks);
+      this.firePresence.set(0, blocks);
+      if (!this.fireGain.value) this.fire = null;
+      this.resolveSpace();
+    }
+    this.refreshPairGain();
+  }
+
+  setFireParams(patch: DeepPartial<FireParams>, rampSec = DEFAULT_RAMP): void {
+    this.fireParams ??= newFireParams();
+    const params = this.fireParams;
+    for (const group of Object.keys(patch) as (keyof FireParams)[]) {
+      const values = patch[group];
+      if (!values || !Object.hasOwn(params, group)) continue;
+      const target: Record<string, string | number> = params[group];
+      for (const [key, value] of Object.entries(values)) {
+        if (
+          Object.hasOwn(target, key) &&
+          (typeof value === "string" || Number.isFinite(value))
+        )
+          target[key] = value;
+      }
+    }
+    this.fire?.setParams(
+      patch,
+      this.frame === 0 ? 0 : finite(rampSec, DEFAULT_RAMP),
+    );
+    this.resolveSpace();
+  }
+
+  private resolveSpace(): void {
+    const resolved =
+      this.space === "auto" ? defaultSpaces[this.listener] : this.space;
+    if (this.space === "auto" && this.firePresent && this.fireGain.target > 0) {
+      this.reverb.setSpace(FIRE_SPACES[this.fireParams?.room.kind ?? "living"]);
+    } else this.reverb.setSpace(resolved);
+  }
+
+  pushFireTimeline(chunk: FireTimelineChunk): void {
+    this.fireTimeline ??= new FireTimeline(this.seed);
+    this.fireTimeline.push(chunk, this.startSec + this.timeSec);
+  }
+  dropFireTimelineAfter(tSec: number): void {
+    this.fireTimeline?.dropAfter(tSec);
+  }
+  drainFireEvents(out: FireEngineEvent[], beforeFrame = this.frame): number {
+    return this.fireEvents?.drain(out, beforeFrame) ?? 0;
   }
 
   setParams(patch: DeepPartial<Scene>, rampSec = DEFAULT_RAMP): void {
@@ -362,9 +592,7 @@ export class Engine {
     this.wind.configure(patch);
     this.listener = patch.env?.listener ?? this.listener;
     this.space = patch.env?.space ?? this.space;
-    this.reverb.setSpace(
-      this.space === "auto" ? defaultSpaces[this.listener] : this.space,
-    );
+    this.resolveSpace();
     this.targetWet = finite(patch.env?.reverb, this.targetWet);
     this.variability = finite(patch.rain?.variability, this.variability);
     this.targetIntensity = finite(patch.rain?.intensity, this.targetIntensity);
@@ -486,7 +714,11 @@ export class Engine {
       this.wind.block(this.frame, alpha, cutoffAlpha, m, gust, !!segment);
       for (let i = 0; i < BLOCK; i++) this.windBuffer[i] = this.wind.next();
     }
-    if (this.solo !== "wind")
+    const previousRainMul = this.rainMul;
+    const pair = this.pairGain.step();
+    this.rainMul = this.rainGain.step() * pair;
+    this.stormGain *= this.rainMul;
+    if (this.rainMul && this.solo !== "wind")
       this.drops.block(
         this.frame,
         intensity,
@@ -529,6 +761,7 @@ export class Engine {
       intensity !== this.intensity ||
       level !== this.level ||
       brightGain !== this.brightGain ||
+      previousRainMul !== this.rainMul ||
       this.wind.gust !== previousGust
     ) {
       const rate = patterRate(intensity) * (1 + 0.35 * this.wind.gust);
@@ -540,7 +773,8 @@ export class Engine {
       this.grains.configure(
         rate,
         tau,
-        PATTER_TRIM *
+        this.rainMul *
+          PATTER_TRIM *
           level *
           brightGain *
           Math.sqrt((2 * (1 + 2 * base)) / (rate * tau * (1 + 2 * rate * tau))),
@@ -585,7 +819,9 @@ export class Engine {
       this.side.updateTone(tone);
     }
 
-    const gain = (BED_TRIM * level * brightGain * this.farTrim) / geometricLoss;
+    const gain =
+      this.rainMul *
+      ((BED_TRIM * level * brightGain * this.farTrim) / geometricLoss);
     const spread = width * (1 - 0.4 * distance * (this.rich ? 1 - stereo : 1));
     if (initialize) {
       this.bedGain = gain;
@@ -608,10 +844,44 @@ export class Engine {
     this.tone = tone;
     this.cutoff = cutoff;
     this.dirty = false;
-    if (this.solo !== "wind") this.prepareRain();
+    const fireMul = this.fireGain.step() * pair;
+    const presence = this.firePresence.step();
+    const fire = this.fire;
+    this.windowOpen = 0;
+    if (fire !== null) {
+      if (fireMul > 0) {
+        const ctx = this.fireContext;
+        ctx.frame = this.frame;
+        ctx.timeSec = t;
+        ctx.windGust = this.wind.gust;
+        ctx.rainPresent = this.rainPresent;
+        ctx.rainLevel = this.solo ? 0 : Math.min(1, gain / BED_TRIM);
+        ctx.layerGain = fireMul;
+        fire.block(ctx);
+        if (this.listener === "indoors")
+          this.windowOpen = presence * fire.drive.p.room.windowOpen;
+      } else if (!this.firePresent) this.fire = null;
+    }
+    if (this.solo === "wind") return;
+    if (this.rainMul) this.prepareRain();
+    else {
+      this.bedGain = 0;
+      this.dryMid.fill(0);
+      this.drySide.fill(0);
+      for (let i = 0; i < BLOCK; i++)
+        this.ambienceSend[i] = this.windBuffer[i] * this.rainSend;
+    }
+    if (fire !== null && fireMul > 0) {
+      for (let i = 0; i < BLOCK; i++) {
+        this.dryMid[i] += fire.fireMid[i];
+        this.drySide[i] += fire.fireSide[i];
+        this.ambienceSend[i] += fire.fireSend[i];
+      }
+    }
   }
 
   private prepareRain(): void {
+    const dropGain = this.dropGain * this.rainMul;
     let bedGain = this.bedGain,
       sideGain = this.sideGain;
     for (let i = 0; i < BLOCK; i++) {
@@ -626,15 +896,20 @@ export class Engine {
         patter * sideGain,
         -this.mid.bed * this.wind.bedPan,
       );
-      const exterior = this.envMid.rain(
+      let exterior = this.envMid.rain(
         mid + this.mid.contact * this.localPatter,
       );
-      const left = this.drops.left[i] * this.dropGain,
-        right = this.drops.right[i] * this.dropGain;
+      let exteriorSide = this.envSide.rain(
+        side + this.side.contact * this.localPatter,
+      );
+      if (this.windowOpen > 0) {
+        exterior += this.windowOpen * (mid * 0.6309573445 - exterior);
+        exteriorSide += this.windowOpen * (side * 0.6309573445 - exteriorSide);
+      }
+      const left = this.drops.left[i] * dropGain,
+        right = this.drops.right[i] * dropGain;
       this.dryMid[i] = exterior + (left + right) * 0.5;
-      this.drySide[i] =
-        this.envSide.rain(side + this.side.contact * this.localPatter) +
-        (left - right) * 0.5;
+      this.drySide[i] = exteriorSide + (left - right) * 0.5;
       this.ambienceSend[i] =
         (this.dryMid[i] +
           exterior * (this.reflectionGain - 1) +
@@ -699,16 +974,24 @@ export class Engine {
           );
         }
       } else {
-        this.thunder.render(this.frame, position, count, this.envMid.crackGain);
+        if (this.rainMul)
+          this.thunder.render(
+            this.frame,
+            position,
+            count,
+            this.envMid.crackGain,
+          );
         for (let n = position; offset < end; offset++, n++) {
-          const thunderMid =
-            this.envMid.thunder(
-              (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
-            ) * stormGain;
-          const thunderSide =
-            this.envSide.thunder(
-              (this.thunder.left[n] - this.thunder.right[n]) * 0.5,
-            ) * stormGain;
+          const thunderMid = !this.rainMul
+            ? 0
+            : this.envMid.thunder(
+                (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
+              ) * stormGain;
+          const thunderSide = !this.rainMul
+            ? 0
+            : this.envSide.thunder(
+                (this.thunder.left[n] - this.thunder.right[n]) * 0.5,
+              ) * stormGain;
           this.reverb.next(
             this.solo
               ? 0
@@ -747,6 +1030,11 @@ export class Engine {
     this.quietWindows = windows.map(([start, end]) => [start, end]);
   }
   drainEvents(out: EngineEvent[]): number {
-    return this.events.drain(out, this.frame) + this.thunder.drain(out);
+    const pending = this.pastThunder.length;
+    for (const event of this.pastThunder) out.push(event);
+    this.pastThunder.length = 0;
+    return (
+      pending + this.events.drain(out, this.frame) + this.thunder.drain(out)
+    );
   }
 }
