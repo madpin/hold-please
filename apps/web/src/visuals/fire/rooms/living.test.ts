@@ -8,6 +8,14 @@ test("flame motion repeats for a fixed clock and seed", () => {
   expect(at(3, 101)).not.toEqual(at(3, 102));
   expect(at(3, 101)).not.toEqual(at(3.1, 101));
 });
+test("flame motion is continuous across the clock wrap", () => {
+  const at = (time: number) => flameLight([0.33, 0.35, 0.1], time, 101, 2.4);
+  const before = at(1000 - 1e-6);
+  const after = at(1e-6);
+  expect(before.x).toBeCloseTo(after.x, 4);
+  expect(before.y).toBeCloseTo(after.y, 4);
+  expect(before.flicker).toBeCloseTo(after.flicker, 4);
+});
 test("wall response grows with burn, heat and glow", () => {
   const mid = wallLuminance(0.6, 0.6, 0.6);
   for (const lower of [

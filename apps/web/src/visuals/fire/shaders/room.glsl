@@ -33,14 +33,14 @@ float chair(vec2 uvp) {
     q.y+=q.x*.42;
     return length(q*vec2(.88,1.3))-.335;
 }
-float shadow(vec2 p,vec2 lamp,float scaleX) {
+float shadow(vec2 p,vec2 lamp,vec2 scale) {
     float visibility=1.;
     for(int i=1;i<=10;i++) {
         float t=float(i)/11.;
         vec2 q=mix(p,lamp,t);
         float obstacle=box(q-vec2(0,.401),vec2(.368,.019));
         obstacle=min(obstacle,abs(arch(q))+.002);
-        float seat=chair(q/vec2(scaleX,1.)+origin.xy);
+        float seat=chair(q/scale+vec2(camera.x,origin.y));
         visibility=min(visibility,smoothstep(-.008,.005+.036*t,min(obstacle,seat)));
     }
     return mix(.39,1.,visibility);
@@ -84,7 +84,7 @@ void main() {
                                    length((stand+vec2(0,.205))*vec2(1.,3.))-.038));
     material=mix(material,vec3(.13,.105,.079),mask(lampShape,soft));
     float floorMask=mask(p.y+.21-.025*p.x,soft);
-    vec2 floorUV=vec2(p.x/(.28-p.y),1./max(.17,.28-p.y));
+    vec2 floorUV=vec2(p.x/max(.17,.28-p.y),1./max(.17,.28-p.y));
     float fiber=noise(floorUV*vec2(6.,87.));
     float rug=mask(box((floorUV-vec2(.38,1.70))*vec2(.55,1.),vec2(.70,.206)),.012);
     float weave=abs(fract(floorUV.x*12.+floorUV.y*24.)-.5);
@@ -138,7 +138,7 @@ void main() {
     float attenuation=1./(1.+dot(ray,ray)/(radius*radius));
     vec3 key=mix(vec3(.79,.225,.07),vec3(1.,.51,.205),attenuation);
     float visibility=1.;
-    if(shadows && surround==1 && stonePlane<.5) visibility=shadow(p,lamp,sx);
+    if(shadows && surround==1 && stonePlane<.5) visibility=shadow(p,lamp,scale);
     vec3 ambient=vec3(.027,.034,.043)*(.69+.31*plaster);
     vec3 c=ambient*(.60+material)+power*1.9*key*material*attenuation*incidence*visibility;
     float veil=exp(-length((p-lamp-vec2(.012,.10))*vec2(6.5,4.7)));

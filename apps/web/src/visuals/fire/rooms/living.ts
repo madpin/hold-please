@@ -13,13 +13,15 @@ export function flameLight(
   seed: number,
   hz: number,
 ) {
-  const phase = (((time % 1000) + 1000) % 1000) * hz;
-  const i = Math.floor(phase);
+  const steps = Math.max(1, Math.round(1000 * hz));
+  const phase = ((((time % 1000) + 1000) % 1000) / 1000) * steps;
+  const i = Math.min(Math.floor(phase), steps - 1);
   const t = phase - i;
+  const next = (i + 1) % steps;
   const blend = t * t * (3 - 2 * t);
   function wobble(channel: number) {
     const a = signedHash(i, seed ^ channel);
-    return a + (signedHash(i + 1, seed ^ channel) - a) * blend;
+    return a + (signedHash(next, seed ^ channel) - a) * blend;
   }
   return {
     x: origin[0] + 0.013 * wobble(731),
