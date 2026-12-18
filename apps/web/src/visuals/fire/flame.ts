@@ -133,6 +133,7 @@ const createComposite: CreatePass = (gl, sources) => {
       gl.disable(gl.SCISSOR_TEST);
       const { textures, uniforms } = frame;
       let room = textures.get("haze") ?? textures.get("room");
+      const fallbackHearth = !room && frame.housing.surround === "hearth";
       let illumination = 1;
       if (!room) {
         surround ??= program(
@@ -169,6 +170,19 @@ const createComposite: CreatePass = (gl, sources) => {
       if (!compose.use()) return;
       scene.bind(w, h);
       gl.uniform1f(compose.loc("illumination"), illumination);
+      gl.uniform1i(compose.loc("fallbackHearth"), Number(fallbackHearth));
+      if (fallbackHearth) {
+        const [x, y] = frame.housing.light;
+        gl.uniform2f(compose.loc("lightPos"), x, y);
+        gl.uniform2f(compose.loc("dimensions"), w, h);
+        gl.uniform1f(
+          compose.loc("bedSpan"),
+          Math.min(
+            0.25 + 0.21 * uniforms.fire.size,
+            (w / Math.min(w, h)) * (0.92 * Math.min(x, 1 - x) + 0.03),
+          ),
+        );
+      }
       sample(compose, "room", 0, room);
       for (const [i, name] of (
         ["log", "flame", "smoke", "particles"] as const
