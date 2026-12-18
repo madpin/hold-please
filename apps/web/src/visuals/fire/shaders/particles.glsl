@@ -1,4 +1,5 @@
 #version 300 es
+// Instanced ember and spark sprites.
 precision mediump float;
 #ifdef PARTICLE_VERTEX
 
