@@ -1,22 +1,43 @@
 // Scene prompt composer and generated-scene preview.
+import type { AnyScene } from "@hold-please/scene";
 import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
 import { loadScene, play } from "../audio/EngineHost";
 import { ApiError, type GeneratedScene, nl, saveScene } from "../net/api";
 import { llm } from "../state/llm";
-import { addMix, listMixes, saveMixes } from "../state/mixes";
-import { player, prefer } from "../state/store";
+import {
+  addMix,
+  listAllMixes,
+  listMixes,
+  saveAllMixes,
+  saveMixes,
+} from "../state/mixes";
+import {
+  currentMix,
+  fireAvailable,
+  loadMix,
+  player,
+  prefer,
+} from "../state/store";
 import { Icon } from "./Icon";
 import s from "./PromptBar.module.css";
-import { changes, needsConnection, promptError, promptReducer } from "./prompt";
+import {
+  changes,
+  needsConnection,
+  promptError,
+  promptExamples,
+  promptReducer,
+} from "./prompt";
 import { Toast } from "./Toast";
 
-const examples = [
-  "light rain on a tin roof at night, far thunder",
-  "gentle drizzle in a forest at dawn",
-  "heavy storm over a city, close lightning",
-  "cosy rain on a tent, no thunder",
-  "warm summer shower on a porch",
-];
+function applyScene(scene: AnyScene, preset = "") {
+  if (fireAvailable(player.getState()) || scene.v === 2) {
+    loadMix(scene, { preset });
+    player.setState({ transitionScene: player.getState().scene });
+  } else {
+    player.setState({ scene, transitionScene: scene, preset });
+  }
+  loadScene();
+}
 
 function Preview({
   result,
@@ -28,6 +49,7 @@ function Preview({
   onDismiss: () => void;
 }) {
   const scene = player((s) => s.scene);
+  const layers = player((s) => s.layers);
   const playing = player((s) => s.playing);
   const [save, setSave] = useState<"ready" | "saving" | "saved" | "failed">(
     "ready",
@@ -36,13 +58,15 @@ function Preview({
     setSave("saving");
     try {
       const { id } = await saveScene(result.scene);
-      saveMixes(addMix(listMixes(), id, result.scene));
+      if (fireAvailable(player.getState()) || result.scene.v === 2)
+        saveAllMixes(addMix(listAllMixes(), id, result.scene));
+      else saveMixes(addMix(listMixes(), id, result.scene));
       setSave("saved");
     } catch {
       setSave("failed");
     }
   }
-  const rows = changes(scene, result.scene);
+  const rows = changes(currentMix({ scene, layers }), result.scene);
   return (
     <section className={s.card} aria-label="Scene preview">
       <small>Scene preview</small>
@@ -61,6 +85,9 @@ function Preview({
       ) : (
         <p>Same settings as your current scene.</p>
       )}
+      {result.notes?.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
       {!!result.clamped.length && (
         <p>Adjusted to stay in range: {result.clamped.join(", ")}</p>
       )}
@@ -98,6 +125,8 @@ export function PromptBar({
   onExpand: () => void;
 }) {
   const { status, loading, refresh } = llm();
+  const fireOn = player(fireAvailable);
+  const hasFire = player((s) => !!s.layers.fire);
   const privacy = status?.provider === "custom" ? "custom" : "free";
   const acknowledged = player((s) => s.prefs.promptPrivacy === privacy);
   const [info, setInfo] = useState(false);
@@ -127,9 +156,12 @@ export function PromptBar({
     active.current = controller;
     dispatch({ type: "send" });
     try {
+      const current = player.getState();
       const result = await nl(
         prompt.trim(),
-        player.getState().scene,
+        fireAvailable(current) && current.layers.fire
+          ? currentMix(current)
+          : current.scene,
         controller.signal,
       );
       if (!controller.signal.aborted) dispatch({ type: "received", result });
@@ -147,23 +179,18 @@ export function PromptBar({
   }
   function apply() {
     if (state.kind !== "preview") return;
-    const { scene, preset, playing } = player.getState();
-    dispatch({ type: "apply", previous: { scene, preset } });
-    player.setState({
-      scene: state.result.scene,
-      transitionScene: state.result.scene,
-      preset: "",
+    const previous = player.getState();
+    const playing = previous.playing;
+    dispatch({
+      type: "apply",
+      previous: { scene: currentMix(previous), preset: previous.preset },
     });
-    loadScene();
+    applyScene(state.result.scene);
     if (!playing) void play();
   }
   function undo() {
     if (state.kind !== "applied") return;
-    player.setState({
-      ...state.previous,
-      transitionScene: state.previous.scene,
-    });
-    loadScene();
+    applyScene(state.previous.scene, state.previous.preset);
     dispatch({ type: "undo" });
   }
   const privacyOpen = !acknowledged || info;
@@ -172,7 +199,12 @@ export function PromptBar({
     setInfo(false);
   }
   return (
-    <div className={s.dock} data-prompt-bar="" data-offline={unavailable}>
+    <div
+      className={s.dock}
+      data-prompt-bar=""
+      data-offline={unavailable}
+      data-fire={fireOn || undefined}
+    >
       {state.kind === "preview" && (
         <Preview
           result={state.result}
@@ -189,7 +221,7 @@ export function PromptBar({
       )}
       {!unavailable && !pending && !prompt && (
         <div className={s.chips}>
-          {examples.map((example) => (
+          {promptExamples(fireOn, hasFire).map((example) => (
             <button
               type="button"
               key={example}

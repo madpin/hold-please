@@ -1,0 +1,115 @@
+.life {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.chart {
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
+  border: 1px solid
+    color-mix(in srgb, var(--fire-light, #ffb15c) 32%, transparent);
+  border-radius: 15px;
+  background: linear-gradient(160deg, #26170f, #100c0a 78%);
+  box-shadow: inset 0 1px #ffecd912;
+}
+.chart:focus-within {
+  outline: 2px solid #ffd9a0;
+  outline-offset: 2px;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+}
+.readout {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 4px;
+  color: #ffe2bb;
+  font: 600 12px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.readout span:first-child {
+  color: #fff4e4;
+}
+.phase {
+  font: 650 10px var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  fill: #f7ddbf;
+}
+.event,
+.axis {
+  font: 500 11px var(--sans);
+  fill: #e5c4a4;
+}
+.event {
+  fill: #ffd9aa;
+}
+.scrub {
+  position: absolute;
+  inset: 24px 0 0;
+  width: 100%;
+  height: calc(100% - 24px);
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.message,
+.caption {
+  color: var(--muted);
+  font: 13px / 1.45 var(--sans);
+  margin: 0;
+}
+.message {
+  padding: 12px;
+  min-height: 120px;
+}
+.custom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.custom button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  color: #2a1308;
+  font: 600 13px var(--sans);
+  background: linear-gradient(145deg, #ffe5bf, #ffb15c);
+  border: 1px solid #ffcd8b;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.custom label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font: 13px var(--sans);
+}
+.custom input {
+  min-height: 44px;
+  width: 5.5em;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #160e0a;
+  color: #fff3e4;
+  padding-inline: 8px;
+}
+@media (forced-colors: active) {
+  .chart {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+  }
+}

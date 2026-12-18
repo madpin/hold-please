@@ -2,7 +2,7 @@
 import {
   type AnyScene,
   clampScene,
-  type Scene,
+  MixSchema,
   SceneSchema,
   upgradeAnyScene,
 } from "@hold-please/scene";
@@ -180,7 +180,8 @@ export async function disconnectLlm() {
 }
 
 const generatedScene = z.object({
-  scene: SceneSchema,
+  scene: z.union([SceneSchema, MixSchema]),
+  notes: z.array(z.string()).optional(),
   source: z.enum(["user", "server"]),
   model: z.string(),
   clamped: z.array(z.string()),
@@ -188,11 +189,15 @@ const generatedScene = z.object({
 });
 export type GeneratedScene = z.infer<typeof generatedScene>;
 
-export async function nl(prompt: string, scene?: Scene, signal?: AbortSignal) {
+export async function nl(
+  prompt: string,
+  scene?: AnyScene,
+  signal?: AbortSignal,
+) {
   const result = generatedScene.safeParse(
     await request("/api/nl", {
       method: "POST",
-      body: { prompt, scene },
+      body: scene?.v === 2 ? { prompt, base: scene } : { prompt, scene },
       signal,
     }),
   );
