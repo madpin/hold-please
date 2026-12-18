@@ -157,6 +157,12 @@ export function createStove(init: FireComponentInit): FireComponent {
         const g = gate.gain[i];
         // The shut door attenuates interior crackle and sends upper combustion bands
         // through Housing's existing 1.9 kHz pole. The exterior iron ring follows.
+        if (d.p.fire.housing === "sauna") {
+          // A portion of the hearth's low body reaches the listener through the stone pile.
+          const stone = 0.4 * g * bus.low.mid[i];
+          bus.low.mid[i] -= stone;
+          bus.events.mid[i] += stone;
+        }
         const seal = shut * g;
         if (seal > 1e-9) {
           const leak = 1 - 0.62 * seal;
@@ -183,7 +189,10 @@ export function createStove(init: FireComponentInit): FireComponent {
           noise += cavityBand;
         }
         bus.events.mid[i] +=
-          FIRE_STOVE_TRIM * metal * g * ((1 + 0.55 * shut) * ring[i] + 0.32 * noise);
+          FIRE_STOVE_TRIM *
+          metal *
+          g *
+          ((1 + 0.55 * shut) * ring[i] + 0.32 * noise);
       }
       if (Math.abs(cavityBand) + Math.abs(cavityLow) < 1e-9)
         cavityBand = cavityLow = 0;
