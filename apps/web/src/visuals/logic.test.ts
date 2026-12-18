@@ -1,12 +1,13 @@
 // DOM-free checks for visual controls, timing and adaptation.
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
-import { PRESETS } from "@hold-please/scene";
+import { createDefaultScene, PRESETS } from "@hold-please/scene";
 import { Flashes } from "./flash";
 import {
   compositions,
   daylight,
   defaults,
+  dropUnit,
   fromScene,
   normalize,
   palette,
@@ -119,27 +120,31 @@ test("preset glass and lighting follow the scene", () => {
   expect(distant.cloud).toBeGreaterThan(city.cloud);
 });
 
-test("open-air presets pick distinct compositions; shelters keep none", () => {
+test("every preset picks its own composition; shelters keep none open-air", () => {
   const weights = (id: keyof typeof PRESETS) => compositions(PRESETS[id]);
-  expect(weights("forest-after-rain")).toEqual({
+  const only = (key: string) => ({
     storm: 0,
-    forest: 1,
-    meadow: 0,
-  });
-  expect(weights("drizzle-leaves")).toEqual({ storm: 0, forest: 0, meadow: 1 });
-  expect(weights("distant-thunderstorm")).toEqual({
-    storm: 1,
     forest: 0,
     meadow: 0,
+    roof: 0,
+    street: 0,
+    [key]: 1,
   });
-  for (const id of ["tin-roof-night", "city-street-night"] as const)
-    expect(weights(id)).toEqual({ storm: 0, forest: 0, meadow: 0 });
-  for (const id of ["window-storm", "car-rain", "tent-downpour"] as const)
-    expect(fromScene(PRESETS[id])).toMatchObject({
-      storm: 0,
-      forest: 0,
-      meadow: 0,
-    });
+  expect(weights("forest-after-rain")).toEqual(only("forest"));
+  expect(weights("drizzle-leaves")).toEqual(only("meadow"));
+  expect(weights("distant-thunderstorm")).toEqual(only("storm"));
+  expect(weights("tin-roof-night")).toEqual(only("roof"));
+  expect(weights("city-street-night")).toEqual(only("street"));
+  expect(compositions(createDefaultScene())).toEqual(only("street"));
+  for (const id of [
+    "window-storm",
+    "car-rain",
+    "tent-downpour",
+    "porch-summer-storm",
+  ] as const)
+    expect(Object.values(compositions(PRESETS[id])).every((w) => w === 0)).toBe(
+      true,
+    );
   const storm = PRESETS["distant-thunderstorm"];
   const between = compositions({
     ...storm,
@@ -147,4 +152,21 @@ test("open-air presets pick distinct compositions; shelters keep none", () => {
   });
   expect(between.storm).toBeGreaterThan(0);
   expect(between.storm).toBeLessThan(1);
+  const sum = Object.values(between).reduce((a, b) => a + b, 0);
+  expect(sum).toBeCloseTo(1, 6);
+  const crowded = compositions({
+    ...createDefaultScene(),
+    env: { ...createDefaultScene().env, space: "field" },
+    surfaces: { ...createDefaultScene().surfaces, plants: 1 },
+    rain: { ...createDefaultScene().rain, distance: 0.6, closeness: 1 },
+  });
+  expect(Object.values(crowded).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+});
+
+test("drop scale follows the short side and ignores pixel density", () => {
+  expect(dropUnit(1440, 900)).toBe(1);
+  expect(dropUnit(900, 1440)).toBeCloseTo(0.625, 6);
+  expect(dropUnit(390, 844)).toBe(0.5);
+  expect(dropUnit(390 * 3, 844 * 3)).toBe(dropUnit(390, 844));
+  expect(dropUnit(0, 0)).toBe(0.5);
 });

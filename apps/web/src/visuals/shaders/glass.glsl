@@ -3,7 +3,8 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D scene;
-uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike, room;
+uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike, unit;
+uniform vec4 shelter;
 uniform vec4 hits[24];
 uniform int hitCount;
 
@@ -19,12 +20,13 @@ float noise(vec2 p) {
              mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
 // Signed distance controls the meniscus; local cap coordinates steer the lens.
-void bead(inout vec3 field,vec2 local) {
+// w carries the drop kind: integer class (0 bead, 1 mid, 2 lens) plus a hash.
+void bead(inout vec4 field,vec2 local,float kind) {
   float d=length(local)-1.;
   float t=clamp(.5+.5*(field.z-d)/.28,0.,1.);
-  field=vec3(mix(field.xy,local,t),mix(field.z,d,t)-.28*t*(1.-t));
+  field=vec4(mix(field.xy,local,t),mix(field.z,d,t)-.28*t*(1.-t),t>.5 ? kind : field.w);
 }
-void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wipe) {
+void pinned(inout vec4 field,vec2 p,float scale,float seed,float chance,float wipe,float cls) {
   vec2 cell=p*scale+seed+layoutSeed;
   cell.x+=hash(vec2(floor(cell.y),seed));
   vec2 id=floor(cell);
@@ -39,12 +41,75 @@ void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wi
   d.y*=1.+.13*clamp(d.x,-1.,1.)*(b-.5);
   d.x*=1.+.32*b*b*clamp(d.y,-.55,1.);
   d.y*=.98-.20*b*b+.13*c;
-  bead(field,d);
-  if(scale<16. && c>.63 && size<.22) bead(field,(d-vec2(.63,.48))/.57);
+  float kind=cls+.99*hash(id+21.);
+  // A few drops sag into a teardrop where a trail is about to break away.
+  if(cls>.5 && fract(kind)>.84) d.y*=d.y<0. ? .58 : 1.;
+  bead(field,d,kind);
+  if(scale<16. && c>.63 && size<.22) bead(field,(d-vec2(.63,.48))/.57,kind);
+}
+float band(float x,float w){return 1.-smoothstep(w-.0016,w+.0016,abs(x));}
+// In-focus shelter foregrounds: porch rail and bulb, car dash glow, tent canvas and lantern.
+vec3 shelterFore(vec3 wet,vec2 f,float hw) {
+  vec3 warm=vec3(1.,.62,.3);
+  if(shelter.x>.001) {
+    vec2 bulb=vec2(-.5*hw,.83);
+    vec2 bd=f-bulb;
+    float r=length(bd);
+    vec3 lit=wet+warm*(.3*exp(-r*4.)+.45*exp(-r*18.));
+#ifndef LITE
+    float ang=atan(bd.x,-bd.y);
+    lit+=warm*smoothstep(.55,.95,noise(vec2(ang*5.,time*.05)))*exp(-r*5.)*(1.-smoothstep(-.1,0.,bd.y))*.08;
+#endif
+    float w=mix(.6,1.,hw/.8);
+    float post=band(abs(f.x)-.85*hw,.03*w);
+    float rail=max(band(f.y-.27,.013),band(f.y-.05,.009));
+    float bal=band((fract(f.x/.055)-.5)*.055,.0065*w)*step(f.y,.27)*step(.05,f.y);
+    float beam=smoothstep(.925,.93,f.y)+band(f.x-bulb.x,.0012)*step(bulb.y,f.y);
+    float sil=clamp(max(max(post,rail),max(bal,beam)),0.,1.);
+    float near=exp(-length(f-bulb)*2.2);
+    vec3 wood=vec3(.008,.006,.005)+warm*near*(.5*exp(-abs(f.y-.283)*300.)*band(f.y-.27,.013)+.08);
+    lit=mix(lit,wood,sil);
+    lit=mix(lit,vec3(4.,3.2,2.2),1.-smoothstep(.006,.01,r));
+    lit+=warm*1.2*exp(-r*70.);
+    wet=mix(wet,lit,shelter.x);
+  }
+  if(shelter.z>.001) {
+    float cl=-.35*hw;
+    float top=.12+.055*exp(-pow((f.x-cl)/(.22*hw+.05),2.));
+    float rim=exp(-abs(f.y-top)*400.);
+    vec3 lit=wet+vec3(.15,.45,.6)*exp(-length((f-vec2(cl,top+.05))*vec2(1.4,4.))*5.)*.35;
+    vec3 dash=vec3(.004,.005,.008)+vec3(.06,.08,.1)*exp(-(top-f.y)*60.);
+    dash+=vec3(.3,.85,1.)*1.6*exp(-length((f-vec2(cl,top-.035))*vec2(1.,2.2))*30.);
+    dash+=vec3(1.,.55,.15)*1.2*exp(-length((f-vec2(.28*hw,.07))*vec2(1.,2.))*45.);
+    lit=mix(lit,dash,1.-smoothstep(top-.002,top+.002,f.y));
+    lit+=vec3(.25,.35,.45)*rim*.35;
+    lit=mix(lit,vec3(.004,.005,.007),hw>.45 ? 1.-smoothstep(-.003,.003,hw-.05-f.y*.12-abs(f.x)) : 0.);
+    wet=mix(wet,lit,shelter.z);
+  }
+  if(shelter.w>.001) {
+    float halfW=(.36*hw+.05)*pow(max(0.,1.-f.y/.97),.8)+.01;
+    float ex=abs(f.x)-halfW;
+    vec2 lan=vec2(-(halfW+hw)*.5-.01,.7);
+    float ld=length(f-lan);
+    float glow=exp(-ld*2.6);
+    vec3 fabric=vec3(.36,.25,.14)*(.1+1.4*glow);
+    // Irregular drape: folds widen and drift with height instead of a regular stripe.
+    float drape=sin(ex*(55.+25.*sin(f.y*2.3))+3.*sin(f.y*4.+ex*9.))+.5*sin(ex*140.+f.y*7.);
+    fabric*=.84+.09*drape+.08*(noise(f*vec2(30.,6.))-.5)+.04*(hash(floor(f*vec2(420.,380.)))-.5);
+    fabric*=1.-.55*band(ex-.045,.0022)-.4*band(ex-.054,.0014)*step(.45,fract(f.y*70.));
+    fabric*=1.-.45*band(f.y-.62-.25*ex,.002);
+    fabric+=warm*exp(-ex*90.)*(.25+glow);
+    vec3 lit=wet+warm*.14*exp(-ld*1.6);
+    lit=mix(lit,fabric,smoothstep(-.002,.002,ex));
+    lit=mix(lit,vec3(4.,2.9,1.7),1.-smoothstep(.01,.016,ld));
+    lit+=warm*(1.3*exp(-ld*40.)+.3*exp(-ld*9.));
+    wet=mix(wet,lit,shelter.w);
+  }
+  return wet;
 }
 void main() {
-  vec2 p=uv*vec2(aspect,1.);
-  vec3 field=vec3(0.,0.,4.);
+  vec2 p=uv*vec2(aspect,1.), pd=p/unit;
+  vec4 field=vec4(0.,0.,4.,0.);
   float cluster=(.6*noise(p*2.3+17.+layoutSeed)+.4*noise(p*7.9+layoutSeed));
   vec2 centred=abs(uv-.5)*2.;
   float rim=max(centred.x,centred.y);
@@ -69,7 +134,7 @@ void main() {
   #ifdef LITE
   running*=step(0.,lane)*(1.-step(columns,lane));
   #endif
-  float base=.0045+.007*b+.013*mass*b*b;
+  float base=(.0045+.007*b+.013*mass*b*b)*unit;
   float pickup=.74-b*.56;
   float captured=smoothstep(pickup-.025,pickup+.025,travel);
   float radius=base*(1.+.61*captured+.26*travel);
@@ -83,29 +148,29 @@ void main() {
   trail+=running*.65*smoothstep(0.,radius,-dy)*(1.-smoothstep(radius,radius+dripLength+.001,-dy));
   float wake=trail*(1.-smoothstep(.42,1.48,abs(dx)/width));
   #ifdef LITE
-  pinned(field,p,21.,12.7,chance,wake);
+  pinned(field,pd,21.,12.7,chance,wake,1.);
   #else
-  pinned(field,p,7.,24.6,chance*.5,wake);
-  pinned(field,p,22.,12.7,chance*.9,wake);
-  pinned(field,p,64.,7.3,min(1.,chance*1.2),wake);
+  pinned(field,pd,7.,24.6,chance*.5*unit*unit,wake,2.);
+  pinned(field,pd,22.,12.7,chance*.9,wake,1.);
+  pinned(field,pd,64.,7.3,min(1.,chance*1.2),wake,0.);
   #endif
   if(running>.001) {
     vec2 drop=vec2(dx,dy/(1.48+.38*cos(phase*6.283)))/(radius*running);
     drop.x*=1.+.48*clamp(drop.y,-.35,1.);
-    bead(field,drop);
+    bead(field,drop,1.5);
     #ifndef LITE
     float leaderY=1.13-1.42*(.66*pickup+.34*travel);
     float leaderRadius=base*.82*(1.-captured)*running;
-    if(leaderRadius>.0001) bead(field,vec2(dx,(p.y-leaderY)*.84)/leaderRadius);
+    if(leaderRadius>.0001) bead(field,vec2(dx,(p.y-leaderY)*.84)/leaderRadius,1.5);
     #endif
     float grain=floor(p.y*66.+b);
-    float remnant=(.0013+.0021*hash(vec2(id,grain)))*running*smoothstep(0.,.04,dy)*(1.-smoothstep(.15,tail,dy));
-    bead(field,vec2(dx+.002*sin(grain), (fract(p.y*66.+b)-.5)/66.)/max(.0001,remnant));
+    float remnant=(.0013+.0021*hash(vec2(id,grain)))*unit*running*smoothstep(0.,.04,dy)*(1.-smoothstep(.15,tail,dy));
+    bead(field,vec2(dx+.002*sin(grain), (fract(p.y*66.+b)-.5)/66.)/max(.0001,remnant),.5);
   }
   for(int i=0;i<24;i++) {
     if(i>=hitCount) break;
     vec4 e=hits[i];
-    bead(field,(uv-e.xy)*vec2(aspect,1.)/max(.0001,e.z*e.w));
+    bead(field,(uv-e.xy)*vec2(aspect,1.)/max(.0001,e.z*e.w*unit),1.3);
   }
   float coarse=smoothstep(.19,.81,noise(p*vec2(3.,4.)+4.+layoutSeed));
   #ifdef LITE
@@ -116,7 +181,7 @@ void main() {
   frost*=1.-wake;
   vec3 baseColor=textureLod(scene,uv+vec2(dx*wake*.49/aspect,0.),
       glass*mix(.45,1.15+blur*2.2+frost,1.-wake)).rgb*4.;
-  vec3 mist=vec3(.03)+textureLod(scene,uv,5.).rgb*2.5;
+  vec3 mist=vec3(.006)+textureLod(scene,uv,5.).rgb*2.5;
   vec3 wet=mix(baseColor,mist,frost);
   float channel=dx/width;
   wet+=trail*(exp(-abs(channel+.84)*8.)*.105-exp(-abs(channel-.75)*5.)*.024);
@@ -125,22 +190,33 @@ void main() {
   wet*=1.-.22*exp(-abs(d-.11)*5.);
   if(d<aa) {
     vec2 q=field.xy;
-    float r2=dot(q,q);
-    vec2 image=uv-q*vec2(.11/aspect,.17)*(1.+.45*r2);
-    vec3 lens=textureLod(scene,image,.35).rgb*4.*1.3;
+    float r2=dot(q,q), cls=floor(field.w), h=fract(field.w);
+    float big=step(1.9,cls), small=1.-step(.9,cls);
+    float frosted=(1.-small)*(1.-big)*step(h,.15);
+    float power=mix(.09,.2,1.-small)*(.75+.5*h);
+    vec2 image=uv-q*vec2(power/aspect,power*1.5)*(1.+.45*r2);
+    vec3 behind=textureLod(scene,uv,4.).rgb*4.;
+    float lum=min(dot(behind,vec3(.3,.6,.1))*2.,1.);
+    vec3 lens=textureLod(scene,image,mix(.35,3.5,frosted)).rgb*4.*mix(1.05,1.75,1.-small);
     vec2 light=normalize(vec2(-.55,.84));
     float facing=dot(q,light);
-    float edge=smoothstep(-.16,0.,d);
+    // Mid drops get a thick dark meniscus; beads only a hairline.
+    float edge=smoothstep(mix(-.14,-.42,(1.-small)*(1.-.4*big)),0.,d);
     float rimLit=edge*smoothstep(.1,.9,facing);
-    float glint=exp(-dot((q-vec2(-.34,.5))*vec2(7.5,11.),(q-vec2(-.34,.5))*vec2(7.5,11.)));
-    float caustic=exp(-abs(length(q+vec2(.08,-.05))-.72)*10.)*smoothstep(.05,.8,-facing);
-    lens*=1.-edge*.7*(1.-rimLit);
-    lens+=vec3(.88,.95,1.)*(glint*(1.5+strike)+rimLit*.22)+lens*caustic*.9;
-    wet=mix(wet,lens,1.-smoothstep(-aa,aa,d));
+    vec2 g=(q-vec2(-.34,.5)-.14*(h-.5))*vec2(7.5,11.)*mix(1.,2.2,small);
+    float glint=exp(-dot(g,g))*mix(.15,1.4,1.-small)*(1.-frosted)*(.3+1.5*lum);
+    glint+=small*step(.93,h)*exp(-r2*6.)*lum*2.5;
+    float caustic=exp(-abs(length(q+vec2(.08,-.05))-.74)*mix(10.,16.,big))*smoothstep(.05,.8,-facing)*mix(.5,2.2,big)*(1.-small);
+    lens*=1.-edge*mix(.45,.72,1.-small)*(1.-rimLit);
+    lens+=vec3(.88,.95,1.)*(glint*(1.+strike)+rimLit*mix(.06,.2,1.-small))+(lens+vec3(.05)*lum)*caustic;
+    lens=mix(lens,behind*1.05+.01,frosted*.65);
+    wet=mix(wet,lens,(1.-smoothstep(-aa,aa,d))*mix(1.,.8,frosted));
   }
+  float room=shelter.y;
+  vec2 f=vec2((uv.x-.5)*aspect,uv.y);
+  float hw=min(aspect*.5,.8);
+  wet=shelterFore(wet,f,hw);
   if(room>.001) {
-    vec2 f=vec2((uv.x-.5)*aspect,uv.y);
-    float hw=min(aspect*.5,.8);
     vec2 lampAt=vec2(.14*hw,.36);
     vec2 ld=(f-lampAt)*vec2(1.,1.15);
     float shade=max(abs(ld.y)-.05,abs(ld.x)-(.06+.4*max(0.,.05-ld.y)*.9));

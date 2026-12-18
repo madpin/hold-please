@@ -5,10 +5,10 @@ import {
   clamp,
   daylight,
   defaults,
+  dropUnit,
   listeners,
   normalize,
   palette,
-  twilight,
   type VisualParams,
 } from "./params";
 import { type Quality, QualityController, type Tier } from "./quality";
@@ -165,7 +165,6 @@ export function createRainGlass(
     shelter = [0, 0, 0, 0],
     day = 0,
     variant = 0,
-    evening = 0,
     fade = 0.5;
   let raf = 0,
     last: number | undefined,
@@ -242,13 +241,12 @@ export function createRainGlass(
     "windSpeed",
     "windDirection",
     "flash",
-    "cloud",
-    "foliage",
     "mass",
-    "city",
     "storm",
     "forest",
     "meadow",
+    "roof",
+    "street",
   ] as const;
   const glowNames = ["glow0", "glow1", "glow2"];
   function render(dt: number, now: number) {
@@ -264,7 +262,6 @@ export function createRainGlass(
         (Number(params.listener === listeners[i + 1]) - shelter[i]) * alpha;
     variant += (params.variant - variant) * alpha;
     day += (goalDay - day) * alpha;
-    evening += (twilight(params.timeOfDay) - evening) * alpha;
     const flash = flashes.value(now, !!reduced()) * params.flash;
     gl.bindFramebuffer(gl.FRAMEBUFFER, background.fb);
     gl.viewport(0, 0, w >> 1, h >> 1);
@@ -285,15 +282,13 @@ export function createRainGlass(
     gl.uniform1f(sky.u("time"), sim);
     gl.uniform1f(sky.u("aspect"), w / h);
     gl.uniform1f(sky.u("day"), day);
-    gl.uniform1f(sky.u("evening"), evening);
     gl.uniform1f(sky.u("variant"), variant);
-    gl.uniform1f(sky.u("foliage"), params.foliage);
-    gl.uniform1f(sky.u("cloud"), params.cloud);
     gl.uniform1f(sky.u("strike"), flash);
-    gl.uniform1f(sky.u("city"), params.city);
     gl.uniform1f(sky.u("storm"), params.storm);
     gl.uniform1f(sky.u("forest"), params.forest);
     gl.uniform1f(sky.u("meadow"), params.meadow);
+    gl.uniform1f(sky.u("roof"), params.roof);
+    gl.uniform1f(sky.u("street"), params.street);
     draw();
     gl.bindFramebuffer(gl.FRAMEBUFFER, surface.fb);
     gl.viewport(0, 0, w, h);
@@ -310,7 +305,11 @@ export function createRainGlass(
     gl.uniform1f(glass.u("wind"), params.windDirection * params.windSpeed);
     gl.uniform1f(glass.u("strike"), flash);
     gl.uniform1f(glass.u("mass"), params.mass);
-    gl.uniform1f(glass.u("room"), shelter[1]);
+    gl.uniform4fv(glass.u("shelter"), shelter);
+    gl.uniform1f(
+      glass.u("unit"),
+      dropUnit(canvas.clientWidth, canvas.clientHeight),
+    );
     while (events[0] && sim - events[0].born > 3) events.shift();
     for (let i = 0; i < events.length; i++) {
       const e = events[i],
@@ -425,7 +424,6 @@ export function createRainGlass(
       if (seconds === 0) {
         colors = goal;
         day = goalDay;
-        evening = twilight(params.timeOfDay);
         variant = params.variant;
         shelter = shelter.map((_, i) =>
           Number(params.listener === listeners[i + 1]),
