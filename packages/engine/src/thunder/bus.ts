@@ -41,6 +41,9 @@ function lightningEvent(): LightningEvent {
 }
 export const MAX_ACTIVE = 8;
 export const FADE_SEC = 0.1;
+/** Voices that sum at unit gain; beyond this the bus eases down by sqrt(3 / active). */
+export const TRIM_FROM = 3;
+const TRIM_SEC = 0.3;
 const PENDING = 64;
 const EVENTS = 128;
 type Pending = {
@@ -74,6 +77,8 @@ export class ThunderBus {
   private wake = Infinity;
   private activeCount = 0;
   private fadingCount = 0;
+  private trimGain = 1;
+  private readonly trimCoef: number;
   readonly left = new Float64Array(128);
   readonly right = new Float64Array(128);
   constructor(
@@ -82,6 +87,7 @@ export class ThunderBus {
     voices = PENDING + MAX_ACTIVE + 16,
     private readonly maxActive = MAX_ACTIVE,
   ) {
+    this.trimCoef = 1 - Math.exp(-1 / (TRIM_SEC * rate));
     this.rampLength = Math.max(2, Math.round(FADE_SEC * rate));
     this.ramp = new Float64Array(this.rampLength + 1);
     for (let i = 0; i <= this.rampLength; i++)
@@ -219,8 +225,28 @@ export class ThunderBus {
     voice.fadeAge = 0;
     this.fading[slot] = voice;
   }
+  /** Polyphony trim now: 1 up to 3 active voices, then eased toward sqrt(3 / active). */
+  get trim() {
+    return this.trimGain;
+  }
+  private applyTrim(start: number, end: number) {
+    const target =
+      this.activeCount > TRIM_FROM
+        ? Math.sqrt(TRIM_FROM / this.activeCount)
+        : 1;
+    let g = this.trimGain;
+    if (g === 1 && target === 1) return;
+    const k = this.trimCoef;
+    for (let i = start; i < end; i++) {
+      g += (target - g) * k;
+      this.left[i] *= g;
+      this.right[i] *= g;
+    }
+    this.trimGain = target === 1 && 1 - g < 1e-9 ? 1 : g;
+  }
   render(frame: number, position: number, count: number, crackGain: number) {
     const end = position + count;
+    const start = position;
     this.left.fill(0, position, end);
     this.right.fill(0, position, end);
     while (position < end) {
@@ -267,6 +293,7 @@ export class ThunderBus {
       position += n;
       frame += n;
     }
+    this.applyTrim(start, end);
   }
   drain(out: EngineEvent[]) {
     let n = 0;

@@ -24,7 +24,9 @@ export function denseStorm(
   const engine = new Engine({ sampleRate: sr, seed: 11, quality });
   engine.setScene(scene, 0);
   const candidates = director(directorSlice(scene), 0, seconds)
-    .events.filter((e): e is LightningCandidate & { t: number } => e.type === "lightning")
+    .events.filter(
+      (e): e is LightningCandidate & { t: number } => e.type === "lightning",
+    )
     .sort((a, b) => a.t - b.t);
   const frames = seconds * sr;
   const left = new Float32Array(frames);
@@ -40,7 +42,11 @@ export function denseStorm(
       next++;
     }
     const t0 = performance.now();
-    engine.render(left.subarray(frame, frame + 128), right.subarray(frame, frame + 128), 128);
+    engine.render(
+      left.subarray(frame, frame + 128),
+      right.subarray(frame, frame + 128),
+      128,
+    );
     const ms = performance.now() - t0;
     total += ms;
     if (frame > sr) worst = Math.max(worst, ms);
