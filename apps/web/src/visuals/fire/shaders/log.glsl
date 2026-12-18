@@ -56,35 +56,40 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
     // Unwrap the grain around the cylinder so plates narrow at its silhouette.
     vec2 fibre=vec2(q.x,asin(sy)*r);
     fibre.y+=.012*sin(q.x*5.2+id)+.008*(noise(vec2(q.x*18.,id))-.5);
-    vec2 mat=fibre*vec2(4.5,23.)+id;
+    vec2 mat=fibre*vec2(7.,32.)+id;
     vec2 warp=vec2(noise(mat*.54),noise(mat*.54+8.));
-    vec3 plate=plates(mat+warp*1.3);
-    float fissure=1.-smoothstep(.007,.15,plate.z);
+    vec3 plate=plates(mat+warp*1.6+.23*vec2(noise(mat*2.7),noise(mat*3.+9.)));
     vec2 strands=fibre*vec2(5.,68.)+id+warp*.45;
     float grain=noise(strands);
-    float fibreTip=noise(strands*vec2(3.4,2.1));
     float woody=noise(mat*.56+id);
     float lift=(noise(strands+vec2(0.,.20))-grain)*2.1;
     float normalY=clamp(sy+lift+.18*plate.y,-.99,.99);
     float roundness=sqrt(1.-normalY*normalY);
     float key=max(0.,normalY*.89+roundness*.36);
-    float mantle=smoothstep(.22,.74,woody+.18*grain);
-    float reflecting=.32+.68*state.r;
-    vec3 char=vec3(.035,.032,.031)*(1.+fibreTip);
-    vec3 splitWood=mix(vec3(.33,.19,.094),vec3(.19,.109,.068),state.g)*(.6+.65*grain+.40*fibreTip);
-    vec3 wood=mix(char,splitWood,mantle*(1.-state.g*.6));
-    float dust=state.b*smoothstep(.28,.65,grain+.25*fibreTip);
-    wood+=dust*vec3(.19,.16,.13)*smoothstep(.4,.8,woody);
-    wood*=vec3(.32,.43,.58)+key*reflecting*vec3(3.9,2.1,1.08);
-    wood*= (.26+.74*grain*grain)*(1.-.85*fissure);
-    wood+=reflecting*vec3(.23,.095,.03)*pow(max(0.,normalY),4.)*(.25+.75*fibreTip);
-    float contact=pow(max(0.,-normalY),2.6)*state.r;
-    wood+=vec3(.23,.050,.009)*contact*(.45+.7*woody);
-    float pocket=noise(fibre*vec2(2.5,10.)+id*1.7);
-    float breach=smoothstep(.42,.81,pocket+.22*lift);
-    float hot=state.r*clamp(.24+.78*breach+.20*abs(sy),0.,1.15);
-    float split=smoothstep(.53,.87,noise(strands*vec2(.45,1.3)+id));
-    wood+=embers(hot)*breach*(fissure*(.34+1.62*smoothstep(.38,.72,grain))+.17*split*smoothstep(.58,.88,grain));
+    vec2 pores=fibre*vec2(34.,191.)+id;
+    pores.y+=3.8*noise(fibre*vec2(6.,26.)+id)+.95*noise(pores*.48);
+    float sliver=noise(pores);
+    float splinter=noise(pores*vec2(2.8,1.9)+vec2(.5,grain));
+    float material=noise(fibre*vec2(5.,29.)+warp*2.+id);
+    float charred=smoothstep(.22,.69,material+.32*state.g+.20*sliver);
+    float groove=smoothstep(.24,.80,sliver+.24*(splinter-.5));
+    float charPlate=smoothstep(.005,.15,plate.z+.085*(splinter-.5));
+    vec3 splitWood=vec3(.30,.135,.048)*(.37+.69*groove+.23*splinter);
+    vec3 charBark=vec3(.077,.071,.061)*(.58+.42*groove+.32*charPlate);
+    vec3 wood=mix(splitWood,charBark,charred);
+    wood+=vec3(.24,.21,.17)*state.b*smoothstep(.48,.86,woody+.26*sliver)*groove;
+    float relief=clamp(key+.34*(sliver-.5)+.23*(splinter-.5),0.,1.);
+    wood*=vec3(.48,.51,.58)+vec3(3.2,1.85,.94)*relief*(.37+.63*state.r);
+    wood*=mix(.48,1.,charPlate)*(.57+.43*groove);
+    float edgeLight=pow(max(0.,normalY),3.)*smoothstep(.38,.75,sliver);
+    wood+=vec3(.13,.070,.034)*edgeLight*state.r;
+    float under=pow(max(0.,-normalY),1.6)*state.r;
+    wood+=vec3(.23,.059,.009)*under*(.27+.73*noise(mat*.58));
+    float breach=smoothstep(.52,.87,noise(mat*.58)+.18*sliver);
+    float hot=state.r*(.64+.44*breach);
+    float opened=(1.-charPlate)*smoothstep(.24,.70,sliver+.2*grain);
+    wood*=.55+.45*noise(fibre*vec2(4.,14.)+id);
+    wood+=embers(hot)*breach*(opened*.48+.012*groove*groove);
     // A chipped outer rind frames the oblique split end and its radial checks.
     vec2 end=vec2((q.x-len)*1.65,q.y)/taper;
     float er=length(end);
@@ -102,59 +107,30 @@ vec4 timber(vec2 p, vec2 a, vec2 b, float r, float id, vec3 state) {
     }
     return vec4(wood*alpha,alpha);
 }
-// Overlapping clinker nodules are shaded as individual fractured solids.
+// Cellular crust and luminous interstices on the coal mound.
 vec4 coalBank(vec2 p,vec3 state){
-    float gritBed=noise(p*vec2(27.,48.)+seed);
-    float hollow=length((p-vec2(0.,-.19))*vec2(1.02,4.35));
-    float bed=(1.-smoothstep(.76,1.04,hollow+.075*gritBed))*.96;
-    vec3 peat=vec3(.045,.027,.022)*(.68+.8*gritBed);
-    peat+=embers(state.r)*smoothstep(.37,.84,noise(p*vec2(8.,17.)+seed))*.16;
-    vec4 result=vec4(peat*bed,bed);
-    for(int row=0; row<3; row++){
-        float depth=float(row);
-        float pitch=.127+.019*depth+.010*coal;
-        float offset=hash(vec2(depth+seed,9.))*4.;
-        float column=floor(p.x/pitch+offset);
-        for(int k=-1;k<=1;k++){
-            float index=column+float(k);
-            vec2 id=vec2(index+seed,depth*8.31+seed);
-            float roll=hash(id+11.);
-            float cx=(index-offset+.15+.71*hash(id+7.))*pitch;
-            float mound=sqrt(max(0.,1.-cx*cx));
-            if(abs(cx)>.99 || mound<.05) continue;
-            float cy=-.15+(.12-depth*.096)*mound+
-                     .105*(hash(id+1.7)-.5);
-            vec2 extent=vec2(pitch*(.39+.40*roll),
-                     (.042+.050*hash(id+6.1))*(.50+.50*mound));
-            vec2 v=(p-vec2(cx,cy))/extent;
-            v.y+=v.x*(roll-.5)*.84;
-            if(any(greaterThan(abs(v),vec2(1.35))))continue;
-            float facet=max(abs(v.x)*.91+.25*abs(v.y),abs(v.y)*.86+.25*abs(v.x));
-            float crag=noise(v*2.5+id*3.1);
-            float grit=noise(v*7.+id*1.9);
-            float hull=facet+.27*crag+.085*grit;
-            float aa=max(fwidth(p.y)/extent.y,.025);
-            float alpha=1.-smoothstep(.97-aa,.97+aa,hull);
-            if(alpha<.001)continue;
-            float lateral=v.x*.63+(crag-.5)*.75;
-            float vertical=v.y*.72+(grit-.5)*.42;
-            float diffuse=clamp(.3-lateral*.29+vertical*.69,.09,.98);
-            float pulsing=state.r*(.68+.56*hash(id+28.));
-            float ash=state.b*(.4+1.2*roll)*smoothstep(.29,.72,crag+v.y*.34);
-            vec3 crust=vec3(.063,.048,.045)*(.45+grit+crag*.3)+vec3(.22,.19,.16)*ash*smoothstep(.45,.72,grit);
-            vec3 mineral=crust*(vec3(.55,.65,.82)+diffuse*vec3(2.4,1.3,.73));
-            // Broad hot interiors break through the shell in isolated pockets.
-            float exposed=smoothstep(.48,.84,noise(v*2.7+id)+.14*roll-.20*v.y);
-            float lobe=clamp(.64+roll*.41-.19*v.y+.2*(grit-.5),0.,1.);
-            mineral+=embers(pulsing*lobe)*exposed*(.26+.80*roll);
-            if(roll>.64){
-                vec3 fracture=plates(v*vec2(.52,1.13)+id*.8+crag*.78);
-                mineral+=embers(pulsing)*exposed*(1.-smoothstep(.015,.13,fracture.z))*.72;
-            }
-            result=vec4(mineral*alpha,alpha)+result*(1.-alpha);
-        }
-    }
-    return result;
+    vec2 bedSpace=vec2(p.x,(p.y+.15)*3.9);
+    float mound=1.-length(bedSpace);
+    if(mound<-.15) return vec4(0.);
+    vec2 cells=p*vec2(13.,20.)+seed;
+    float coarse=noise(cells*.55), grit=noise(cells*3.7);
+    cells+=vec2(noise(cells*.62+6.),coarse)*1.3;
+    vec3 plate=plates(cells+.15*grit);
+    float boundary=mound+.11*(coarse-.5)+.095*(plate.z-.35);
+    float alpha=smoothstep(-.012,.045,boundary);
+    float height=smoothstep(.008,.33,plate.z);
+    float rim=exp(-plate.z*(9.+7.*coarse));
+    float faceLight=clamp(.48+.84*plate.y-.45*plate.x+.32*(grit-.5),0.,1.);
+    float dust=state.b*smoothstep(.32,.68,coarse+.45*plate.y);
+    vec3 shell=mix(vec3(.021,.017,.016),vec3(.17,.155,.14),dust);
+    shell*=height*(.35+faceLight)*(.56+.9*grit);
+    float hollow=noise(cells*.28+11.);
+    float radiant=sqrt(state.r)*clamp(.67+.42*hollow+.24*coarse,0.,1.12);
+    float chips=smoothstep(.54,.89,grit+.18*plate.y)*smoothstep(.45,.72,hollow);
+    float exposed=(rim*(.42+.75*coarse)+.65*chips+.34*smoothstep(.42,.78,grit*.52+coarse*.51+.22*plate.y))*smoothstep(.015,.23,boundary);
+    vec3 glow=embers(radiant)*exposed;
+    shell+=vec3(.12,.038,.007)*state.r*faceLight*(.3+.7*coarse);
+    return vec4((shell+glow)*alpha,alpha);
 }
 void main() {
     vec2 p=(uv-lightPos)*viewScale/span;
@@ -169,6 +145,10 @@ void main() {
             else if(i==1){a=vec2(-.21,-.205);b=vec2(.84,.018);}
             else {a=vec2(-.87,-.065);b=vec2(.51,-.272);}
             vec4 logLayer=timber(p,a,b,r*(i==2?1.24:.85),seed+float(i)*7.19,state)*(1.-coal);
+            vec2 axis=b-a;
+            float reach=clamp(dot(p-a,axis)/dot(axis,axis),0.,1.);
+            vec2 shadow=p-a-axis*reach-vec2(.014,-.044);
+            result.rgb*=1.-.53*exp(-dot(shadow,shadow)/(r*r*1.8));
             result=logLayer+result*(1.-logLayer.a);
         }
     }

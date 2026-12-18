@@ -36,51 +36,67 @@ vec3 emission(float t) {
     int i=int(q);
     return mix(ramp[i],ramp[i+1],fract(q));
 }
-// x, root elevation, plume reach and radius in bed space.
-const vec4 sources[6]=vec4[6](
-    vec4(-.77,-.064,.37,.14), vec4(-.49,-.040,.76,.235),
-    vec4(-.22,.012,.42,.18), vec4(.015,-.055,1.04,.279),
-    vec4(.43,-.04,.63,.196), vec4(.72,-.071,.39,.16));
+// Root position, lift and spread of the gas escaping between split faces.
+const vec4 ports[9]=vec4[9](
+    vec4(-.79,-.077,.38,.16), vec4(-.62,-.037,.64,.19),
+    vec4(-.36,-.065,.51,.22), vec4(-.24,.006,.98,.17),
+    vec4(-.035,-.028,.77,.23), vec4(.14,.035,1.05,.20),
+    vec4(.35,-.056,.42,.18), vec4(.49,-.043,.70,.19),
+    vec4(.76,-.069,.38,.13));
 
 void main() {
     vec2 p=(uv-origin)*screen/extent;
-    if(burn<=.017 || abs(p.x)>1.24 || p.y<-.18 || p.y>1.27){color=vec4(0);return;}
-    float y=max(p.y,0.);
-    float t=mod(time,1000.);
-    vec2 adv=vec2(p.x*3.1+seed,p.y*3.65-t*1.52);
-    float eddy=fbm(adv*.72)-.49;
-    float curl=full ? fbm(adv*.91+vec2(4.8*eddy,-2.5*eddy)+17.)-.49 : eddy;
-    vec2 warped=adv+vec2(2.8*eddy+1.6*curl,-2.1*curl);
-    float lean=(eddy*.83+curl*.54)*(.12+y)+gust*y*.26;
-    float steps=full ? 12. : 4.;
-    vec4 volume=vec4(0.);
-    for(int i=0;i<12;i++){
-        if(float(i)>=steps) break;
-        float z=(float(i)+.5)*2./steps-1.;
-        vec2 flow=warped+vec2(z*1.35,z*.27);
-        float whorl=noise(flow*vec2(2.4,.84));
-        float striation=noise(flow*vec2(6.6,2.1)+whorl*2.);
-        float x=p.x-lean-(whorl-.5)*(.16+.48*y);
-        float gas=0.;
-        for(int j=0;j<6;j++){
-            vec4 source=sources[j];
-            float h=(p.y-source.y)/source.z;
-            float radius=source.w*max(.13,1.-.72*max(h,0.));
-            float side=(x-source.x*(1.-.12*y))/radius;
-            float depth=z+sin(float(j)*2.84)*.37;
-            float shell=1.-side*side-depth*depth*3.-h*h
-                       +(whorl-.5)*(1.+2.8*y)+(striation-.5)*(.45+.8*y);
-            gas=max(gas,smoothstep(-.17,.77,shell)*smoothstep(-.10,.09,h));
-        }
-        float folds=noise(flow*vec2(4.1,.94)+vec2(whorl*3.1,striation*.38));
-        float hot=clamp(.13+.40*gas+.29*whorl+.26*folds+.10*burn-.22*y,0.,1.);
-        float entrained=smoothstep(.29,.72,noise(adv*vec2(2.6,.85)+vec2(whorl*2.+z*.32,eddy)));
-        float alpha=1.-exp(-gas*(.2+.80*folds)*(.24+1.1*entrained)*4.7/steps);
-        vec3 radiance=emission(hot)*flicker*(.81+.42*glow);
-        radiance.gb*=mix(vec2(.20,.10),vec2(.81,.75),smoothstep(.62,1.,hot));
-        radiance=mix(radiance,vec3(.07,.34,.96),(fuel.x+.25*fuel.y)*(1.-smoothstep(.1,.56,y)));
+    if(burn<=.017 || abs(p.x)>1.24 || p.y<-.18 || p.y>1.3){color=vec4(0);return;}
+    float y=max(p.y,0.), t=mod(time,1000.);
+    vec2 adv=vec2(5.7*p.x+seed,3.2*p.y-t*2.45);
+    float eddy=fbm(adv*.72)-.5;
+    vec2 flow=adv+vec2(eddy*4.8,-eddy*2.1);
+    float swirl=fbm(flow)-.5;
+    if(full) swirl=.5*(swirl+fbm(flow+vec2(.014,.093))-.5);
+    float fine=noise(flow*vec2(6.7,3.8)+swirl*5.)-.5;
+    float plumeX=p.x-(eddy*.52+swirl*.48+fine*.068+gust*.23)*(.13+y);
+    vec3 energy=vec3(0.);
+    float opticalDepth=0.;
+    for(int i=0;i<9;i++){
+        vec4 port=ports[i];
+        float id=float(i);
+        float phase=t*(1.55+.10*id)+id*2.617+seed;
+        float puff=noise(vec2(phase,id+7.));
+        float height=port.z*(.52+.78*puff);
+        float h=(p.y-port.y)/height;
+        if(h<-.08 || h>1.72) continue;
+        float sway=sin(phase*1.53-5.3*h+id)*(.023+.062*y);
+        float x=plumeX-port.x*(1.-.18*y)-sway;
+        float width=port.w*(.79+.36*puff)*max(.12,1.-.73*max(h,0.));
+        float side=x/width;
+        if(abs(side)>2.5) continue;
+        vec2 jet=flow*vec2(1.94,.83)+vec2(id*5.7,puff);
+        float mixGas=noise(jet+vec2(swirl*2.8,eddy));
+        float turbulence=(mixGas-.48)*(.48+1.23*y)+fine*(.17+.59*y);
+        float depth=1.-side*side-h*h+turbulence;
+        float age=fract(phase*.48);
+        float centre=.73+.74*age;
+        float packet=exp(-side*side*2.-pow(abs(h-centre)/.12,2.))
+                    *sin(age*3.14159)*smoothstep(.42,.85,puff);
+        float path=sqrt(max(0.,depth+.12))*smoothstep(-.12,.42,depth)*smoothstep(-.04,.10,h)+packet*.68;
+        // A folded reaction front surrounds a fuel-rich, less luminous centre.
+        float front=side+(mixGas-.5)*2.7+swirl;
+        float ridge=exp(-abs(front-(.30+.24*sin(phase-h*4.)))*3.9);
+        float air=smoothstep(.22,.74,mixGas+.28*fine+.21*swirl);
+        float filigree=noise(jet*vec2(4.5,1.1)+mixGas*2.5);
+        float density=path*(.06+.57*air+.52*ridge+.36*filigree)*(.46+.62*puff);
+        float root=smoothstep(.018,.23,h);
+        float temp=.34+.29*air+.19*ridge+.12*filigree-.13*max(h,0.)+.06*burn;
+        float core=smoothstep(.71,.99,burn)*exp(-9.*abs(h-.19))*ridge;
+        vec3 radiance=emission(clamp(temp+.30*core,0.,1.));
+        radiance.gb*=mix(vec2(.46,.22),vec2(1.13,1.05),smoothstep(.49,.85,temp)+core*.25);
+        vec3 foot=mix(vec3(.16,.024,.009),vec3(.039,.071,.15),smoothstep(.38,.84,mixGas));
+        radiance=mix(foot,radiance,root);
+        radiance=mix(radiance,vec3(.09,.36,1.),(fuel.x+.25*fuel.y)*(1.-smoothstep(.1,.56,y)));
         radiance=mix(radiance,max(radiance.r,radiance.b)*tint,fuel.z*.88);
-        volume=vec4(radiance*.25,1.)*alpha+volume*(1.-alpha);
+        energy+=density*radiance;
+        opticalDepth+=density;
     }
-    color=volume*smoothstep(.017,.095,burn)*(1.-smoothstep(1.05,1.26,y));
+    float alpha=(1.-exp(-1.85*opticalDepth))*smoothstep(.017,.095,burn);
+    color=vec4(energy/max(opticalDepth,.001)*(.86+.43*glow)*flicker*.25,1.)*alpha;
 }

@@ -3,7 +3,7 @@ import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
 import type { VisualParams } from "../params";
 import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
-import finish from "../shaders/composite.glsl?raw";
+
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
 import { createEvents, type FireVisualEvent } from "./events";
@@ -33,7 +33,6 @@ const sources = {
   ),
   vertex,
   bloom,
-  finish,
 };
 const factories = { ...flame, ...logs, ...particles };
 export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
@@ -82,11 +81,14 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     gl.clear(gl.COLOR_BUFFER_BIT);
     const room: Room = rooms[params.room.kind];
     let housing: Housing = housingFor(params);
+    if (housing.surround === "hearth" && canvas.width >= canvas.height) {
+      uniforms.projection *= 1 + 0.18 / Math.max(1, uniforms.projection);
+    }
     if (housing.surround === "hearth" && canvas.width < canvas.height) {
-      uniforms.projection *= Math.min(1.27, canvas.height / canvas.width);
+      uniforms.projection *= Math.min(1.52, canvas.height / canvas.width);
       housing = {
         ...housing,
-        light: [0.48, 0.42, housing.light[2]],
+        light: [0.48, 0.53, housing.light[2]],
         camera: [0.48, 0.5, housing.camera[2]],
       };
     }

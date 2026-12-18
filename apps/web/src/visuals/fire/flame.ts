@@ -1,4 +1,5 @@
 // Flame, smoke and composite passes and their WebGL resources.
+import { flameLight } from "./rooms/living";
 import type { CreatePass, Pass, RGB } from "./types";
 
 export function program(
@@ -182,10 +183,11 @@ const createComposite: CreatePass = (gl, sources) => {
         gl.uniform2f(compose.loc("dimensions"), w, h);
         gl.uniform1f(
           compose.loc("bedSpan"),
-          Math.min(
-            0.25 + 0.21 * uniforms.fire.size,
-            (w / Math.min(w, h)) * (0.92 * Math.min(x, 1 - x) + 0.03),
-          ),
+          (recessed ? 0.75 * uniforms.projection : 1) *
+            Math.min(
+              0.25 + 0.21 * uniforms.fire.size,
+              (w / Math.min(w, h)) * (0.92 * Math.min(x, 1 - x) + 0.03),
+            ),
         );
       }
       sample(compose, "room", 0, room);
@@ -306,7 +308,12 @@ function layer(name: "flame" | "smoke"): CreatePass {
         const u = frame.uniforms;
         const width = gl.drawingBufferWidth,
           height = gl.drawingBufferHeight;
-        const scale = name === "smoke" && frame.tier === 1 ? 0.25 : 0.5;
+        const scale =
+          name === "flame" && frame.tier === 2
+            ? 1
+            : name === "smoke" && frame.tier === 1
+              ? 0.25
+              : 0.5;
         image.bind(
           Math.max(1, Math.round(width * scale)),
           Math.max(1, Math.round(height * scale)),
@@ -348,11 +355,13 @@ function layer(name: "flame" | "smoke"): CreatePass {
         gl.uniform1f(shader.loc("burn"), u.burn);
         gl.uniform1f(shader.loc("gust"), u.gust);
         if (name === "flame") {
-          const phase = 2 * Math.PI * time * u.flickerHz + seed;
-          gl.uniform1f(
-            shader.loc("flicker"),
-            1 + 0.035 * Math.sin(phase) + 0.022 * Math.sin(phase * 1.73 + 0.7),
+          const light = flameLight(
+            frame.housing.light,
+            frame.reducedMotion ? 0 : frame.time,
+            frame.seed,
+            u.flickerHz,
           );
+          gl.uniform1f(shader.loc("flicker"), light.flicker);
           gl.uniform1f(shader.loc("glow"), u.look.glow);
           gl.uniform3f(
             shader.loc("fuel"),

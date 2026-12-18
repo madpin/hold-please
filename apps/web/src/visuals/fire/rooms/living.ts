@@ -26,7 +26,7 @@ export function flameLight(
   return {
     x: origin[0] + 0.013 * wobble(731),
     y: origin[1] + 0.019 * wobble(401),
-    flicker: 1 + 0.066 * wobble(919),
+    flicker: 1 + 0.18 * wobble(919),
   };
 }
 

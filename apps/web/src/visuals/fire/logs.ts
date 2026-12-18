@@ -39,8 +39,9 @@ const createLogs: CreatePass = (gl, sources) => {
   return {
     draw(frame) {
       const { uniforms: u, housing, tier, time, seed } = frame;
-      const w = Math.max(1, Math.round(gl.drawingBufferWidth / 2));
-      const h = Math.max(1, Math.round(gl.drawingBufferHeight / 2));
+      const scale = tier === 2 ? 1 : 0.5;
+      const w = Math.max(1, Math.round(gl.drawingBufferWidth * scale));
+      const h = Math.max(1, Math.round(gl.drawingBufferHeight * scale));
       const tick = Math.floor(time * (tier === 2 ? 8 : 4));
       const [x, y] = housing.light;
       const key = [
@@ -80,7 +81,7 @@ const createLogs: CreatePass = (gl, sources) => {
         (w / short) * (0.92 * Math.min(x, 1 - x) + 0.03),
       );
       gl.uniform1f(logs.loc("span"), span * u.projection * 0.75);
-      gl.uniform1f(logs.loc("radius"), 0.084 + 0.25 * u.logRadius);
+      gl.uniform1f(logs.loc("radius"), 0.11 + 0.25 * u.logRadius);
       gl.uniform1f(logs.loc("mass"), u.mass);
       gl.uniform1f(logs.loc("coal"), u.fuel.coal);
       gl.uniform1f(logs.loc("seed"), seedOffset);

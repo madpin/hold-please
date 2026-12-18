@@ -32,12 +32,12 @@ export function particlePosition(
 ) {
   const t = Math.max(0, time - birth);
   const [a, b, c, d] = motionSeed(seed);
-  const lift = (0.086 + 0.098 * b) * (0.7 + 0.6 * burn);
+  const lift = (0.078 + 0.15 * b * b) * (0.7 + 0.6 * burn);
   const drag = (1 - Math.exp(-1.6 * t)) / 1.6;
   if (kind === "spark")
     return [
-      (a - 0.46) * 0.39 * drag + 0.016 * gust * t,
-      (lift * 2.7 + 0.05) * t - 0.155 * t * t,
+      (a - 0.46) * (0.25 + 0.49 * c) * drag + 0.016 * gust * t,
+      (lift * 2.7 + 0.05) * t - 0.18 * t * t,
     ];
   function curl(x: number, y: number) {
     const second = Math.cos(1.3 * y + x);

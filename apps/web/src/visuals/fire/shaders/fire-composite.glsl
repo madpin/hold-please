@@ -82,7 +82,7 @@ float segment(vec2 p,vec2 a,vec2 b){
 }
 vec3 grate(vec3 base,vec2 p){
     if(abs(p.x)>.98 || p.y<-.61 || p.y>-.005) return base;
-    float rail=segment(p,vec2(-.83,-.325),vec2(.88,-.277))-.018;
+    float rail=segment(p,vec2(-.83,-.325),vec2(.88,-.277))-.013;
     float iron=rail;
     float rim=0.,shadow=0.;
     for(int i=0;i<2;i++){
@@ -94,7 +94,7 @@ vec3 grate(vec3 base,vec2 p){
         shadow+=.69*exp(-dot(contact,contact));
         float leg=segment(p,foot,joint);
         float tooth=segment(p,joint,tip)-mix(.022,.012,smoothstep(joint.y,tip.y,p.y));
-        iron=min(iron,min(leg-.025,tooth));
+        iron=min(iron,min(leg-.017,tooth));
         rim=max(rim,exp(-abs(tooth+.003)*210.)*smoothstep(-.30,-.10,p.y));
     }
     float coverage=1.-smoothstep(-.006,.009,iron);
@@ -108,7 +108,7 @@ void main(){
     vec3 background=c;
     c=over(c,texture(logs,uv));
     c=over(c,texture(flame,uv));
-    if(fallbackHearth) c=grate(c,(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan));
+    if(fallbackHearth || hearthScale>0.) c=grate(c,(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan));
     c=over(c,texture(smoke,uv));
     c=over(c,texture(particles,uv));
     if(hearthScale>0.){

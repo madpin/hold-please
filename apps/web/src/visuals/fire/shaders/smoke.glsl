@@ -40,9 +40,9 @@ void main(){
     }
     float mask=smoothstep(.15,.55,p.y)*(1.-smoothstep(.85,1.55,p.y))*
                (1.-smoothstep(1.35,1.63,abs(p.x)));
-    float alpha=(1.-exp(-1.25*amount*density))*mask*(1.-.24*smoothstep(.72,1.58,p.y));
+    float alpha=(1.-exp(-.81*amount*density))*mask*(1.-.24*smoothstep(.72,1.58,p.y));
     float light=exp(-.98*p.y)*(.53+.47*burn);
-    vec3 scatter=vec3(.048,.046,.048)+vec3(.51,.21,.076)*light;
+    vec3 scatter=vec3(.07,.073,.079)+vec3(.43,.17,.052)*light*exp(-1.6*p.y);
     float dither=(hash(gl_FragCoord.xy)-.5)/255.;
     color=vec4(max(vec3(0.),.25*scatter*alpha+dither),alpha);
 }
