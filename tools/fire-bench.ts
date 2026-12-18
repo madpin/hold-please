@@ -7,6 +7,7 @@ import {
   DIRECTOR_KINDS,
 } from "../packages/engine/src/fire/drive";
 import { FireEventRing } from "../packages/engine/src/fire/events";
+import { Gate } from "../packages/engine/src/fire/gate";
 import { FIRE_BASE } from "../packages/engine/src/fire/ids";
 import { ModalBank } from "../packages/engine/src/fire/modal";
 import {
@@ -72,6 +73,7 @@ function component(
   roar = 1,
   stressMoisture?: number,
   housing: "stove" | "chiminea" | "sauna" | "forge" = "stove",
+  fraction = 1,
 ) {
   const item = spec.create({
     seed,
@@ -107,6 +109,18 @@ function component(
         drive.excite.at[i] = (i * 73) % BLOCK;
         drive.excite.amp[i] = 0.02 + i / 1024;
       }
+    }
+  }
+  if (forceOpen) {
+    if (spec.id === "candle") {
+      drive.p.fire.housing = "candle";
+      drive.p.fuel.gas = fraction;
+    } else if (
+      spec.id === "coal" ||
+      spec.id === "electric" ||
+      spec.id === "gas"
+    ) {
+      drive.p.fuel[spec.id] = fraction;
     }
   }
   const busyFoley = forceOpen && spec.id === "foley";
@@ -209,6 +223,40 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     components.flueClosed = report(timed(component(flue, false), blocks * 16));
     components.modalRinging = report(modalCost(true, blocks * 4));
     components.modalRetired = report(modalCost(false, blocks * 128));
+    // A component whose block() only closes its gate: the harness call overhead.
+    const idle: FireComponentSpec = {
+      id: "idle",
+      code: 0,
+      create: () => {
+        const gate = new Gate(rate);
+        return {
+          gate,
+          block: () => {
+            gate.target = 0;
+          },
+          render() {},
+        };
+      },
+    };
+    components.closedFloor = report(timed(component(idle, false), blocks * 16));
+    const blended = [];
+    for (const spec of FIRE_COMPONENTS.filter(({ id }) =>
+      ["gas", "coal", "electric", "candle"].includes(id),
+    )) {
+      components[`${spec.id}Closed`] = report(
+        timed(component(spec, false), blocks * 16),
+      );
+      if (spec.id !== "candle")
+        blended.push(component(spec, true, 1, undefined, "stove", 1 / 3));
+    }
+    const [gas, coal, electric] = blended;
+    components.fuelsBlended = report(
+      timed(() => {
+        gas();
+        coal();
+        electric();
+      }, blocks * 4),
+    );
     const crackle = FIRE_COMPONENTS.find((spec) => spec.id === "crackle");
     if (crackle) {
       for (const moisture of [0, 0.6, 1])
@@ -268,6 +316,21 @@ export function fireBench(runs = 3, rainSeconds = 20) {
       0.01,
     ],
     closedFraction: [median(results.map((r) => r.closedFraction)), 0.01],
+    closedFuelFraction: [
+      Math.max(
+        ...["gas", "coal", "electric", "candle"].map((id) =>
+          median(
+            results.map(
+              (r) =>
+                (r.components[`${id}Closed`].nsPerSample -
+                  r.components.closedFloor.nsPerSample) /
+                r.components[id].nsPerSample,
+            ),
+          ),
+        ),
+      ),
+      0.01,
+    ],
   };
   const checks = Object.fromEntries(
     Object.entries(limits).map(([key, [actual, limit]]) => [
