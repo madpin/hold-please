@@ -1090,3 +1090,17 @@
 @media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
   .panel[data-idle="true"]:not(:focus-within):not(:hover) { opacity: .7; }
 }
+@media (pointer: coarse) {
+  .handle { position: relative; }
+  .handle::after { content: ""; position: absolute; inset: 0 0 auto; height: 44px; }
+  .sleep { min-width: 44px; }
+  .fields label:has(input[type="checkbox"]) { min-height: 44px; }
+}
+@media (max-width: 720px) {
+  .cards button::after { background: linear-gradient(0deg, #03080bf5, #03080bc9 55%, transparent 85%); }
+  .panelTitle h1 { color: white; }
+}
+.app .handle:focus-visible, .tabs:focus-visible, .content:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -3px;
+}
