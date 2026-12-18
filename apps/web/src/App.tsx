@@ -28,7 +28,7 @@ export function App() {
       const el = e.target as HTMLElement;
       if (
         el.closest(
-          "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider]",
+          "[role=dialog],input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider]",
         )
       )
         return;
@@ -45,7 +45,7 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, []);
   return (
-    <main className={s.app} data-begun={begun}>
+    <main id="rain-player" className={s.app} data-begun={begun}>
       <Suspense fallback={null}>
         <Stage
           ref={visual}

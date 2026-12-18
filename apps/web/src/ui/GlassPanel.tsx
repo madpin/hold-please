@@ -9,6 +9,7 @@ import { player, prefer } from "../state/store";
 import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
+import { MixActions } from "./MixActions";
 import s from "./Player.module.css";
 import { PresetCarousel } from "./PresetCarousel";
 import { SheetHandle } from "./SheetHandle";
@@ -116,6 +117,7 @@ export function GlassPanel() {
           </button>
         </div>
         <TransportBar />
+        <MixActions />
         <div className={s.details}>
           <PresetCarousel />
           <Tabs.Root
