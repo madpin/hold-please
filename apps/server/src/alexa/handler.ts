@@ -200,6 +200,8 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
             }),
           ),
         ]);
+        // A mix is only playable once the fireplace is on.
+        if (scene.v !== 1 && !deps.fire) return prompt(words.slow);
         return start(scene);
       } catch {
         return prompt(words.slow);

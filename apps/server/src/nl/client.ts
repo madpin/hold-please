@@ -213,7 +213,7 @@ export async function generate(
         completionText(data?.choices?.[0]?.message?.content),
       );
       const result = fire
-        ? normalizeMix(raw, true)
+        ? normalizeMix(raw, true, base)
         : {
             ...normalize(raw),
             ...(hasFireLayer(raw) ? { notes: [FIRE_DROPPED] } : {}),

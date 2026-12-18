@@ -223,15 +223,25 @@ test("flag on sends the mix schema and returns a v2 scene", async () => {
   const again = await post({ prompt: "more", base: body.scene });
   expect(again.status).toBe(200);
 });
-test("flag on returns a v1 scene for a rain-only answer", async () => {
+test("flag on returns a v1 scene for a rain-only answer at unity gain", async () => {
   setup(true);
-  answer = {
-    ...mixShape(MIX_PRESETS["mix/hearth-rain"]),
-    fire: null,
-  };
+  answer = mixShape(PRESETS["drizzle-leaves"]);
   const body = (await (await post()).json()) as Body;
   expect(body.scene.v).toBe(1);
   expect(body).not.toHaveProperty("notes");
+});
+test("a rain-only answer keeps a non-zero layer gain as a mix", () => {
+  const rain = mixShape(MIX_PRESETS["mix/hearth-rain"]);
+  const { scene } = normalizeMix({ ...rain, fire: null }, true);
+  if (scene.v !== 2) throw new Error("Expected a mix");
+  expect(scene.layers.map((l) => [l.type, l.gain])).toEqual([["rain", -5]]);
+  for (const meta of [{ mute: true }, { solo: true }]) {
+    const { scene: flagged } = normalizeMix(
+      { ...rain, fire: null, rain: { ...rain.rain, gain: 0, ...meta } },
+      true,
+    );
+    expect(flagged.v).toBe(2);
+  }
 });
 test("flag off sends the v1 schema and drops a stray fire layer with a note", async () => {
   setup(false);
@@ -279,4 +289,94 @@ test("twenty prompts through a stub model give valid mixes", async () => {
     expect(mix.layers.map((l) => l.type)).toEqual([...preset.layers]);
   }
   expect(payloads).toHaveLength(20);
+});
+
+type MixShape = Extract<ReturnType<typeof mixShape>, { fire: unknown }>;
+const fireParams = (layer: unknown) =>
+  (layer as { params: Record<string, Record<string, unknown>> }).params;
+const asMix = (m: unknown) => m as MixShape;
+const hearthRain = MixSchema.parse({
+  ...MIX_PRESETS["mix/hearth-rain"],
+  layers: MIX_PRESETS["mix/hearth-rain"].layers.map((layer) =>
+    layer.type === "rain"
+      ? { ...layer, gain: -7, mute: true, solo: true }
+      : layer,
+  ),
+});
+test("the mix schema and the current scene carry gain, mute and solo", () => {
+  const layer = mixOutputSchema.properties.rain as {
+    anyOf: [{ properties: Record<string, unknown>; required: string[] }];
+  };
+  expect(Object.keys(layer.anyOf[0].properties)).toEqual([
+    "gain",
+    "mute",
+    "solo",
+    "params",
+  ]);
+  expect(layer.anyOf[0].required).toEqual(
+    Object.keys(layer.anyOf[0].properties),
+  );
+  expect(asMix(mixShape(hearthRain)).rain).toMatchObject({
+    gain: -7,
+    mute: true,
+    solo: true,
+  });
+  expect(messages("x", hearthRain, true)[0].content).toContain("mute");
+});
+test("adjusting only rain on a v2 base preserves layer gain, mute and solo", () => {
+  const shape = asMix(mixShape(hearthRain));
+  const { gain, mute, solo, ...bare } = shape.rain ?? { params: {} };
+  const { scene } = normalizeMix({ ...shape, rain: bare }, true, hearthRain);
+  if (scene.v !== 2) throw new Error("Expected a mix");
+  const rain = scene.layers.find((l) => l.type === "rain");
+  expect(rain).toMatchObject({ gain: -7, mute: true, solo: true });
+  const explicit = normalizeMix(
+    { ...shape, rain: { ...bare, gain: -2, mute: false, solo: false } },
+    true,
+    hearthRain,
+  ).scene;
+  if (explicit.v !== 2) throw new Error("Expected a mix");
+  expect(explicit.layers.find((l) => l.type === "rain")).toMatchObject({
+    gain: -2,
+    mute: false,
+    solo: false,
+  });
+});
+test("a wrong-typed value is reported for repair instead of defaulted", () => {
+  const shape = asMix(mixShape(MIX_PRESETS["mix/hearth-rain"]));
+  const wrong = (patch: (m: MixShape) => void) => {
+    const copy = structuredClone(shape);
+    patch(copy);
+    return () => normalizeMix(copy, true);
+  };
+  expect(
+    wrong((m) => {
+      fireParams(m.fire).fire.intensity = "loud";
+    }),
+  ).toThrow("Invalid value at fire.fire.intensity");
+  expect(
+    wrong((m) => {
+      (m.shared.env as Record<string, unknown>).listener = "mars";
+    }),
+  ).toThrow("Invalid value at shared.env.listener");
+  expect(
+    wrong((m) => {
+      (m.rain as Record<string, unknown>).mute = "yes";
+    }),
+  ).toThrow("Invalid value at rain.mute");
+  expect(
+    wrong((m) => {
+      (m.rain as Record<string, unknown>).gain = "quiet";
+    }),
+  ).toThrow("Invalid value at rain.gain");
+  expect(() => normalizeMix(structuredClone(shape), true)).not.toThrow();
+});
+test("a wrong-typed value triggers one repair request through the route", async () => {
+  setup(true);
+  const bad = structuredClone(asMix(mixShape(MIX_PRESETS["mix/hearth-rain"])));
+  fireParams(bad.fire).fire.intensity = "loud";
+  answer = bad;
+  const r = await post();
+  expect(r.status).toBe(422);
+  expect(payloads).toHaveLength(2);
 });

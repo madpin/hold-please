@@ -65,7 +65,12 @@ const GAIN = { type: "number", minimum: -24, maximum: 6 };
 // Strict schemas require every key, so an absent layer is null.
 const layer = (source: Record<string, Record<string, Parameter>>) => ({
   anyOf: [
-    object({ gain: GAIN, params: object(groupSchemas(source)) }),
+    object({
+      gain: GAIN,
+      mute: { type: "boolean" },
+      solo: { type: "boolean" },
+      params: object(groupSchemas(source)),
+    }),
     { type: "null" },
   ],
 });

@@ -153,3 +153,36 @@ test("committed interaction models match the generator", async () => {
     for (const key of fireKeys) expect(ids).toContain(fireSlotId(key));
   }
 });
+
+function describe(query: string) {
+  return envelope.parse({
+    request: {
+      type: "IntentRequest",
+      timestamp: "2026-01-02T03:04:05Z",
+      locale: "en-US",
+      intent: {
+        name: "DescribeSceneIntent",
+        slots: { query: { value: query } },
+      },
+    },
+  });
+}
+test("flag off: a generated mix is not started, flag on plays it", async () => {
+  for (const fire of [false, true]) {
+    const saved: AnyScene[] = [];
+    const { response } = await handleAlexa(describe("a fire with rain"), {
+      fire,
+      save: (scene) => {
+        saved.push(scene);
+        return "12345678";
+      },
+      load: () => null,
+      origin: new URL("https://example.org"),
+      sign: () => "mac",
+      generate: async () => MIX_PRESETS["mix/hearth-rain"],
+    });
+    const directives = (response as { directives?: unknown[] }).directives;
+    expect(saved).toHaveLength(fire ? 1 : 0);
+    expect(directives !== undefined).toBe(fire);
+  }
+});

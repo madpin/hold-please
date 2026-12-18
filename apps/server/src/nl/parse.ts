@@ -6,11 +6,13 @@ import {
   clampMix,
   clampScene,
   createDefaultScene,
+  liftV1,
   lowerToV1,
+  type Parameter,
   SceneSchema,
 } from "@hold-please/scene";
 import { SCENE_MAX_BYTES } from "../scenes";
-import { groups } from "./llm-schema";
+import { fireGroups, groups, rainGroups, sharedGroups } from "./llm-schema";
 
 export class InvalidSceneOutput extends Error {}
 
@@ -124,8 +126,49 @@ function changed(
   }
 }
 
-// Layered completion to a validated mix; a rain-only mix comes back as a v1 scene.
-export function normalizeMix(input: Record<string, unknown>, fire: boolean) {
+function fail(path: string): never {
+  throw new InvalidSceneOutput(`Invalid value at ${path}`);
+}
+function meetsKind(value: unknown, p: Parameter) {
+  switch (p.kind) {
+    case "number":
+      return typeof value === "number" && !Number.isNaN(value);
+    case "choice":
+      return typeof value === "string" && p.values.includes(value);
+    case "boolean":
+      return typeof value === "boolean";
+  }
+}
+// clampMix defaults a wrong-typed value; report it instead so the repair names the field.
+function checkTypes(
+  prefix: string,
+  raw: Record<string, unknown> | undefined,
+  source: Record<string, Record<string, Parameter>>,
+) {
+  for (const [group, params] of Object.entries(source)) {
+    const values = raw?.[group];
+    if (values === undefined) continue;
+    if (!record(values)) fail(`${prefix}${group}`);
+    for (const [key, p] of Object.entries(params))
+      if (values[key] !== undefined && !meetsKind(values[key], p))
+        fail(`${prefix}${group}.${key}`);
+  }
+}
+function checkMeta(type: string, raw: Record<string, unknown>) {
+  if (raw.gain !== undefined && typeof raw.gain !== "number")
+    fail(`${type}.gain`);
+  for (const key of ["mute", "solo"])
+    if (raw[key] !== undefined && typeof raw[key] !== "boolean")
+      fail(`${type}.${key}`);
+}
+
+// Layered completion to a validated mix. A rain-only mix at unity comes back as a v1 scene.
+// A layer field the model leaves out keeps the base scene's value.
+export function normalizeMix(
+  input: Record<string, unknown>,
+  fire: boolean,
+  base?: AnyScene,
+) {
   const notes: string[] = [];
   const clamped: string[] = [];
   const shared = present(input.shared, "shared");
@@ -141,9 +184,24 @@ export function normalizeMix(input: Record<string, unknown>, fire: boolean) {
     rain: present(raws.rain?.params, "rain.params"),
     fire: present(raws.fire?.params, "fire.params"),
   };
+  checkTypes("shared.", shared, sharedGroups);
+  checkTypes("rain.", given.rain, rainGroups);
+  checkTypes("fire.", given.fire, fireGroups);
+  const kept = base && (base.v === 1 ? liftV1(base) : base);
   const layers = (["rain", "fire"] as const).flatMap((type) => {
     const raw = raws[type];
-    return raw ? [{ type, gain: raw.gain, params: given[type] }] : [];
+    if (!raw) return [];
+    checkMeta(type, raw);
+    const before = kept?.layers.find((l) => l.type === type);
+    return [
+      {
+        type,
+        gain: raw.gain ?? before?.gain,
+        mute: raw.mute ?? before?.mute,
+        solo: raw.solo ?? before?.solo,
+        params: given[type],
+      },
+    ];
   });
   if (!layers.length)
     throw new InvalidSceneOutput("Expected at least one layer");
@@ -157,17 +215,17 @@ export function normalizeMix(input: Record<string, unknown>, fire: boolean) {
   changed("shared.", shared, mix.shared, clamped);
   for (const layer of mix.layers)
     changed(`${layer.type}.`, given[layer.type], layer.params, clamped);
-  const hasFire = mix.layers.some((l) => l.type === "fire");
-  if (!hasFire)
+  if (Buffer.byteLength(canonicalMixJSON(mix)) > SCENE_MAX_BYTES)
+    throw new InvalidSceneOutput("Scene exceeds 8 KB");
+  const note = typeof input.notes === "string" ? input.notes.trim() : "";
+  if (note) notes.unshift(note.slice(0, 200));
+  // With the flag off only v1 scenes are accepted, so layer gain, mute and solo reset.
+  if (!fire)
     for (const layer of mix.layers) {
       layer.gain = 0;
       layer.mute = false;
       layer.solo = false;
     }
-  if (Buffer.byteLength(canonicalMixJSON(mix)) > SCENE_MAX_BYTES)
-    throw new InvalidSceneOutput("Scene exceeds 8 KB");
-  const note = typeof input.notes === "string" ? input.notes.trim() : "";
-  if (note) notes.unshift(note.slice(0, 200));
   const scene: AnyScene = lowerToV1(mix) ?? mix;
   return { scene, clamped, notes };
 }

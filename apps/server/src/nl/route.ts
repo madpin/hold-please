@@ -107,7 +107,21 @@ export function createNlRoute(options: {
   }
   return {
     async fallback(prompt: string, ip: string, signal: AbortSignal) {
-      return (await complete(prompt, undefined, ip, undefined, signal)).scene;
+      const { scene } = await complete(
+        prompt,
+        undefined,
+        ip,
+        undefined,
+        signal,
+      );
+      // The flag-off consumers (Alexa) only accept v1 scenes.
+      if (!fire && scene.v !== 1)
+        throw new NlError(
+          422,
+          "llm_invalid",
+          "Scene provider returned an invalid scene",
+        );
+      return scene;
     },
     stop() {
       fallbackIp.stop();
