@@ -18,6 +18,8 @@ import { BLOCK, BURN_REFERENCE } from "../packages/engine/src/fire/trims";
 import { FireVoice } from "../packages/engine/src/fire/voice";
 import { Engine } from "../packages/engine/src/index";
 import {
+  director,
+  directorSlice,
   FIRE_PRESETS,
   type FireTimelineChunk,
   fireDirector,
@@ -27,6 +29,7 @@ import {
   type Mix,
   PRESETS,
   type PresetId,
+  splitMix,
 } from "../packages/scene/src/index";
 import { inRainUnits, measureRainUnit } from "./rain-unit";
 
@@ -408,6 +411,7 @@ function workload(mix: Mix, stress = false) {
 function engineTotal(mix: Mix, chunk: FireTimelineChunk) {
   const engine = new Engine({ sampleRate: rate, seed: mix.seed, quality });
   engine.setMix(mix, 0);
+  engine.pushTimeline(director(directorSlice(splitMix(mix).base), 0, chunk.t1));
   engine.pushFireTimeline(chunk);
   const left = new Float32Array(BLOCK),
     right = left.slice();
@@ -594,7 +598,7 @@ export function presetCpuBench(runs = 3) {
     runs: measured,
     checks,
     method:
-      "20 s per preset after 2048 warm-up blocks; uninstrumented full Engine totals, Q2/48 kHz/128. Isolated fire component timings batch 64 consecutive preset blocks in registry order with the director timeline, shared wind speed, fixed gust and preset rain intensity. Active shell includes distance and housing. Component values are diagnostic and need not sum to engine totals. Caps use three-run medians; gate fractions include raw dispatcher cost. Everything-on uses a four-way fuel blend, stove, maximum foley, recurring 24 simultaneous crackle onsets, collapse, steam and poker, and a continuous kettle and purr.",
+      "20 s per preset after 2048 warm-up blocks; uninstrumented full Engine totals with both director timelines, Q2/48 kHz/128. Isolated fire component timings batch 64 consecutive preset blocks in registry order with the director timeline, shared wind speed, fixed gust and preset rain intensity. Active shell includes distance and housing. Component values are diagnostic and need not sum to engine totals. Caps use three-run medians; gate fractions include raw dispatcher cost. Everything-on uses a four-way fuel blend, stove, maximum foley, recurring 24 simultaneous crackle onsets, collapse, steam and poker, and a continuous kettle and purr.",
   };
 }
 
