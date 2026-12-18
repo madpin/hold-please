@@ -158,8 +158,7 @@ export function createVerifier(skillId: string, deps: VerificationDeps = {}) {
     for (let i = 1; !root; i++) {
       const issuer = chain[i];
       if (
-        !issuer ||
-        !issuer.ca ||
+        !issuer?.ca ||
         !current.checkIssued(issuer) ||
         !current.verify(issuer.publicKey)
       )
