@@ -32,3 +32,27 @@ test("legacy space stereo impulse responses match origin/main", () => {
     );
   }
 });
+
+// T30 from the -5 to -35 dB crossings of the backward-integrated stereo energy.
+function rt60(ir: Float64Array) {
+  const decay = new Float64Array(ir.length / 2);
+  let energy = 0;
+  for (let i = decay.length - 1; i >= 0; i--) {
+    energy += ir[2 * i] ** 2 + ir[2 * i + 1] ** 2;
+    decay[i] = energy;
+  }
+  const crossing = (db: number) =>
+    decay.findIndex((value) => value <= energy * 10 ** (db / 10));
+  return (2 * (crossing(-35) - crossing(-5))) / rate;
+}
+
+test("cabin and hall T30 extrapolate to their intended reverberation times", () => {
+  for (const [space, target] of [
+    ["cabin", 0.35],
+    ["hall", 2.2],
+  ] as const) {
+    const measured = rt60(impulse(space, 5));
+    console.info(space, "RT60 (seconds)", measured);
+    expect(Math.abs(measured / target - 1)).toBeLessThan(0.25);
+  }
+});
