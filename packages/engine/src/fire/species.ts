@@ -37,7 +37,7 @@ export function onsetRates(d: FireDrive, out: Float64Array) {
   out[2] = Math.min(12, scale * (0.08 + 5 * wet * wet + s.spit * fuel.resin));
 }
 export function eventAmplitude(u: number, tau: number) {
-  // Emax = 1, Emin = 10^-4.4 (44 dB in amplitude).
-  const lo = pow(0.00003981071705535, 1 - tau);
+  // Emax = 1, Emin = 10^-3.6 (36 dB in amplitude).
+  const lo = pow(0.000251188643150958, 1 - tau);
   return pow(lo + u * (1 - lo), 0.5 / (1 - tau));
 }

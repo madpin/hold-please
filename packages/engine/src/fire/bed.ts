@@ -42,6 +42,7 @@ export function createBed(init: FireComponentInit): FireComponent {
     split = pole(250),
     hp3k = pole(3000),
     lp9k = pole(9000);
+  const upperRoarGain = 0.19;
   const smooth = pole(BLOCK * 3),
     motionPole = pole(BLOCK * 0.8);
   const noise = new Float64Array(BLOCK);
@@ -164,7 +165,8 @@ export function createBed(init: FireComponentInit): FireComponent {
             crossoverLow + split * (crossover - crossoverLow) + 1e-20 - 1e-20;
           const gain = roarLevel * roarGate.gain[i] * gust[i];
           low.mid[i] += gain * crossoverLow;
-          bed.mid[i] -= gain * (mid - 2 * crossover + crossoverLow);
+          bed.mid[i] -=
+            upperRoarGain * gain * (mid - 2 * crossover + crossoverLow);
         }
         midState.deep = deep;
         midState.body = body;
@@ -181,7 +183,7 @@ export function createBed(init: FireComponentInit): FireComponent {
             sideHigh = sideHigh + c * (stereo - sideHigh) + 1e-20 - 1e-20;
             sideBody = sideBody + a * (sideHigh - sideBody) + 1e-20 - 1e-20;
             sideLow = sideLow + split * (sideBody - sideLow) + 1e-20 - 1e-20;
-            bed.side[i] += gain * width * (sideBody - sideLow);
+            bed.side[i] += upperRoarGain * gain * width * (sideBody - sideLow);
           }
           sideState.sideBody = sideBody;
           sideState.sideLow = sideLow;

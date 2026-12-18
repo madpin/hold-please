@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   amplitudeSlope,
+  audibleWoodOnsets,
   bandEnergyDb,
   crackleMuteComparison,
   crestFactorDb,
@@ -246,6 +247,23 @@ test("a crackle mute separates bed peaks from the crackle contribution", () => {
     muted: 1,
     difference: 1,
   });
+});
+
+test("counts only scheduled onsets above the local masking level and separates coincident foley", () => {
+  const bed = noise(2).map((value) => value * 0.01);
+  const frames = [sr / 2, sr, (3 * sr) / 2];
+  bed[frames[0]] += 1;
+  bed[sr - Math.round(0.006 * sr)] += 0.8;
+  const mixed = bed.slice();
+  mixed[frames[1]] += 0.4;
+  mixed[frames[2]] += 0.0001;
+  const paired = audibleWoodOnsets(mixed, bed, sr, frames);
+  expect(paired.audible).toBe(1);
+  expect(paired.events.times).toHaveLength(1);
+  expect(paired.events.times[0]).toBeCloseTo(1, 3);
+  const muted = audibleWoodOnsets(bed, bed, sr, frames);
+  expect(muted.audible).toBe(0);
+  expect(muted.events.times).toHaveLength(0);
 });
 
 test("sanity detects DC, NaN, infinity and a second of digital silence", () => {

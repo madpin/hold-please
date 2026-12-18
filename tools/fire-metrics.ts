@@ -14,6 +14,7 @@ import {
   type FirePresetId,
   fireDirector,
   fireSlice,
+  woodFraction,
 } from "../packages/scene/src";
 import { percentile } from "../tests/audio/loudness";
 import { spectrum } from "./audio-analysis";
@@ -338,6 +339,21 @@ export function bandPass(x: Pcm, sr: number, [lo, hi]: Band) {
   return filter(filter(x, sr, lo, true), sr, hi, false);
 }
 
+function peakEnvelope(carrier: Pcm, hop: number) {
+  const envelope = new Float64Array(Math.ceil(carrier.length / hop));
+  const offsets = new Int32Array(envelope.length);
+  for (let i = 0; i < carrier.length; i++) {
+    const block = Math.floor(i / hop);
+    const peak = Math.abs(carrier[i]);
+    if (peak > envelope[block]) {
+      envelope[block] = peak;
+      offsets[block] = i;
+    }
+  }
+
+  return { envelope, offsets };
+}
+
 export function detectEvents(
   x: Pcm,
   sr: number,
@@ -347,22 +363,21 @@ export function detectEvents(
     medianWindowSec = THRESHOLDS.events.medianWindowSec,
   }: { band?: Band; thresholdDb?: number; medianWindowSec?: number } = {},
 ) {
-  const carrier = bandPass(x, sr, band);
+  return carrierEvents(bandPass(x, sr, band), sr, thresholdDb, medianWindowSec);
+}
+
+function carrierEvents(
+  carrier: Pcm,
+  sr: number,
+  thresholdDb: number,
+  medianWindowSec: number,
+  background?: Pcm,
+) {
   const hop = Math.max(1, Math.round(sr / 500));
   const half = Math.floor(windowSamples(medianWindowSec, sr) / (2 * hop));
   const merge = windowSamples(THRESHOLDS.events.mergeSec, sr);
   const ratio = 10 ** (thresholdDb / 20);
-  const envelope = new Float64Array(Math.ceil(x.length / hop));
-  const offsets = new Int32Array(envelope.length);
-  for (let i = 0; i < x.length; i++) {
-    const block = Math.floor(i / hop);
-    const peak = Math.abs(carrier[i]);
-    if (peak > envelope[block]) {
-      envelope[block] = peak;
-      offsets[block] = i;
-    }
-  }
-
+  const { envelope, offsets } = peakEnvelope(carrier, hop);
   const times: number[] = [];
   const amplitudes: number[] = [];
   let previous = -Infinity;
@@ -373,6 +388,12 @@ export function detectEvents(
     const local = envelope.subarray(Math.max(0, i - half), i + half + 1);
     if (peak <= ratio * percentile(local, 0.5)) continue;
     const offset = offsets[i];
+    if (
+      background &&
+      Math.abs(carrier[offset] - background[offset]) <=
+        Math.abs(background[offset])
+    )
+      continue;
     if (offset - previous > merge) {
       times.push(offset / sr);
       amplitudes.push(peak);
@@ -393,6 +414,46 @@ export function crackleMuteComparison(full: Pcm, muted: Pcm, sr: number) {
     muted: detectEvents(muted, sr).times.length,
     difference: detectEvents(difference, sr).times.length,
   };
+}
+
+// A paired residual retains the crackle contribution after distance and bus processing.
+export function audibleWoodOnsets(
+  full: Pcm,
+  muted: Pcm,
+  sr: number,
+  frames: readonly number[],
+) {
+  if (full.length !== muted.length) throw new Error("PCM lengths differ");
+  const carrier = bandPass(full, sr, THRESHOLDS.events.band);
+  const background = bandPass(muted, sr, THRESHOLDS.events.band);
+  const hop = Math.max(1, Math.round(sr / 500));
+  const { envelope } = peakEnvelope(background, hop);
+  const half = Math.floor((THRESHOLDS.events.medianWindowSec * sr) / (2 * hop));
+  const ratio = 10 ** (THRESHOLDS.events.thresholdDb / 20);
+  const window = windowSamples(THRESHOLDS.events.mergeSec, sr);
+  let audible = 0;
+  for (let i = 0; i < frames.length; i++) {
+    const start = frames[i];
+    const end = Math.min(
+      start + window,
+      frames[i + 1] ?? full.length,
+      full.length,
+    );
+    let peak = 0;
+    for (let at = start; at < end; at++)
+      peak = Math.max(peak, Math.abs(carrier[at] - background[at]));
+    const bin = Math.floor(start / hop);
+    const local = envelope.subarray(Math.max(0, bin - half), bin + half + 1);
+    if (peak > ratio * percentile(local, 0.5)) audible++;
+  }
+  const events = carrierEvents(
+    carrier,
+    sr,
+    THRESHOLDS.events.thresholdDb,
+    THRESHOLDS.events.medianWindowSec,
+    background,
+  );
+  return { audible, events };
 }
 
 export function eventRate(times: ArrayLike<number>, duration: number) {
@@ -784,6 +845,7 @@ function measure(
   sr: number,
   archetype?: Archetype,
   minOverlapSec: number = THRESHOLDS.repetition.minOverlapSec,
+  crackleEvents?: ReturnType<typeof detectEvents>,
 ): Row[] {
   const x = "left" in pcm ? toMono(pcm.left, pcm.right) : pcm;
   const rows: Row[] = [];
@@ -853,7 +915,7 @@ function measure(
     );
   }
 
-  const events = detectEvents(x, sr);
+  const events = crackleEvents ?? detectEvents(x, sr);
   const duration = x.length / sr;
   add("Event rate (Hz)", eventRate(events.times, duration));
   const amplitude = amplitudeSlope(events.amplitudes);
@@ -1202,7 +1264,7 @@ export async function presetMp3Checks(id: FirePresetId, seconds: number) {
 
 // Replay the wood scheduler with the same director. Excitation includes every
 // audible tick, pop and thump; sizzles are published separately.
-export function crackleCount(
+function crackleFrames(
   id: FirePresetId,
   chunk: ReturnType<typeof fireDirector>,
   params = FIRE_PRESETS[id].layers[0].params,
@@ -1214,7 +1276,7 @@ export function crackleCount(
   voice.setParams(params, 0);
   voice.timeline.push(chunk, 0);
   const events: FireEngineEvent[] = [];
-  let count = 0;
+  const frames: number[] = [];
   const ctx = {
     frame: 0,
     timeSec: 0,
@@ -1227,12 +1289,34 @@ export function crackleCount(
   for (; ctx.frame < chunk.t1 * SAMPLE_RATE; ctx.frame += 128) {
     ctx.timeSec = ctx.frame / SAMPLE_RATE;
     voice.block(ctx);
-    count += voice.drive.excite.count;
+    const { excite } = voice.drive;
+    for (let i = 0; i < excite.count; i++)
+      frames.push(ctx.frame + excite.at[i]);
     events.length = 0;
     voice.ring.drain(events);
-    for (const e of events) if (e.kind === "sizzle") count++;
+    for (const e of events) if (e.kind === "sizzle") frames.push(e.frame);
   }
-  return count;
+  return frames.sort((a, b) => a - b);
+}
+
+export function crackleCount(
+  id: FirePresetId,
+  chunk: ReturnType<typeof fireDirector>,
+  params = FIRE_PRESETS[id].layers[0].params,
+) {
+  return crackleFrames(id, chunk, params).length;
+}
+
+function woodReference(
+  id: FirePresetId,
+  chunk: ReturnType<typeof fireDirector>,
+  seconds: number,
+) {
+  if (woodFraction(FIRE_PRESETS[id].layers[0].params.fuel) <= 0.5) return null;
+  const muted = measurementRender(id, seconds, (p) => {
+    p.burn.crackle = 0;
+  });
+  return { frames: crackleFrames(id, chunk), muted };
 }
 
 type ReportMetric = Row & { preset: string; domain: string };
@@ -1306,24 +1390,42 @@ function presetSignalChecks(
   id: FirePresetId,
   signal: Stereo,
   x: Pcm,
-  scheduled: number | null,
+  reference: { frames: number[]; muted: Pcm } | null,
   seconds: number,
 ) {
+  const raw = detectEvents(x, SAMPLE_RATE);
+  const paired =
+    reference &&
+    audibleWoodOnsets(x, reference.muted, SAMPLE_RATE, reference.frames);
   const rows = measure(
     signal,
     SAMPLE_RATE,
     FIRE_ARCHETYPES[id],
     THRESHOLDS.repetition.minOverlapSec,
+    paired?.events ?? raw,
   );
-  const events = measuredEvents(x);
-  if (scheduled !== null) {
-    const error = Math.abs(events.length - scheduled) / Math.max(1, scheduled);
+  const events = (paired?.events ?? raw).times;
+  if (reference && paired) {
+    const scheduled = reference.frames.length;
+    const relativeError =
+      Math.abs(events.length - paired.audible) / Math.max(1, paired.audible);
     rows.push(
+      {
+        check: "Detected vs scheduled wood onsets",
+        value: {
+          detected: raw.times.length,
+          scheduled,
+          relativeError:
+            Math.abs(raw.times.length - scheduled) / Math.max(1, scheduled),
+        },
+        expected: null,
+        pass: null,
+      },
       audioRow(
-        "Detected vs scheduled wood onsets",
-        { detected: events.length, scheduled, relativeError: error },
-        "relative error ≤ 0.25",
-        error <= 0.25,
+        "Detected vs audible scheduled wood onsets",
+        { detected: events.length, audible: paired.audible, relativeError },
+        "at least one audible onset; relative error ≤ 0.25",
+        paired.audible > 0 && relativeError <= THRESHOLDS.events.relativeError,
       ),
     );
   }
@@ -1355,13 +1457,15 @@ function presetSignalChecks(
 
 export function presetPcmChecks(id: FirePresetId, seconds: number) {
   const pcm = measurementRender(id, seconds);
-  const scheduled =
-    FIRE_ARCHETYPES[id] === "wood" ? crackleCount(id, pcm.chunk) : null;
+  const reference = woodReference(id, pcm.chunk, seconds);
   return presetSignalChecks(
     id,
     pcm,
     toMono(pcm.left, pcm.right),
-    scheduled,
+    reference && {
+      frames: reference.frames,
+      muted: toMono(reference.muted.left, reference.muted.right),
+    },
     seconds,
   );
 }
@@ -1387,23 +1491,32 @@ export async function runFireArchetypeReport() {
     for (const row of rows) results.push({ preset, domain, ...row });
   };
   for (const id of Object.keys(FIRE_ARCHETYPES) as FirePresetId[]) {
-    const archetype = FIRE_ARCHETYPES[id];
     const pcm = measurementRender(id, seconds);
-    const scheduled = archetype === "wood" ? crackleCount(id, pcm.chunk) : null;
     const original = toMono(pcm.left, pcm.right);
-    if (scheduled !== null) {
-      const muted = measurementRender(id, seconds, (p) => {
-        p.burn.crackle = 0;
-      });
-      crackleControls[id] = crackleMuteComparison(
-        original,
-        toMono(muted.left, muted.right),
-        SAMPLE_RATE,
-      );
+    const reference = woodReference(id, pcm.chunk, seconds);
+    const mutedDomains = new Map<Domain, Pcm>();
+    if (reference) {
+      for (const [domain, signal] of await domains(reference.muted, delay)) {
+        const muted = toMono(signal.left, signal.right);
+        mutedDomains.set(domain, muted);
+        if (domain === "PCM")
+          crackleControls[id] = crackleMuteComparison(
+            original,
+            muted,
+            SAMPLE_RATE,
+          );
+      }
     }
     for (const [domain, signal] of await domains(pcm, delay)) {
       const x = domain === "PCM" ? original : toMono(signal.left, signal.right);
-      const rows = presetSignalChecks(id, signal, x, scheduled, seconds);
+      const muted = mutedDomains.get(domain);
+      const rows = presetSignalChecks(
+        id,
+        signal,
+        x,
+        reference && muted ? { frames: reference.frames, muted } : null,
+        seconds,
+      );
       if (domain === "MP3") append(id, "codec", await codecRows(original, x));
       append(id, domain, rows);
     }

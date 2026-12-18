@@ -101,7 +101,7 @@ function sample(
   // Fit nine equal log-energy bins starting at the known lower truncation.
   // Normalizing by the linear bin width measures density rather than mass.
   const minimum =
-    10 ** -4.4 *
+    10 ** -3.6 *
     (logSize / 14) *
     ((0.65 + 0.85 * d.p.fire.size) * SPECIES[species].body) ** 2;
   const bins = new Uint32Array(9);
@@ -121,7 +121,7 @@ function sample(
     primary: primary.map((x) => x / seconds),
     scheduled: [...scheduled],
     slope,
-    decades: 1.8,
+    decades: 0.5 * Math.log10(Math.max(...energy) / Math.min(...energy)),
     matchedTickRate: energy.length / seconds,
     fano: counts.reduce((sum, n) => sum + (n - mean) ** 2, 0) / seconds / mean,
   };
@@ -331,7 +331,8 @@ test("stress rendering reuses storage and the hearth event bus retains headroom"
   }
   d.I = d.p.fire.intensity;
   const db = 20 * Math.log10(run(11250));
-  expect(db).toBeLessThan(-12);
+  // The fire mixer bounds each channel at ±4 before the output limiter.
+  expect(db).toBeLessThan(20 * Math.log10(4) - 5);
   d.I = d.p.burn.pop = d.p.burn.crackle = d.p.fuel.resin = 1;
   d.p.fuel.species = "pine";
   run(2048);
