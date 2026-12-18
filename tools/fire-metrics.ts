@@ -1074,6 +1074,9 @@ function measurementRender(
 async function decodeStream(left: Float32Array, right: Float32Array) {
   const encoder = await createMp3Encoder();
   const bytes = Buffer.concat([encoder.encode(left, right), encoder.flush()]);
+  // MPEG-1 Layer III bitrate index 9 is 128 kbps.
+  if (bytes[0] !== 0xff || (bytes[1] & 0xfe) !== 0xfa || bytes[2] >>> 4 !== 9)
+    throw new Error("Expected a 128 kbps MPEG-1 Layer III stream");
   const proc = Bun.spawnSync(
     [
       "ffmpeg",
