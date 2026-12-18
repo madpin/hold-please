@@ -7,8 +7,23 @@ import { openDatabase } from "./database";
 import { logError, serverError } from "./security";
 import { createShutdown } from "./shutdown";
 
+// Config messages name the variable and never echo its value, so they are safe to log.
+function startupConfig() {
+  try {
+    return parseConfig(process.env);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "config_error",
+        message: error instanceof Error ? error.message : "invalid",
+      }),
+    );
+    process.exit(1);
+  }
+}
+
 try {
-  const config = parseConfig(process.env);
+  const config = startupConfig();
   for (const warning of configWarnings(config)) console.warn(warning);
   await prepareDataDir(config.dataDir);
 
