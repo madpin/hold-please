@@ -143,6 +143,9 @@ export function applyCapabilitiesPatch(
 ): Partial<MixState> {
   const patch = { capabilities, capabilitiesReady: true, stash: null };
   const pending = pendingStash(s);
+  // No answer: fire is off for now, but a held mix stays held and stored.
+  if (capabilities.unreachable && pending)
+    return { capabilities, capabilitiesReady: true, keepSaved: true };
   if (capabilities.fire) {
     if (!pending) return patch;
     return { ...patch, layers: pending.layers, preset: pending.preset };

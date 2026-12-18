@@ -5,6 +5,8 @@ export type Capabilities = {
   fire: boolean;
   layers: string[];
   sceneVersions: number[];
+  // Set when /api/config gave no usable answer: fire is off for this session only.
+  unreachable?: true;
 };
 
 export const FALLBACK_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
@@ -24,6 +26,7 @@ const configBody = z.object({
 function fallback(): Capabilities {
   return {
     ...FALLBACK_CAPABILITIES,
+    unreachable: true,
     layers: [...FALLBACK_CAPABILITIES.layers],
     sceneVersions: [...FALLBACK_CAPABILITIES.sceneVersions],
   };

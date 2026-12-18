@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   clampScene,
+  composeMix,
   createDefaultScene,
   FIRE_PARAMS,
   FIRE_PRESETS,
@@ -17,6 +18,7 @@ import {
   currentMix,
   defaultFireLayer,
   FIRE_DROPPED,
+  fireAvailable,
   initialMixState,
   type Layers,
   loadMixPatch,
@@ -133,6 +135,44 @@ describe("capabilities", () => {
       save: true,
     });
     expect(currentMix(edited).v).toBe(1);
+  });
+
+  test("unreachable keeps the held mix and its storage, fire stays off", () => {
+    const down: Capabilities = { ...OFF, unreachable: true };
+    const s = initialMixState(restored, OFF);
+    const patch = applyCapabilitiesPatch(s, down);
+    expect(patch).not.toHaveProperty("layers");
+    expect(patch).not.toHaveProperty("notice");
+    expect(patch).not.toHaveProperty("stash");
+    const ready = apply(s, patch);
+    expect(ready.capabilitiesReady).toBe(true);
+    expect(fireAvailable({ capabilities: down })).toBe(false);
+    expect(ready.stash).toBe(s.stash);
+    expect(ready.keepSaved).toBe(true);
+    expect(persistedMix(ready)).toEqual({
+      mix: hearth,
+      preset: "mix/hearth-rain",
+    });
+    expect(shouldPersist(ready, s, true).save).toBe(false);
+    // An edit keeps the fire layer in storage and the rain edit with it.
+    const edited = apply(ready, setParamPatch(ready, "rain.intensity", 0.2));
+    const saved = persistedMix(edited);
+    expect(saved.mix.v).toBe(2);
+    expect(saved.mix).toEqual(composeMix(edited.scene, restored.layers));
+  });
+
+  test("unreachable with nothing held changes nothing else", () => {
+    const s = initialMixState(
+      { scene, preset: "drizzle-leaves", layers: RAIN_ONLY },
+      OFF,
+    );
+    const next = apply(
+      s,
+      applyCapabilitiesPatch(s, { ...OFF, unreachable: true }),
+    );
+    expect(next.layers).toBe(s.layers);
+    expect(next.notice).toBe("");
+    expect(next.preset).toBe("drizzle-leaves");
   });
 
   test("a fire-only mix falls back to rain at unity when fire is off", () => {

@@ -10,7 +10,7 @@ const on = { fire: true, layers: ["rain", "fire"], sceneVersions: [1, 2] };
 const offline = (async () => {
   throw new TypeError("Failed to fetch");
 }) as unknown as typeof fetch;
-const fallback = { ...FALLBACK_CAPABILITIES };
+const fallback = { ...FALLBACK_CAPABILITIES, unreachable: true as const };
 
 test("a well-formed response turns fire on", async () => {
   let path = "";
@@ -24,7 +24,9 @@ test("a well-formed response turns fire on", async () => {
 
 test("fire false passes through", async () => {
   const off = { fire: false, layers: ["rain"], sceneVersions: [1] };
-  expect(await fetchCapabilities(respond(JSON.stringify(off)))).toEqual(off);
+  const result = await fetchCapabilities(respond(JSON.stringify(off)));
+  expect(result).toEqual(off);
+  expect(result.unreachable).toBeUndefined();
 });
 
 test.each([
@@ -43,7 +45,7 @@ test.each([
     "sceneVersions not integers",
     respond(JSON.stringify({ ...on, sceneVersions: ["2"] })),
   ],
-])("%s falls back to fire off", async (_, fetchImpl) => {
+])("%s falls back to fire off, unreachable", async (_, fetchImpl) => {
   expect(await fetchCapabilities(fetchImpl)).toEqual(fallback);
 });
 
