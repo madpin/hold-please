@@ -53,8 +53,7 @@ const createLogs: CreatePass = (gl, sources) => {
         u.fire.size,
         u.logRadius,
         u.fuel.coal,
-        u.heat,
-        u.mass,
+        u.fire.intensity,
       ].join(",");
       if (key === previous && !frame.events.length) return;
       if (!logs.use() || !heat.use()) return;
