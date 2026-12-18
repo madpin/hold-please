@@ -29,6 +29,23 @@ import { WindBus } from "./wind";
 const BLOCK = 128;
 const REFERENCE_LOSS = Math.sqrt(1 + 0.2 * pow(400, 0.25));
 const DEFAULT_RAMP = 0.5;
+const COMPENSATION_SEC = 2;
+const WOBBLE_SEC = 8;
+// Measured K-weighted loudness (dB) of bed and patter at distance 0, 0.1, … 1,
+// gains held: what the distance lowpass alone takes away, per listener.
+const BRIGHTNESS = {
+  open: [2.55, 2.33, 2.02, 1.58, 0.94, 0, -1.34, -2.32, -2.74, -3.43, -4.56],
+  porch: [1.96, 1.79, 1.55, 1.23, 0.74, 0, -1.1, -1.96, -2.32, -2.9, -3.91],
+  indoors: [0.84, 0.73, 0.61, 0.47, 0.28, 0, -0.45, -0.83, -1.03, -1.29, -1.61],
+  car: [0.54, 0.44, 0.35, 0.25, 0.14, 0, -0.22, -0.43, -0.56, -0.73, -0.93],
+  tent: [0.8, 0.69, 0.58, 0.45, 0.28, 0, -0.55, -1.08, -1.24, -1.56, -2.22],
+} as const satisfies Record<Scene["env"]["listener"], readonly number[]>;
+
+function brightness(table: readonly number[], distance: number) {
+  const x = Math.max(0, Math.min(9.999, 10 * distance));
+  const n = Math.floor(x);
+  return table[n] + (table[n + 1] - table[n]) * (x - n);
+}
 type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> };
 
 export interface EngineOptions {
@@ -159,6 +176,13 @@ export class Engine {
   private frame = 0;
   private intensity = 0.5;
   private distance = 0.25;
+  private baseDistance = this.distance;
+  private level = 0;
+  private dropGain = 1;
+  private brightGain = 1;
+  private wobble = 0;
+  private readonly slowAlpha: number;
+  private readonly wobbleAlpha: number;
   private width = 0.7;
   private tone = 0;
   private targetIntensity = this.intensity;
@@ -228,15 +252,13 @@ export class Engine {
     t: number,
     m = this.timeline?.curve("intensity", t) ?? 1,
   ) {
-    // The engine owns variability. The director supplies unit-depth wobble.
+    // The engine owns variability. The director supplies unit-depth wobble,
+    // smoothed here so it drifts over tens of seconds rather than seconds.
     return Math.max(
       0,
       Math.min(
         1,
-        this.baseIntensity *
-          m *
-          (1 +
-            0.4 * this.variability * (this.timeline?.curve("wobble", t) ?? 0)),
+        this.baseIntensity * m * (1 + 0.4 * this.variability * this.wobble),
       ),
     );
   }
@@ -291,6 +313,8 @@ export class Engine {
       new Rng(hash(seed, 2, 1)),
     );
     this.grains = new ShotNoise(new Rng(hash(seed, 2, 2)), sampleRate);
+    this.slowAlpha = 1 - exp2(-BLOCK / (LN2 * sampleRate * COMPENSATION_SEC));
+    this.wobbleAlpha = 1 - exp2(-BLOCK / (LN2 * sampleRate * WOBBLE_SEC));
     this.setRamp(DEFAULT_RAMP);
   }
 
@@ -329,7 +353,7 @@ export class Engine {
     if (this.frame === 0) {
       // Nothing has played yet, so there is no sound to ramp from.
       this.baseIntensity = this.intensity = this.targetIntensity;
-      this.distance = this.targetDistance;
+      this.distance = this.baseDistance = this.targetDistance;
       this.width = this.targetWidth;
       this.tone = this.targetTone;
       this.cutoff = this.targetCutoff;
@@ -368,6 +392,11 @@ export class Engine {
       gust = 0.5;
     this.headroom = HEADROOM;
     this.stormGain = 1;
+    this.wobble = approach(
+      this.wobble,
+      segment ? (timeline?.curve("wobble", t, segment) ?? 0) : 0,
+      this.frame === 0 ? 1 : this.wobbleAlpha,
+    );
     if (timeline && segment) {
       this.headroom = DIRECTED_HEADROOM;
       m = timeline.curve("intensity", t, segment);
@@ -381,6 +410,13 @@ export class Engine {
       }
     }
     const distance = approach(this.distance, targetDistance, this.controlAlpha);
+    // Level follows the user's base intensity and distance; the director's
+    // deviation from them changes density, brightness and closeness only.
+    const baseDistance = approach(
+      this.baseDistance,
+      this.targetDistance,
+      this.controlAlpha,
+    );
     const width = approach(this.width, this.targetWidth, this.controlAlpha);
     const tone = approach(this.tone, this.targetTone, this.controlAlpha);
     const cutoff = approach(this.cutoff, targetCutoff, this.cutoffAlpha);
@@ -397,9 +433,9 @@ export class Engine {
       alpha,
     );
     // Diffuse reflections do not incur the direct bed's geometric distance loss.
-    const geometricLoss = Math.sqrt(1 + 0.2 * pow(400, distance));
+    const geometricLoss = Math.sqrt(1 + 0.2 * pow(400, baseDistance));
     this.reflectionGain = Math.max(1, geometricLoss / REFERENCE_LOSS);
-    this.rainSend = 0.08 + 0.5 * distance;
+    this.rainSend = 0.08 + 0.5 * baseDistance;
     this.thunderSend = approach(
       this.thunderSend,
       0.25 + 0.5 * this.thunderScene.thunder.roll,
@@ -419,6 +455,26 @@ export class Engine {
         width,
         this.controlAlpha,
       );
+    // More or fewer close drops change density, not level.
+    // Capped at ±3 dB: louder sparse drops would trade pumping for spikes.
+    const dropTarget = Math.max(
+      Math.SQRT1_2,
+      Math.min(
+        Math.SQRT2,
+        Math.sqrt(
+          this.drops.power(this.baseIntensity, baseDistance) /
+            this.drops.power(intensity, distance),
+        ),
+      ),
+    );
+    const table = BRIGHTNESS[this.listener];
+    const brightTarget = exp2(
+      (brightness(table, baseDistance) - brightness(table, distance)) *
+        0.16609640474436813,
+    );
+    const slow = initialize ? 1 : this.slowAlpha;
+    this.dropGain = approach(this.dropGain, dropTarget, slow);
+    const brightGain = approach(this.brightGain, brightTarget, slow);
     const color = initialize
       ? this.drops.mix.centroid
       : approach(this.color, this.drops.mix.centroid, this.cutoffAlpha);
@@ -427,19 +483,28 @@ export class Engine {
       this.mid.color(color);
       this.side.color(color);
     }
-    const level = 0.25 + 0.75 * pow(intensity, 0.7);
+    const level = 0.25 + 0.75 * pow(this.baseIntensity, 0.7);
 
     if (
       this.dirty ||
       intensity !== this.intensity ||
+      level !== this.level ||
+      brightGain !== this.brightGain ||
       this.wind.gust !== previousGust
     ) {
       const rate = patterRate(intensity) * (1 + 0.35 * this.wind.gust);
       const tau = 0.008 - 0.007 * intensity;
+      const base =
+        patterRate(this.baseIntensity) * (0.008 - 0.007 * this.baseIntensity);
+      // Grain power, including the envelope's mean, is A²·(1 + 2·rate·tau):
+      // hold it at the base density so gusts and the director change texture only.
       this.grains.configure(
         rate,
         tau,
-        PATTER_TRIM * level * Math.sqrt(2 / (rate * tau)),
+        PATTER_TRIM *
+          level *
+          brightGain *
+          Math.sqrt((2 * (1 + 2 * base)) / (rate * tau * (1 + 2 * rate * tau))),
       );
     }
     if (this.dirty || cutoff !== this.cutoff) {
@@ -451,7 +516,7 @@ export class Engine {
       this.side.updateTone(tone);
     }
 
-    const gain = (BED_TRIM * level) / geometricLoss;
+    const gain = (BED_TRIM * level * brightGain) / geometricLoss;
     const spread = width * (1 - 0.4 * distance);
     if (initialize) {
       this.bedGain = gain;
@@ -467,6 +532,9 @@ export class Engine {
     }
     this.intensity = intensity;
     this.distance = distance;
+    this.baseDistance = baseDistance;
+    this.level = level;
+    this.brightGain = brightGain;
     this.width = width;
     this.tone = tone;
     this.cutoff = cutoff;
@@ -492,8 +560,8 @@ export class Engine {
       const exterior = this.envMid.rain(
         mid + this.mid.contact * this.localPatter,
       );
-      const left = this.drops.left[i],
-        right = this.drops.right[i];
+      const left = this.drops.left[i] * this.dropGain,
+        right = this.drops.right[i] * this.dropGain;
       this.dryMid[i] = exterior + (left + right) * 0.5;
       this.drySide[i] =
         this.envSide.rain(side + this.side.contact * this.localPatter) +
@@ -557,19 +625,21 @@ export class Engine {
       if (this.solo === "wind") {
         for (let i = position; offset < end; offset++, i++) {
           left[offset] = right[offset] = limit(
-            this.mid.master(this.windBuffer[i]) * stormGain,
+            this.mid.master(this.windBuffer[i]),
             headroom,
           );
         }
       } else {
         this.thunder.render(this.frame, position, count, this.envMid.crackGain);
         for (let n = position; offset < end; offset++, n++) {
-          const thunderMid = this.envMid.thunder(
-            (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
-          );
-          const thunderSide = this.envSide.thunder(
-            (this.thunder.left[n] - this.thunder.right[n]) * 0.5,
-          );
+          const thunderMid =
+            this.envMid.thunder(
+              (this.thunder.left[n] + this.thunder.right[n]) * 0.5,
+            ) * stormGain;
+          const thunderSide =
+            this.envSide.thunder(
+              (this.thunder.left[n] - this.thunder.right[n]) * 0.5,
+            ) * stormGain;
           this.reverb.next(
             this.solo
               ? 0
@@ -582,8 +652,8 @@ export class Engine {
           const side = this.side.master(
             this.drySide[n] + thunderSide + this.reverb.side * this.width,
           );
-          left[offset] = limit((mid + side) * stormGain, headroom);
-          right[offset] = limit((mid - side) * stormGain, headroom);
+          left[offset] = limit(mid + side, headroom);
+          right[offset] = limit(mid - side, headroom);
         }
       }
       this.frame += count;
