@@ -116,3 +116,44 @@ export async function getScene(id: string, signal?: AbortSignal) {
     );
   return { id, scene: clampScene(parsed.data.scene) };
 }
+
+const llmStatus = z.object({
+  connected: z.boolean(),
+  provider: z.enum(["openrouter", "custom"]).nullable(),
+  source: z.enum(["user", "server", "none"]),
+  model: z.string().optional(),
+  host: z.string().optional(),
+});
+export type LlmStatus = z.infer<typeof llmStatus>;
+export async function getLlmStatus() {
+  const result = llmStatus.safeParse(await request("/api/llm/status"));
+  if (!result.success)
+    throw new ApiError(
+      "invalid_response",
+      "Couldn’t read the connection status.",
+      200,
+    );
+  return result.data;
+}
+async function connect(path: string, body: unknown) {
+  const result = await request(path, { method: "POST", body });
+  if (!z.object({ connected: z.literal(true) }).safeParse(result).success)
+    throw new ApiError(
+      "invalid_response",
+      "The server didn’t confirm the connection.",
+      200,
+    );
+}
+export function exchangeOpenRouter(code: string, verifier: string) {
+  return connect("/api/llm/openrouter/exchange", { code, verifier });
+}
+export function connectEndpoint(input: {
+  baseUrl: string;
+  key: string;
+  model: string;
+}) {
+  return connect("/api/llm/connect", input);
+}
+export async function disconnectLlm() {
+  await request("/api/llm/connect", { method: "DELETE" });
+}
