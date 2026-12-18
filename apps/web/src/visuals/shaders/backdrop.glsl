@@ -197,11 +197,24 @@ vec3 meadowView(vec2 p, float hw) {
   c+=bokeh(p,.82,1.,0.,23.,1.)*.4*smoothstep(.5,.95,uv.y)*(1.-smoothstep(.05,.6,uv.x));
   return c;
 }
+float smin(float a,float b,float k) {
+  float h=clamp(.5+.5*(b-a)/k,0.,1.);
+  return mix(b,a,h)-k*h*(1.-h);
+}
+// Motivated light: hot core, scattering halo in wet air, wide atmospheric bloom.
+float light(vec2 d,float s) {
+  float r=length(d);
+  return 3.2*(1.-smoothstep(s*.55,s,r))+.9*exp(-r/s*1.3)+.22*exp(-r/s*.28);
+}
+// Night storm deck: large billows whose upper edges catch lightning from within, undersides lit by town glow.
 vec3 stormCloud(vec2 p, float lightning) {
-  float d=fbm(p*vec2(2.1,3.4)+vec2(time*.006,0.));
-  float d2=fbm(p*vec2(5.,7.)-vec2(time*.004,0.));
-  vec3 c=mix(vec3(.025,.032,.05),vec3(.17,.19,.24),smoothstep(.35,.8,d*.75+d2*.35));
-  c+=lightning*vec3(.72,.8,1.)*(pow(smoothstep(.35,.85,d),1.6)*1.4+.08);
+  vec2 q=p*vec2(1.5,2.4)+vec2(time*.006,0.);
+  float d=fbm(q), r=fbm(q+vec2(.05,.1));
+  float relief=clamp((d-r)*5.,0.,1.)*smoothstep(.35,.65,d);
+  vec3 c=mix(vec3(.018,.022,.034),vec3(.1,.105,.13),smoothstep(.35,.75,d));
+  c+=vec3(.26,.28,.34)*relief*.5;
+  c+=vec3(.5,.28,.14)*.25*clamp((r-d)*5.,0.,1.)*exp(-p.y*2.5);
+  c+=lightning*vec3(.72,.8,1.)*(pow(smoothstep(.35,.85,d),1.4)*1.1+relief*1.6+.08);
   return c;
 }
 vec3 windowView(vec2 p, float hw) {
@@ -227,17 +240,13 @@ vec3 windowView(vec2 p, float hw) {
   vec2 wg=vec2(x*5.,p.y*60.), wc=floor(wg);
   float lit=step(.93,hash(wc+id))*step(p.y,roof-.02)*step(.13,p.y);
   c+=vec3(1.,.62,.3)*lit*(1.-smoothstep(.15,.35,abs(fract(wg.x)-.5)))*(1.-smoothstep(.1,.3,abs(fract(wg.y)-.5)))*house*.9;
+  for(int k=0;k<7;k++) {
+    float fk=float(k), z=1.+.5*fk;
+    vec2 at=vec2((fk-3.)*.26*hw+.05*sin(fk*1.7),.2+.012*fk);
+    c+=vec3(1.,.55,.22)*light(p-at,.004+.004/z)*.55;
+  }
   c+=bokeh(p,.2,.6,.3,51.,1.)*.4;
   return c;
-}
-float smin(float a,float b,float k) {
-  float h=clamp(.5+.5*(b-a)/k,0.,1.);
-  return mix(b,a,h)-k*h*(1.-h);
-}
-// Motivated light: hot core, scattering halo in wet air, wide atmospheric bloom.
-float light(vec2 d,float s) {
-  float r=length(d);
-  return 3.2*(1.-smoothstep(s*.55,s,r))+.9*exp(-r/s*1.3)+.22*exp(-r/s*.28);
 }
 float mistBank(vec2 p,float y,float h) {
   return (1.-smoothstep(0.,h,abs(p.y-y)))*(.5+.5*fbm(vec2(p.x*2.2+time*.01,p.y*7.)));
