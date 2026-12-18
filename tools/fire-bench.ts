@@ -1,0 +1,182 @@
+// Q2 fire component, shell, and mixer thread CPU relative to this run's rainUnit.
+import { hash, Rng } from "../packages/engine/src/dsp/rng";
+import { createBuses, createDrive } from "../packages/engine/src/fire/drive";
+import { FireEventRing } from "../packages/engine/src/fire/events";
+import { FIRE_BASE } from "../packages/engine/src/fire/ids";
+import {
+  FIRE_COMPONENTS,
+  type FireComponentSpec,
+} from "../packages/engine/src/fire/registry";
+import { BLOCK } from "../packages/engine/src/fire/trims";
+import { FireVoice } from "../packages/engine/src/fire/voice";
+import { Engine } from "../packages/engine/src/index";
+import {
+  FIRE_PRESETS,
+  liftV1,
+  PRESETS,
+  type PresetId,
+} from "../packages/scene/src/index";
+import { inRainUnits, measureRainUnit } from "./rain-unit";
+
+const rate = 48000,
+  seed = 101,
+  quality = 2;
+const warmup = 2048;
+
+function timed(renderBlock: () => void, blocks: number) {
+  for (let i = 0; i < warmup; i++) renderBlock();
+  const before = process.threadCpuUsage();
+  for (let i = 0; i < blocks; i++) renderBlock();
+  const cpu = process.threadCpuUsage(before);
+  return ((cpu.user + cpu.system) * 1000) / (blocks * BLOCK);
+}
+
+function shell(specs: readonly FireComponentSpec[]) {
+  const voice = new FireVoice({ rate, seed, quality }, specs);
+  const ctx = {
+    frame: 0,
+    timeSec: 0,
+    windGust: 0.5,
+    rainPresent: false,
+    rainLevel: 0,
+    layerGain: 1,
+    quality: 2 as const,
+  };
+  return () => {
+    voice.block(ctx);
+    ctx.frame += BLOCK;
+    ctx.timeSec = ctx.frame / rate;
+  };
+}
+
+function mixer(rain?: PresetId) {
+  const preset = FIRE_PRESETS["fire/wood-hearth"];
+  const mix = rain ? liftV1(PRESETS[rain]) : preset;
+  if (rain) mix.layers.push(preset.layers[0]);
+  const engine = new Engine({ sampleRate: rate, seed, quality });
+  engine.setMix(mix, 0);
+  const l = new Float32Array(BLOCK),
+    r = l.slice();
+  return () => engine.render(l, r, BLOCK);
+}
+
+function component(spec: FireComponentSpec, forceOpen: boolean, roar = 1) {
+  const item = spec.create({
+    seed,
+    rate,
+    quality,
+    ring: new FireEventRing(),
+    rng: (offset, index) =>
+      new Rng(hash(seed, FIRE_BASE + spec.code + offset, index)),
+  });
+  const drive = createDrive(rate, seed, quality, false);
+  drive.I = drive.p.fire.intensity;
+  drive.p.burn.roar = roar;
+  const buses = createBuses();
+  // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
+  return () => {
+    item.block(drive);
+    if (forceOpen) item.gate.target = 1;
+    if (item.gate.active) {
+      item.gate.step();
+      item.render(drive, buses);
+    }
+    drive.frame += BLOCK;
+    drive.timeSec = drive.frame / rate;
+  };
+}
+
+function median(values: number[]) {
+  const a = [...values].sort((a, b) => a - b);
+  return (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2;
+}
+
+export function fireBench(runs = 3, rainSeconds = 20) {
+  const rain = measureRainUnit({ runs, seconds: rainSeconds });
+  const blocks = Math.ceil((20 * rate) / BLOCK);
+  const bed = FIRE_COMPONENTS.find((x) => x.id === "bed");
+  if (!bed) throw new Error("Missing registered bed");
+  const results = rain.runs.map(({ rainUnit, perPreset }) => {
+    const report = (nsPerSample: number) => ({
+      nsPerSample,
+      rainUnits: inRainUnits((nsPerSample * rate) / 1e6, rainUnit),
+    });
+    const components: Record<string, ReturnType<typeof report>> = {};
+    for (const spec of FIRE_COMPONENTS)
+      components[spec.id] = report(timed(component(spec, true), blocks * 4));
+    // Both gate timings use the identical dispatcher with an actual bed controlled by roar.
+    const closed = timed(component(bed, false, 0), blocks * 16);
+    const open = timed(component(bed, false, 1), blocks * 16);
+    const medianPreset = Object.keys(perPreset).sort(
+      (a, b) => perPreset[a] - perPreset[b],
+    )[4] as PresetId;
+    return {
+      rainUnit,
+      shell: report(timed(shell([]), blocks * 4)),
+      shellAndBed: report(timed(shell(FIRE_COMPONENTS), blocks)),
+      components,
+      closedBed: report(closed),
+      openBed: report(open),
+      closedFraction: closed / open,
+      fireOnly: report(timed(mixer(), blocks)),
+      layered: report(timed(mixer(medianPreset), blocks)),
+      pairedRainPreset: medianPreset,
+    };
+  });
+  const costs = (ids: string[]) =>
+    median(
+      results.map((r) =>
+        ids.reduce((sum, id) => sum + r.components[id].rainUnits, 0),
+      ),
+    );
+  const limits = {
+    shell: [median(results.map((r) => r.shell.rainUnits)), 0.05],
+    bedAndGust: [costs(["bed", "gust"]), 0.3],
+    crackle: [costs(["crackle"]), 0.2],
+    fuels: [costs(["gas", "coal", "electric", "candle"]), 0.15],
+    stoveAndFlue: [costs(["stove", "flue"]), 0.2],
+    foley: [costs(["foley"]), 0.1],
+    fireOnly: [median(results.map((r) => r.fireOnly.rainUnits)), 1],
+    layered: [median(results.map((r) => r.layered.rainUnits)), 2],
+    closedFraction: [median(results.map((r) => r.closedFraction)), 0.01],
+  };
+  const checks = Object.fromEntries(
+    Object.entries(limits).map(([key, [actual, limit]]) => [
+      key,
+      { actual, limit, pass: actual <= limit },
+    ]),
+  );
+  return {
+    machine: rain.machine,
+    medianRainUnit: rain.medianRainUnit,
+    runs: results,
+    checks,
+  };
+}
+
+if (import.meta.main) {
+  const idx = process.argv.indexOf("--runs");
+  const result = fireBench(idx < 0 ? 3 : Number(process.argv[idx + 1]));
+  if (process.argv.includes("--json"))
+    console.log(JSON.stringify(result, null, 2));
+  else {
+    console.log(
+      "Median rainUnit (ms thread CPU / rendered second)",
+      result.medianRainUnit,
+    );
+    for (const [index, run] of result.runs.entries()) {
+      console.log("Run", index + 1, "rainUnit", run.rainUnit, "ms/s");
+      console.table({
+        ...run.components,
+        shell: run.shell,
+        shellAndBed: run.shellAndBed,
+        fireOnly: run.fireOnly,
+        layered: run.layered,
+        closedBed: run.closedBed,
+      });
+    }
+    console.table(result.checks);
+  }
+  if (Object.values(result.checks).some((check) => !check.pass))
+    process.exitCode = 1;
+}
