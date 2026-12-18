@@ -1,0 +1,64 @@
+// React lifecycle for the fire canvas.
+import { useEffect, useRef } from "react";
+import type { VisualParams } from "../params";
+import { createFireScene, type FireOptions, type FireScene } from "./index";
+export type FireProps = {
+  fire: FireOptions;
+  rain?: Partial<VisualParams>;
+  fireRef?: React.RefObject<FireScene | null>;
+};
+export function FireStage({ fire, rain, fireRef }: FireProps) {
+  const node = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<FireScene | null>(null);
+  const initial = useRef(fire);
+  useEffect(() => {
+    initial.current = fire;
+  }, [fire]);
+  const windowRain = useRef(rain);
+  useEffect(() => {
+    windowRain.current = rain;
+  }, [rain]);
+  const { seed, clock, reducedMotion } = fire;
+  useEffect(() => {
+    if (!node.current) return;
+    const api = createFireScene(node.current, {
+      ...initial.current,
+      seed,
+      clock,
+      reducedMotion,
+    });
+    api.setWindow(windowRain.current ?? null);
+    scene.current = api;
+    if (fireRef) fireRef.current = api;
+    const observer = new ResizeObserver(api.resize);
+    observer.observe(node.current.parentElement ?? node.current);
+    const visibility = () => (document.hidden ? api.pause() : api.resume());
+    document.addEventListener("visibilitychange", visibility);
+    visibility();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", visibility);
+      api.destroy();
+      scene.current = null;
+      if (fireRef) fireRef.current = null;
+    };
+  }, [seed, clock, reducedMotion, fireRef]);
+  useEffect(
+    () => scene.current?.setParams(fire.params, fire.curves),
+    [fire.params, fire.curves],
+  );
+  useEffect(
+    () => scene.current?.setQuality(fire.quality ?? "auto"),
+    [fire.quality],
+  );
+  useEffect(() => scene.current?.setWindow(rain ?? null), [rain]);
+  return (
+    <div
+      className="hp-stage"
+      aria-hidden="true"
+      style={{ background: "#15100f" }}
+    >
+      <canvas ref={node} />
+    </div>
+  );
+}
