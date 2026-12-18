@@ -468,7 +468,7 @@ With the defaults, `indoors` plays the window layer at `max(0, 0.5)·1.6 = 0.8`.
 | `car` | 0.15 s | high | 3 ms | Small cabin |
 | `none` | 0.1 s | high | 0 ms | Wet scale ×0.3; used by `tent` |
 
-Reverb is an 8-line FDN with a Hadamard feedback matrix (fast Walsh–Hadamard, 24 add/sub per sample), per-line one-pole damping, prime-ish delay lengths scaled by room size. Send per bus: rain bus `0.08 + 0.5·distance`, thunder bus `0.25 + 0.5·roll`.
+Reverb is an 8-line FDN with a Hadamard feedback matrix (fast Walsh–Hadamard, 24 add/sub per sample), per-line one-pole damping, prime delay lengths of 23–64 ms scaled by room size. A chain of four Schroeder allpasses diffuses the input first, and each line's read position drifts slowly (80 samples peak to peak, 0.1–0.5 Hz, linear interpolation), so the tail has no fixed echo period or static modes. The diffused onset is kept quiet, since a strong single copy of the send is heard as a flutter echo. Tier 1 runs 4 lines with one allpass inside each loop to keep the same density. Send per bus: rain bus `0.08 + 0.5·distance`, thunder bus `0.25 + 0.5·roll`.
 
 ### 5.5 CPU and memory budget
 
