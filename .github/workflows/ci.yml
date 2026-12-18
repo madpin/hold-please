@@ -67,14 +67,36 @@ jobs:
           done
           jq -e '.ok == true and (.version | type == "string" and length > 0)' health.json
           curl --fail --silent --show-error http://127.0.0.1:3000/ | grep -q '<title>hold-please</title>'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - name: Fire end-to-end, flag off
+        run: bun tests/e2e/fire-e2e.ts --base http://127.0.0.1:3000 --origin http://localhost:3000 --flag off
+      - name: Fire end-to-end, flag on
+        shell: bash
+        run: |
+          docker run -d --name hold-please-ci-fire -p 127.0.0.1:3001:3000 \
+            -e PUBLIC_URL=http://127.0.0.1:3001 \
+            -e SECRET="$(openssl rand -base64 32)" \
+            -e FIRE_ENABLED=1 -e MAX_RENDER_UNITS=3 \
+            -v hold-please-ci-fire-data:/data hold-please:test
+          for _ in $(seq 30); do
+            curl --fail --silent --max-time 2 http://127.0.0.1:3001/healthz \
+              >health-fire.json && break
+            sleep 1
+          done
+          jq -e '.ok == true and .fire == true' health-fire.json
+          bun tests/e2e/fire-e2e.ts --base http://127.0.0.1:3001 --flag on
       - name: Print container logs
         if: failure()
-        run: docker logs hold-please-ci
+        run: |
+          docker logs hold-please-ci
+          docker logs hold-please-ci-fire || true
       - name: Remove smoke-test resources
         if: always()
         run: |
-          docker rm -f hold-please-ci || true
-          docker volume rm hold-please-ci-data || true
+          docker rm -f hold-please-ci hold-please-ci-fire || true
+          docker volume rm hold-please-ci-data hold-please-ci-fire-data || true
 
   audit:
     runs-on: ubuntu-latest

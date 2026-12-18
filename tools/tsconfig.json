@@ -5,7 +5,12 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["*.ts", "../tests/audio/*.ts", "../packages/engine/test/*.ts"],
+  "include": [
+    "*.ts",
+    "../tests/audio/*.ts",
+    "../tests/e2e/*.ts",
+    "../packages/engine/test/*.ts"
+  ],
   "references": [
     { "path": "../packages/engine" },
     { "path": "../packages/scene" },

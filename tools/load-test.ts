@@ -3,6 +3,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { FIRE_PRESETS, MIX_PRESETS } from "../packages/scene/src/fire/presets";
+import { type Mix, renderCost } from "../packages/scene/src/mix";
 import type { Scene } from "../packages/scene/src/model";
 
 const defaults = {
@@ -16,6 +18,10 @@ const defaults = {
   "opus-share": 0,
   hold: 75,
   "max-renders": 8,
+  "max-render-units": 0,
+  "mix-ratio": "1:0:0",
+  "cpu-budget": 80,
+  "mem-budget-mib": 256,
   "seed-base": 7_770_000,
   "scene-offset": 0,
   scenes: "",
@@ -28,10 +34,20 @@ const defaults = {
   "i-know-this-hits-production": false,
 };
 type Options = typeof defaults;
-type Check = { name: string; pass: boolean; detail?: string };
+type Check = {
+  name: string;
+  pass: boolean;
+  detail?: string;
+  informational?: boolean;
+};
 type Format = "opus" | "mp3";
+export type Kind = "rain" | "fire" | "rain+fire";
+export type MixRatio = { rain: number; fire: number; both: number };
+type BroadcastInfo = { id: string; kind: Kind; renderCost: number };
 type StreamResult = {
   id: string;
+  kind?: Kind;
+  renderCost?: number;
   format: Format;
   status?: number;
   contentType?: string;
@@ -73,6 +89,8 @@ type Report = {
   notices: string[];
   requests: Record<string, RequestClass>;
   streams: StreamResult[];
+  broadcasts?: BroadcastInfo[];
+  maxRenderUnits?: number;
   capacity?: string;
   limits: string[];
   health: { count: number; failures: number; max: number };
@@ -84,6 +102,120 @@ type Report = {
 export function percentile(values: number[], fraction: number) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)];
+}
+
+export class LoadError extends Error {}
+
+export function parseMixRatio(raw: string): MixRatio {
+  const parts = raw.split(":");
+  const numbers = parts.map((part) =>
+    /^\d+(?:\.\d+)?$/.test(part) ? Number(part) : Number.NaN,
+  );
+  const [rain, fire, both] = numbers;
+  if (
+    parts.length !== 3 ||
+    numbers.some((value) => !Number.isFinite(value)) ||
+    numbers.every((value) => value === 0)
+  )
+    throw new LoadError(
+      "--mix-ratio must be rain:fire:both, three non-negative numbers with one above zero",
+    );
+  return { rain: rain ?? 0, fire: fire ?? 0, both: both ?? 0 };
+}
+
+// Largest-remainder split of the broadcasts, interleaved so short runs cover every kind.
+export function assignKinds(ratio: MixRatio, count: number): Kind[] {
+  const weights = [ratio.rain, ratio.fire, ratio.both];
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const exact = weights.map((weight) => (count * weight) / total);
+  const counts = exact.map(Math.floor);
+  let left = count - counts.reduce((sum, value) => sum + value, 0);
+  const byRemainder = exact
+    .map((value, index) => ({ index, rest: value - Math.floor(value) }))
+    .sort((a, b) => b.rest - a.rest || a.index - b.index);
+  for (const { index } of byRemainder) {
+    if (left <= 0) break;
+    if ((weights[index] ?? 0) > 0) {
+      counts[index] = (counts[index] ?? 0) + 1;
+      left--;
+    }
+  }
+  const kinds: Kind[] = ["rain", "fire", "rain+fire"];
+  const kindsOut: Kind[] = [];
+  const size = counts.reduce((sum, value) => sum + value, 0);
+  while (kindsOut.length < size) {
+    for (const [index, kind] of kinds.entries()) {
+      if ((counts[index] ?? 0) > 0) {
+        kindsOut.push(kind);
+        counts[index] = (counts[index] ?? 0) - 1;
+      }
+    }
+  }
+  return kindsOut;
+}
+
+export function mixFor(kind: Exclude<Kind, "rain">, seed: number): Mix {
+  const base =
+    kind === "fire"
+      ? FIRE_PRESETS["fire/wood-hearth"]
+      : MIX_PRESETS["mix/hearth-rain"];
+  return { ...base, seed };
+}
+
+// Mirrors the server's sceneCost: a v1 scene is one unit, a silent mix still pays 0.1.
+export function kindCost(kind: Kind) {
+  return kind === "rain" ? 1 : Math.max(0.1, renderCost(mixFor(kind, 0)));
+}
+
+const round = (value: number) => Math.round(value * 1e6) / 1e6;
+
+export function costSum(costs: number[]) {
+  return round(costs.reduce((sum, cost) => sum + cost, 0));
+}
+
+// The probe mix must cost more than the units left; with none that big, a rain probe must still connect.
+export function selectProbe(remaining: number, hasFire: boolean) {
+  const kinds: Kind[] = hasFire ? ["rain", "fire", "rain+fire"] : ["rain"];
+  const over = kinds
+    .map((kind) => ({ kind, cost: kindCost(kind) }))
+    .sort((a, b) => a.cost - b.cost)
+    .find(({ cost }) => cost > remaining + 1e-9);
+  return over
+    ? { ...over, expectCapacity: true }
+    : { kind: "rain" as Kind, cost: 1, expectCapacity: false };
+}
+
+export function openedBroadcasts(report: Report) {
+  const opened = new Set(
+    report.streams
+      .filter((stream) => stream.status === 200)
+      .map((stream) => stream.id),
+  );
+  return (report.broadcasts ?? []).filter(({ id }) => opened.has(id));
+}
+
+export function budgetChecks(
+  stats: Stats[],
+  cpuBudget: number,
+  memBudgetMiB: number,
+): Check[] {
+  if (!stats.length) return [];
+  const cpu = Math.max(...stats.map((sample) => sample.cpu));
+  const memory = Math.max(...stats.map((sample) => sample.memory));
+  return [
+    {
+      name: `CPU peak <= ${cpuBudget}% of one core`,
+      pass: cpu <= cpuBudget,
+      detail: `peak ${decimal(cpu)}%`,
+      informational: true,
+    },
+    {
+      name: `Memory peak < ${memBudgetMiB} MiB`,
+      pass: memory < memBudgetMiB,
+      detail: `peak ${decimal(memory)} MiB`,
+      informational: true,
+    },
+  ];
 }
 
 export class AbortDetector {
@@ -170,6 +302,28 @@ function contentTypeOK(stream: StreamResult) {
     : /^audio\/ogg\s*;\s*codecs="?opus"?(?:\s*;|$)/i.test(contentType);
 }
 
+function broadcastLines(report: Report) {
+  const rows = report.broadcasts ?? [];
+  if (!rows.length) return [];
+  const opened = openedBroadcasts(report);
+  const listeners = (id: string) =>
+    report.streams.filter((stream) => stream.id === id && stream.status === 200)
+      .length;
+  return [
+    "## Broadcasts",
+    "",
+    "| Scene ID | Kind | Render cost | Listeners |",
+    "| --- | --- | ---: | ---: |",
+    ...rows.map(
+      ({ id, kind, renderCost }) =>
+        `| ${cell(id)} | ${kind} | ${renderCost} | ${listeners(id)} |`,
+    ),
+    "",
+    `Render cost sum ${costSum(opened.map(({ renderCost }) => renderCost))} of ${report.maxRenderUnits ?? "—"} units (${opened.length} of ${rows.length} broadcasts opened, ${report.streams.filter((stream) => stream.status === 200).length} listeners).`,
+    "",
+  ];
+}
+
 export function renderMarkdown(report: Report) {
   const opened = report.streams.filter(
     (stream) => stream.status === 200,
@@ -200,13 +354,14 @@ export function renderMarkdown(report: Report) {
     "",
     `Opened ${opened}, denied or failed ${report.streams.length - opened}. Throughput excludes the first 10 seconds (MP3 ±10%, Opus ±20%).`,
     "",
-    "| Scene ID | Format | Status | Content-Type | Total bytes | Steady bytes/s | Throughput |",
-    "| --- | --- | ---: | --- | ---: | ---: | --- |",
+    "| Scene ID | Kind | Render cost | Format | Status | Content-Type | Total bytes | Steady bytes/s | Throughput |",
+    "| --- | --- | ---: | --- | ---: | --- | ---: | ---: | --- |",
     ...report.streams.map(
       (stream) =>
-        `| ${cell(stream.id)} | ${stream.format} | ${cell(stream.status)} | ${cell(stream.contentType)} | ${stream.bytes} | ${decimal(stream.steadyBytesPerSec)} | ${streamVerdict(stream)} |`,
+        `| ${cell(stream.id)} | ${cell(stream.kind)} | ${cell(stream.renderCost)} | ${stream.format} | ${cell(stream.status)} | ${cell(stream.contentType)} | ${stream.bytes} | ${decimal(stream.steadyBytesPerSec)} | ${streamVerdict(stream)} |`,
     ),
     "",
+    ...broadcastLines(report),
     `Capacity probe: ${cell(report.capacity ?? "not run")}`,
     "",
     "## Rate-limit checks",
@@ -229,7 +384,7 @@ export function renderMarkdown(report: Report) {
     const values = report.stats.map((sample) => sample[key]);
     if (values.length)
       lines.push(
-        `- ${unit}: max ${decimal(Math.max(...values))}, mean ${decimal(values.reduce((sum, value) => sum + value, 0) / values.length)}`,
+        `- ${unit}: peak ${decimal(Math.max(...values))}, mean ${decimal(values.reduce((sum, value) => sum + value, 0) / values.length)}`,
       );
   }
   lines.push(
@@ -241,7 +396,7 @@ export function renderMarkdown(report: Report) {
   lines.push(
     ...report.checks.map(
       (check) =>
-        `- **${check.pass ? "PASS" : "FAIL"}** ${cell(check.name)}${check.detail ? ` — ${cell(check.detail)}` : ""}`,
+        `- **${check.pass ? "PASS" : check.informational ? "WARN" : "FAIL"}** ${cell(check.name)}${check.informational ? " (informational)" : ""}${check.detail ? ` — ${cell(check.detail)}` : ""}`,
     ),
     "",
   );
@@ -274,6 +429,7 @@ function parseArgs(args: string[]) {
           "hold",
           "burst-seconds",
           "burst-rps",
+          "max-render-units",
         ].includes(key) &&
           !Number.isSafeInteger(value)))
     ) {
@@ -283,8 +439,6 @@ function parseArgs(args: string[]) {
   }
   return opts;
 }
-
-class LoadError extends Error {}
 
 function privateHost(host: string) {
   const [a, b] = host.split(".").map(Number);
@@ -367,7 +521,14 @@ function plan(opts: Options) {
     throw new LoadError(
       "--scenes must supply distinct, valid IDs at the selected offset",
     );
+  const ratio = parseMixRatio(opts["mix-ratio"]);
+  const hasFire = ratio.fire + ratio.both > 0;
+  if (opts.scenes && hasFire)
+    throw new LoadError("--scenes cannot be combined with a fire --mix-ratio");
   return {
+    kinds: assignKinds(ratio, Math.max(1, broadcasts)),
+    hasFire,
+    maxUnits: opts["max-render-units"] || opts["max-renders"],
     base: base.origin,
     local,
     spoof,
@@ -469,6 +630,8 @@ async function run(opts: Options) {
     notices: config.notices,
     requests: {},
     streams: [],
+    broadcasts: [],
+    maxRenderUnits: config.maxUnits,
     limits: [],
     health: { count: 0, failures: 0, max: 0 },
     stats: [],
@@ -576,7 +739,7 @@ async function run(opts: Options) {
         if (
           possibleCapacity ||
           response.status === 429 ||
-          (options.json && response.ok)
+          (options.json && (response.ok || response.status === 400))
         ) {
           try {
             result.data = await response.json();
@@ -674,8 +837,11 @@ async function run(opts: Options) {
       return response;
     }
 
+    const info = report.broadcasts?.find((entry) => entry.id === id);
     const record: StreamResult = {
       id,
+      kind: info?.kind,
+      renderCost: info?.renderCost,
       format,
       status: response.status,
       bytes: 0,
@@ -710,7 +876,18 @@ async function run(opts: Options) {
     return response;
   }
 
-  async function probeCapacity(id: string) {
+  async function probeCapacity(sceneFor: (kind: Kind) => Promise<string>) {
+    try {
+      await probeCapacityOnce(sceneFor);
+    } catch (error) {
+      const message =
+        error instanceof LoadError ? error.message : "Capacity probe failed";
+      report.capacity = message;
+      check("503 at_capacity", false, message);
+    }
+  }
+
+  async function probeCapacityOnce(sceneFor: (kind: Kind) => Promise<string>) {
     const health = await request("capacity health", "/healthz", {
       json: true,
       timeout: 3100,
@@ -721,8 +898,16 @@ async function run(opts: Options) {
       check("503 at_capacity", false, report.capacity);
       return;
     }
+    // Units are not in /healthz: count ours exactly and any other broadcast as one unit.
+    const ours = openedBroadcasts(report);
+    const used = costSum([
+      ...ours.map(({ renderCost }) => renderCost),
+      ...Array.from({ length: Math.max(0, renders - ours.length) }, () => 1),
+    ]);
+    const remaining = round(config.maxUnits - used);
+    const probe = selectProbe(remaining, config.hasFire);
     if (
-      renders < opts["max-renders"] &&
+      !probe.expectCapacity &&
       report.streams.filter((stream) => stream.status === 200).length ===
         4 * (spoof || 1)
     ) {
@@ -734,21 +919,21 @@ async function run(opts: Options) {
       await pause(250);
     }
     if (signal.aborted) return;
+    const id = await sceneFor(probe.kind);
     const stop = new AbortController();
     const result = await open(id, "mp3", stop.signal, true);
     stop.abort();
-    const atCapacity = renders === opts["max-renders"];
-    const pass = atCapacity
+    const pass = probe.expectCapacity
       ? result.status === 503 &&
         result.code === "at_capacity" &&
         Boolean(result.retryAfter)
-      : renders < opts["max-renders"] && result.status === 200;
-    report.capacity = `renders ${renders}/${opts["max-renders"]}, HTTP ${result.status ?? "unavailable"}${result.code === "at_capacity" ? " at_capacity" : ""}, Retry-After ${result.retryAfter ?? "—"}${!atCapacity && pass ? " (not at capacity)" : ""}`;
+      : result.status === 200;
+    report.capacity = `units ${used}/${config.maxUnits}, probe ${probe.kind} cost ${probe.cost}, HTTP ${result.status ?? "unavailable"}${result.code === "at_capacity" ? " at_capacity" : ""}, Retry-After ${result.retryAfter ?? "—"}${!probe.expectCapacity && pass ? " (not at capacity)" : ""}`;
     check(
       "503 at_capacity",
       pass,
-      atCapacity
-        ? undefined
+      probe.expectCapacity
+        ? `probe ${probe.kind} cost ${probe.cost} > ${remaining} units left`
         : pass
           ? "Not at capacity"
           : "Unexpected probe response",
@@ -858,6 +1043,10 @@ async function run(opts: Options) {
         );
       saveBody = JSON.stringify({ scene });
     }
+    const planned: BroadcastInfo[] = [];
+    let createScene:
+      | ((kind: Kind, index: number) => Promise<string>)
+      | undefined;
     if (!ids.length) {
       const presets = await request("setup presets", "/api/presets", {
         json: true,
@@ -866,28 +1055,41 @@ async function run(opts: Options) {
         presets.data as { presets?: { scene?: Scene }[] } | undefined
       )?.presets?.[0]?.scene;
       if (!scene) throw new LoadError("Could not load a preset");
-      const body = (index: number) =>
-        JSON.stringify({
-          scene: { ...scene, seed: opts["seed-base"] + offset + index },
+      const body = (kind: Kind, index: number) => {
+        const seed = opts["seed-base"] + offset + index;
+        return JSON.stringify({
+          scene: kind === "rain" ? { ...scene, seed } : mixFor(kind, seed),
         });
-      saveBody = body(0);
-      for (
-        let index = 0;
-        index < config.sceneCount && !signal.aborted;
-        index++
-      ) {
+      };
+      saveBody = body("rain", 0);
+      createScene = async (kind, index) => {
         const saved = await request("save scene", "/api/scenes", {
-          body: body(index),
+          body: body(kind, index),
           json: true,
         });
         const id = (saved.data as { id?: unknown } | undefined)?.id;
-        if (!validId(id))
+        if (!validId(id)) {
+          if (saved.code === "feature_disabled")
+            throw new LoadError(
+              "The server answered feature_disabled: start it with FIRE_ENABLED=1 to load fire mixes",
+            );
           throw new LoadError(
             `Scene save failed (HTTP ${saved.status ?? "unavailable"})`,
           );
+        }
+        return id;
+      };
+      for (const [index, kind] of config.kinds.entries()) {
+        if (signal.aborted) break;
+        const id = await createScene(kind, index);
         ids.push(id);
+        planned.push({ id, kind, renderCost: kindCost(kind) });
       }
+    } else {
+      for (const id of ids.slice(0, Math.max(1, config.broadcasts)))
+        planned.push({ id, kind: "rain", renderCost: 1 });
     }
+    report.broadcasts = planned.slice(0, config.broadcasts);
     const firstId = ids[0];
     if (!firstId || signal.aborted) throw new LoadError("No scene available");
     const opus = Math.round(config.count * opts["opus-share"]);
@@ -900,9 +1102,13 @@ async function run(opts: Options) {
     if (config.count) {
       holdTask = pause(opts.hold * 1000).then(() => live.abort());
     }
+    const probeScene = async (kind: Kind) => {
+      if (createScene) return createScene(kind, config.broadcasts);
+      return ids[config.broadcasts] ?? firstId;
+    };
     const capacityTask =
       opts["capacity-probe"] && !signal.aborted
-        ? probeCapacity(ids[config.broadcasts] ?? firstId)
+        ? probeCapacity(probeScene)
         : undefined;
 
     const version =
@@ -996,6 +1202,19 @@ async function run(opts: Options) {
         ),
     );
   }
+  const opened = openedBroadcasts(report);
+  if (opened.length) {
+    const sum = costSum(opened.map(({ renderCost }) => renderCost));
+    report.checks.push({
+      name: `Render cost sum within ${config.maxUnits} units`,
+      pass: sum <= config.maxUnits + 1e-9,
+      detail: `${sum} units`,
+      informational: true,
+    });
+  }
+  report.checks.push(
+    ...budgetChecks(report.stats, opts["cpu-budget"], opts["mem-budget-mib"]),
+  );
   check(
     "Healthz stayed 200 within 3 seconds",
     report.health.count > 0 && report.health.failures === 0,
@@ -1033,7 +1252,9 @@ async function run(opts: Options) {
     );
   }
   if (report.state === "RUNNING")
-    report.state = report.checks.every((result) => result.pass)
+    report.state = report.checks.every(
+      (result) => result.pass || result.informational,
+    )
       ? "COMPLETED"
       : "FAILED";
   await Promise.all([
