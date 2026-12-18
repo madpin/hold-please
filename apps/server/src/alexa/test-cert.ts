@@ -80,3 +80,81 @@ export function testAuthority(now: number) {
       sign(algorithm, Buffer.from(body), leaf.privateKey).toString("base64"),
   };
 }
+
+// A root, an intermediate and a leaf with distinct names, for chain tests.
+export function testHierarchy(now: number) {
+  const keys = { root: key(), other: key(), mid: key(), leaf: key() };
+  type Name = "Test Root" | "Other Root" | "Test Mid" | "echo-api.amazon.com";
+  function issue(
+    subject: Name,
+    subjectKey: ReturnType<typeof key>,
+    issuer: Name,
+    issuerKey: ReturnType<typeof key>,
+    isCA: boolean,
+    serial: string,
+  ) {
+    const extensions = [
+      seq(
+        oid("551d13"),
+        hex("0101ff"),
+        der(4, isCA ? seq(hex("0101ff")) : seq()),
+      ),
+    ];
+    if (!isCA)
+      extensions.push(
+        seq(
+          oid("551d11"),
+          der(4, seq(der(0x82, Buffer.from("echo-api.amazon.com")))),
+        ),
+      );
+    const tbs = seq(
+      der(0xa0, hex("020102")),
+      der(2, hex(serial)),
+      algorithm,
+      name(issuer),
+      seq(date(now - 86400000), date(now + 86400000)),
+      name(subject),
+      subjectKey.publicKey.export({ format: "der", type: "spki" }),
+      der(0xa3, seq(...extensions)),
+    );
+    const signed = seq(
+      tbs,
+      algorithm,
+      der(3, Buffer.from([0]), sign("sha256", tbs, issuerKey.privateKey)),
+    );
+    return (
+      "-----BEGIN CERTIFICATE-----\n" +
+      signed
+        .toString("base64")
+        .match(/.{1,64}/g)
+        ?.join("\n") +
+      "\n-----END CERTIFICATE-----"
+    );
+  }
+  const { root, other, mid, leaf } = keys;
+  return {
+    root: issue("Test Root", root, "Test Root", root, true, "11"),
+    // The root's name and key, signed by a different authority (a cross-sign).
+    crossSigned: issue("Test Root", root, "Other Root", other, true, "12"),
+    intermediate: issue("Test Mid", mid, "Test Root", root, true, "13"),
+    unknownIntermediate: issue(
+      "Test Mid",
+      mid,
+      "Other Root",
+      other,
+      true,
+      "14",
+    ),
+    leaf: (issuer: "Test Mid" | "Test Root" = "Test Mid") =>
+      issue(
+        "echo-api.amazon.com",
+        leaf,
+        issuer,
+        issuer === "Test Mid" ? mid : root,
+        false,
+        "15",
+      ),
+    sign: (body: string) =>
+      sign("sha256", Buffer.from(body), leaf.privateKey).toString("base64"),
+  };
+}

@@ -81,7 +81,9 @@ function certUrl(raw: string) {
 }
 const MAX_BODY = 16 * 1024,
   MAX_CHAIN = 8,
-  CACHE_SIZE = 16;
+  CACHE_SIZE = 16,
+  FAILURE_TTL = 60000,
+  FAILURE_SIZE = 64;
 export function createVerifier(skillId: string, deps: VerificationDeps = {}) {
   const now = deps.now ?? Date.now;
   const roots = (deps.roots ?? rootCertificates).map(
@@ -93,9 +95,27 @@ export function createVerifier(skillId: string, deps: VerificationDeps = {}) {
       Date.parse(cert.validFrom) <= now() && now() < Date.parse(cert.validTo)
     );
   }
+  // Failed downloads are remembered briefly so unsigned POSTs cannot make the
+  // server fetch the same URL over and over.
+  const failures = new Map<string, { expires: number; rejection: Rejection }>();
   async function certificate(url: string) {
     const hit = cache.get(url);
     if (hit && now() < hit.expires && valid(hit.leaf)) return hit.leaf;
+    const failed = failures.get(url);
+    if (failed && now() < failed.expires) throw failed.rejection;
+    failures.delete(url);
+    try {
+      return await download(url);
+    } catch (e) {
+      const rejection =
+        e instanceof Rejection ? e : new Rejection(403, "certificate");
+      if (failures.size >= FAILURE_SIZE)
+        failures.delete(failures.keys().next().value as string);
+      failures.set(url, { expires: now() + FAILURE_TTL, rejection });
+      throw rejection;
+    }
+  }
+  async function download(url: string) {
     const response = await (deps.fetch ?? fetch)(url, {
       redirect: "error",
       signal: AbortSignal.timeout(2500),

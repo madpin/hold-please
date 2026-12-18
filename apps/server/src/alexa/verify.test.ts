@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createApp } from "../app";
 import { configWarnings, parseConfig } from "../config";
 import { openDatabase } from "../database";
-import { testAuthority } from "./test-cert";
+import { testAuthority, testHierarchy } from "./test-cert";
 
 const now = Date.now(),
   skill = "amzn1.ask.skill.test",
@@ -17,7 +17,9 @@ const data = {
 };
 const body = JSON.stringify(data),
   url = "https://s3.amazonaws.com/echo.api/test.pem";
-let app: ReturnType<typeof createApp>, db: ReturnType<typeof openDatabase>;
+let clock = now,
+  app: ReturnType<typeof createApp>,
+  db: ReturnType<typeof openDatabase>;
 function fixture(
   enabled = true,
   cert = () => new Response(ca.leaf()),
@@ -37,7 +39,7 @@ function fixture(
     alexaSkillId: skill,
     ...options,
     alexaVerification: {
-      now: () => now,
+      now: () => clock,
       roots,
       fetch: async (_, init) => {
         expect(init.redirect).toBe("error");
@@ -56,6 +58,7 @@ function fixture(
   return { send, calls: () => calls };
 }
 afterEach(() => {
+  clock = now;
   app?.stopTimers();
   db?.close();
 });
@@ -248,4 +251,61 @@ test("spoken and web descriptions share an upstream daily reservation", async ()
     response: { shouldEndSession: false, reprompt: expect.anything() },
   });
   expect(upstream).toBe(1);
+});
+test.each([
+  ["leaf, intermediate", 200],
+  ["leaf, cross-signed root", 200],
+  ["leaf, intermediate, cross-signed root", 200],
+  ["leaf, intermediate from an unknown authority", 403],
+  ["leaf and unrelated cross-signed root only", 403],
+])("certificate chain: %s", async (kind, status) => {
+  const h = testHierarchy(now);
+  const chain: Record<string, string[]> = {
+    "leaf, intermediate": [h.leaf(), h.intermediate],
+    "leaf, cross-signed root": [h.leaf("Test Root"), h.crossSigned],
+    "leaf, intermediate, cross-signed root": [
+      h.leaf(),
+      h.intermediate,
+      h.crossSigned,
+    ],
+    "leaf, intermediate from an unknown authority": [
+      h.leaf(),
+      h.unknownIntermediate,
+    ],
+    "leaf and unrelated cross-signed root only": [h.leaf(), h.crossSigned],
+  };
+  const { send } = fixture(true, () => new Response(chain[kind].join("\n")), [
+    h.root,
+  ]);
+  const r = await send(body, {
+    "Signature-256": h.sign(body),
+    SignatureCertChainUrl: url,
+  });
+  expect(r.status).toBe(status);
+});
+test("failed certificate downloads are cached briefly", async () => {
+  const { send, calls } = fixture(
+    true,
+    () => new Response("nope", { status: 404 }),
+    [ca.root],
+    {},
+  );
+  expect((await send()).status).toBe(403);
+  expect((await send()).status).toBe(403);
+  expect((await send()).status).toBe(403);
+  expect(calls()).toBe(1);
+  const other = `${url}x`;
+  const headers = {
+    "Signature-256": ca.sign(body),
+    SignatureCertChainUrl: other,
+  };
+  expect((await send(body, headers)).status).toBe(403);
+  expect(calls()).toBe(2);
+  clock = now + 61000;
+  const late = JSON.stringify({
+    ...data,
+    request: { ...data.request, timestamp: new Date(clock).toISOString() },
+  });
+  expect((await send(late)).status).toBe(403);
+  expect(calls()).toBe(3);
 });
