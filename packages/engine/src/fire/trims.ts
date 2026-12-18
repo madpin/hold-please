@@ -1,10 +1,10 @@
 // Initial fire component levels and acoustic calibration.
 export const BLOCK = 128;
 export const BURN_REFERENCE = 0.7;
-export const FIRE_BED_TRIM = 0.35;
+export const FIRE_BED_TRIM = 0.19;
 export const FIRE_EVENT_TRIM = 0.12;
 export const FIRE_FOLEY_TRIM = 0.08;
-export const FIRE_LAPPING_TRIM = 0.12;
+export const FIRE_LAPPING_TRIM = 0.065;
 export const FIRE_HISS_TRIM = 0.015;
 export const FIRE_GAS_TRIM = 0.05;
 export const FIRE_COAL_TRIM = 0.05;

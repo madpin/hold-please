@@ -43,6 +43,7 @@ export function createBed(init: FireComponentInit): FireComponent {
     high = 0,
     dc = 0,
     crossover = 0,
+    crossoverLow = 0,
     sideBody = 0,
     sideLow = 0,
     sideHigh = 0,
@@ -102,17 +103,19 @@ export function createBed(init: FireComponentInit): FireComponent {
           FIRE_BED_TRIM *
           strength *
           burn.roar *
-          Math.sqrt(rate / (40 * corner));
+          Math.sqrt(
+            ((rate / (40 * corner)) * (1 + 25 / (40 * corner))) / 1.625,
+          );
       }
       if (lapGate.target) {
         lapLevel =
           FIRE_LAPPING_TRIM *
           strength *
           burn.roar *
-          (0.25 + 0.75 * burn.flicker);
+          (0.55 + 0.45 * burn.flicker);
         lapPole = (2 * Math.PI * (60 - 35 * fire.size)) / rate;
         damping = 1 / (3 + 5 * burn.flicker);
-        lapDrive = 10 + 90 * burn.flicker;
+        lapDrive = 22 + 78 * burn.flicker;
       }
       if (hissGate.target) {
         hissLevel =
@@ -139,22 +142,25 @@ export function createBed(init: FireComponentInit): FireComponent {
       if (roarGate.active || roarGate.start > 0) {
         for (let i = 0; i < BLOCK; i++) {
           const white = 2 * roar.uniform() - 1;
-          high += c * (white - high) + 1e-20;
-          high -= 1e-20;
+          high = high + c * (white - high) + 1e-20 - 1e-20;
           deep = deep + a * (high - deep) + 1e-20 - 1e-20;
           body = body + b * (deep - body) + 1e-20 - 1e-20;
-          const pressure = (0.7 * deep + 0.3 * body + 0.001 * high) * d.gust[i];
+          const pressure = 0.7 * deep + 0.3 * body + 0.012 * high;
           dc = dc + hp25 * (pressure - dc) + 1e-20 - 1e-20;
           const mid = pressure - dc;
           crossover = crossover + split * (mid - crossover) + 1e-20 - 1e-20;
-          const gain = roarLevel * roarGate.gain[i];
-          bus.low.mid[i] += gain * crossover;
-          bus.bed.mid[i] += gain * (mid - crossover);
+          // Polarity-invert the second-order high branch so both bands meet in phase.
+          crossoverLow =
+            crossoverLow + split * (crossover - crossoverLow) + 1e-20 - 1e-20;
+          const gain =
+            roarLevel * Math.min(gate.gain[i], roarGate.gain[i]) * d.gust[i];
+          bus.low.mid[i] += gain * crossoverLow;
+          bus.bed.mid[i] -= gain * (mid - 2 * crossover + crossoverLow);
           const stereo = 2 * side.uniform() - 1;
           sideHigh = sideHigh + c * (stereo - sideHigh) + 1e-20 - 1e-20;
           sideBody = sideBody + a * (sideHigh - sideBody) + 1e-20 - 1e-20;
           sideLow = sideLow + split * (sideBody - sideLow) + 1e-20 - 1e-20;
-          bus.bed.side[i] += gain * width * d.gust[i] * (sideBody - sideLow);
+          bus.bed.side[i] += gain * width * (sideBody - sideLow);
         }
       }
       if (lapGate.active || lapGate.start > 0) {
@@ -174,8 +180,7 @@ export function createBed(init: FireComponentInit): FireComponent {
           lapDc = lapDc + hp25 * (flame - lapDc) + 1e-20 - 1e-20;
           bus.low.mid[i] +=
             lapLevel *
-            lapGate.gain[i] *
-            d.gust[i] *
+            Math.min(gate.gain[i], lapGate.gain[i]) *
             d.gust[i] *
             (flame - lapDc);
         }
@@ -193,7 +198,9 @@ export function createBed(init: FireComponentInit): FireComponent {
           dryGain += dryStep;
           wetGain += wetStep;
           bus.air.mid[i] +=
-            hissGate.gain[i] * (dryGain * air + wetGain * steamBand);
+            Math.min(gate.gain[i], hissGate.gain[i]) *
+            d.gust[i] *
+            (dryGain * air + wetGain * steamBand);
         }
         burst = Math.max(0, burst - burstStep);
       }
