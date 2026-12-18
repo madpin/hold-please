@@ -1,5 +1,6 @@
 // Q2 fire component, shell, and mixer thread CPU relative to this run's rainUnit.
 import { hash, Rng } from "../packages/engine/src/dsp/rng";
+import { HOUSINGS } from "../packages/engine/src/fire/derive";
 import {
   createBuses,
   createDrive,
@@ -7,6 +8,7 @@ import {
 } from "../packages/engine/src/fire/drive";
 import { FireEventRing } from "../packages/engine/src/fire/events";
 import { FIRE_BASE } from "../packages/engine/src/fire/ids";
+import { ModalBank } from "../packages/engine/src/fire/modal";
 import {
   FIRE_COMPONENTS,
   type FireComponentSpec,
@@ -69,6 +71,7 @@ function component(
   forceOpen: boolean,
   roar = 1,
   stressMoisture?: number,
+  housing: "stove" | "chiminea" | "sauna" | "forge" = "stove",
 ) {
   const item = spec.create({
     seed,
@@ -85,6 +88,26 @@ function component(
   if (roar === 0) {
     drive.p.burn.hiss = 0;
     drive.p.fuel.moisture = 0;
+  }
+  const busyStove = forceOpen && spec.id === "stove";
+  if (busyStove || (forceOpen && spec.id === "flue")) {
+    drive.p.fire.housing = housing;
+    drive.p.stove.door = 0;
+    drive.p.stove.iron = drive.p.stove.air = drive.I = 1;
+    drive.p.flue.moan = drive.p.flue.draft = drive.curve.draft = 1;
+    drive.windSpeed = drive.windGust = 1;
+    drive.d.metal = housing === "stove" ? 1 : HOUSINGS[housing].metal;
+    drive.d.hasFlue = true;
+    drive.d.hollowHzLo = HOUSINGS[housing].hollowHz?.[0] ?? 0;
+    drive.d.hollowHzHi = HOUSINGS[housing].hollowHz?.[1] ?? 0;
+    if (busyStove) {
+      // Two unsorted strikes per sample exercise the full producer queue.
+      drive.excite.count = drive.excite.at.length;
+      for (let i = 0; i < drive.excite.count; i++) {
+        drive.excite.at[i] = (i * 73) % BLOCK;
+        drive.excite.amp[i] = 0.02 + i / 1024;
+      }
+    }
   }
   const busyFoley = forceOpen && spec.id === "foley";
   if (busyFoley) {
@@ -122,6 +145,7 @@ function component(
   const buses = createBuses();
   // Isolate component CPU: clearing/summing buses belongs to the shell measurement.
   return () => {
+    if (busyStove) drive.curve.heat = (drive.frame / rate) & 1;
     if (busyFoley) {
       // Keep impact and steam tails overlapping the whistle, cooling bubbles, and purr.
       drive.events.count =
@@ -142,6 +166,17 @@ function component(
   };
 }
 
+function modalCost(ringing: boolean, blocks: number) {
+  const bank = new ModalBank(rate, quality, seed);
+  const buffer = new Float64Array(BLOCK);
+  bank.excite(1);
+  let frame = 0;
+  return timed(() => {
+    if (ringing && (frame++ & 255) === 0) bank.excite(0.01);
+    bank.render(buffer, 0, BLOCK);
+  }, blocks);
+}
+
 function median(values: number[]) {
   const a = [...values].sort((a, b) => a - b);
   return (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2;
@@ -160,6 +195,20 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     const components: Record<string, ReturnType<typeof report>> = {};
     for (const spec of FIRE_COMPONENTS)
       components[spec.id] = report(timed(component(spec, true), blocks * 4));
+    const stove = FIRE_COMPONENTS.find((spec) => spec.id === "stove");
+    const flue = FIRE_COMPONENTS.find((spec) => spec.id === "flue");
+    if (!stove || !flue) throw new Error("Missing registered stove or flue");
+    for (const housing of ["chiminea", "forge", "sauna"] as const) {
+      components[housing] = report(
+        timed(component(stove, true, 1, undefined, housing), blocks * 4),
+      );
+    }
+    components.stoveClosed = report(
+      timed(component(stove, false), blocks * 16),
+    );
+    components.flueClosed = report(timed(component(flue, false), blocks * 16));
+    components.modalRinging = report(modalCost(true, blocks * 4));
+    components.modalRetired = report(modalCost(false, blocks * 128));
     const crackle = FIRE_COMPONENTS.find((spec) => spec.id === "crackle");
     if (crackle) {
       for (const moisture of [0, 0.6, 1])
