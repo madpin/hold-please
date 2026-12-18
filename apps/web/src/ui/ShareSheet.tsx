@@ -65,7 +65,7 @@ export function ShareSheet() {
   }
 
   async function save(scene: Scene, shareImmediately: boolean) {
-    saveAttempt.current++;
+    const attempt = ++saveAttempt.current;
     setBusy(true);
     setSnapshot(scene);
     setName(scene.name);
@@ -73,6 +73,8 @@ export function ShareSheet() {
     try {
       const saved = await saveScene(scene);
       saveMixes(addMix(listMixes(), saved.id, scene));
+      // A newer opening owns the sheet; this save only stays in My mixes.
+      if (attempt !== saveAttempt.current) return;
       setResult(saved);
       setMessage({ text: "Saved to My mixes.", error: false });
       if (visible.current && shareImmediately) {
@@ -81,9 +83,10 @@ export function ShareSheet() {
         else void copy(url);
       }
     } catch (error) {
-      setMessage({ text: saveError(error), error: true });
+      if (attempt === saveAttempt.current)
+        setMessage({ text: saveError(error), error: true });
     } finally {
-      setBusy(false);
+      if (attempt === saveAttempt.current) setBusy(false);
     }
   }
 
@@ -95,7 +98,7 @@ export function ShareSheet() {
       onOpenChange={(next) => {
         visible.current = next;
         setOpen(next);
-        if (next && !busy) {
+        if (next) {
           setResult(undefined);
           void save(player.getState().scene, true);
         }
