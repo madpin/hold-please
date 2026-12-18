@@ -95,7 +95,7 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     vec3 fabric=vec3(.36,.25,.14)*(.1+1.4*glow);
     // Irregular drape: folds widen and drift with height instead of a regular stripe.
     float drape=sin(ex*(55.+25.*sin(f.y*2.3))+3.*sin(f.y*4.+ex*9.))+.5*sin(ex*140.+f.y*7.);
-    fabric*=.8+.13*drape+.1*(noise(f*vec2(30.,6.))-.5);
+    fabric*=.84+.09*drape+.08*(noise(f*vec2(30.,6.))-.5)+.04*(hash(floor(f*vec2(420.,380.)))-.5);
     fabric*=1.-.55*band(ex-.045,.0022)-.4*band(ex-.054,.0014)*step(.45,fract(f.y*70.));
     fabric*=1.-.45*band(f.y-.62-.25*ex,.002);
     fabric+=warm*exp(-ex*90.)*(.25+glow);
@@ -197,7 +197,7 @@ void main() {
     vec2 image=uv-q*vec2(power/aspect,power*1.5)*(1.+.45*r2);
     vec3 behind=textureLod(scene,uv,4.).rgb*4.;
     float lum=min(dot(behind,vec3(.3,.6,.1))*2.,1.);
-    vec3 lens=textureLod(scene,image,mix(.35,3.5,frosted)).rgb*4.*mix(1.05,1.45,1.-small);
+    vec3 lens=textureLod(scene,image,mix(.35,3.5,frosted)).rgb*4.*mix(1.05,1.75,1.-small);
     vec2 light=normalize(vec2(-.55,.84));
     float facing=dot(q,light);
     // Mid drops get a thick dark meniscus; beads only a hairline.
@@ -207,7 +207,7 @@ void main() {
     float glint=exp(-dot(g,g))*mix(.15,1.4,1.-small)*(1.-frosted)*(.3+1.5*lum);
     glint+=small*step(.93,h)*exp(-r2*6.)*lum*2.5;
     float caustic=exp(-abs(length(q+vec2(.08,-.05))-.74)*mix(10.,16.,big))*smoothstep(.05,.8,-facing)*mix(.5,2.2,big)*(1.-small);
-    lens*=1.-edge*mix(.5,.88,1.-small)*(1.-rimLit);
+    lens*=1.-edge*mix(.45,.72,1.-small)*(1.-rimLit);
     lens+=vec3(.88,.95,1.)*(glint*(1.+strike)+rimLit*mix(.06,.2,1.-small))+(lens+vec3(.05)*lum)*caustic;
     lens=mix(lens,behind*1.05+.01,frosted*.65);
     wet=mix(wet,lens,(1.-smoothstep(-aa,aa,d))*mix(1.,.8,frosted));
