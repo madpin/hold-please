@@ -4,12 +4,14 @@ import { clock, previewStrike, toggle, visual } from "./audio/EngineHost";
 import { connectedNotice } from "./net/oauth";
 import { chrome, doubleTap, type Tap, toggleChrome } from "./state/chrome";
 import { crossfadeSeconds } from "./state/crossfade";
+import type { LayerKind } from "./state/layers";
 import { llm } from "./state/llm";
-import { player, prefer } from "./state/store";
+import { fireAvailable, player, prefer, toggleMute } from "./state/store";
 import { GlassPanel } from "./ui/GlassPanel";
 import { Icon } from "./ui/Icon";
 import { ImmersiveChip } from "./ui/ImmersiveChip";
 import connection from "./ui/Llm.module.css";
+import { fireLit, muteNotice } from "./ui/layerLanes";
 import { Onboarding } from "./ui/Onboarding";
 import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
@@ -18,12 +20,23 @@ import { Toast } from "./ui/Toast";
 import { backdropCss } from "./visuals/backdrop";
 import { fromScene, safeArea } from "./visuals/params";
 
+const FireOverlay = lazy(() => import("./ui/fire/FireOverlay"));
+// `f` and `r` mute a layer; unbound while the fire flag is off.
+function muteKey(type: LayerKind) {
+  const state = player.getState();
+  const layer = state.layers[type];
+  if (!fireAvailable(state) || !layer) return;
+  if (toggleMute(type))
+    player.setState({ notice: muteNotice(type, !layer.mute) });
+}
 const Stage = lazy(() =>
   import("./visuals/Stage").then((m) => ({ default: m.Stage })),
 );
 export function App() {
   const { scene, begun, notice, streamNotice, prefs, preset, transitionScene } =
     player();
+  const fireOn = player(fireAvailable);
+  const lit = player((state) => fireAvailable(state) && fireLit(state.layers));
   const immersive = chrome((state) => state.immersive);
   const previous = useRef<Tap | null>(null);
   const [mountStage, setMountStage] = useState(false);
@@ -92,12 +105,19 @@ export function App() {
       if (e.key.toLowerCase() === "m")
         prefer({ muted: !player.getState().prefs.muted });
       if (e.key === "[" || e.key === "]") cycle(e.key === "[" ? -1 : 1);
+      if (e.key.toLowerCase() === "f") muteKey("fire");
+      if (e.key.toLowerCase() === "r") muteKey("rain");
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
   return (
-    <main id="rain-player" className={s.app} data-begun={begun}>
+    <main
+      id="rain-player"
+      className={s.app}
+      data-begun={begun}
+      data-lit={lit ? "fire" : undefined}
+    >
       <div
         className={s.background}
         style={{ background: backdrop }}
@@ -131,6 +151,11 @@ export function App() {
         )}
       </div>
       <div className={s.shade} />
+      {fireOn && begun && (
+        <Suspense fallback={null}>
+          <FireOverlay />
+        </Suspense>
+      )}
       {connected && (
         <div className={connection.notice}>
           <Toast message="OpenRouter connected" />

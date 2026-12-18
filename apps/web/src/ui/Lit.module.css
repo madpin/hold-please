@@ -1,0 +1,43 @@
+/* Fire-lit panel: borders, glow and accents follow --fire-light while the fire is audible. */
+@property --fire-light {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffb15c;
+}
+@media (min-width: 721px) {
+  .panel {
+    width: 480px;
+    transition:
+      opacity 1.2s ease,
+      height 0.5s var(--ease),
+      width var(--medium) var(--ease);
+  }
+}
+:global(main[data-lit="fire"]) {
+  --mint: #ffb15c;
+  --mint-hi: #ffe3b8;
+  --edge: color-mix(in srgb, var(--fire-light) 42%, transparent);
+  --line: #ffd9a024;
+  transition: --fire-light 250ms linear;
+}
+:global(main[data-lit="fire"]) .panel {
+  --glass: linear-gradient(180deg, #24150ed9, #0d0806ea);
+  box-shadow:
+    inset 0 1px #ffffff1f,
+    0 2px 8px #0206094d,
+    0 30px 80px #02060a73,
+    0 0 46px color-mix(in srgb, var(--fire-light) 20%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(main[data-lit="fire"]) {
+    transition: --fire-light 1s linear;
+  }
+}
+@media (prefers-contrast: more) {
+  :global(main[data-lit="fire"]) .panel {
+    --glass: #120a06;
+    backdrop-filter: none;
+    border: 2px solid #ffd9a0;
+    box-shadow: none;
+  }
+}
