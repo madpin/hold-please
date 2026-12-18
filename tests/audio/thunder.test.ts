@@ -116,6 +116,14 @@ test("overlapping strike sweeps remain bounded and chunk-invariant", () => {
     expect(jump).toBeLessThan(0.65);
   }
 });
+test("strike admission follows the rain target before the first render", () => {
+  const engine = new Engine({ sampleRate: rate, seed: 1 });
+  engine.setLayer("rain", 0, true, 0);
+  expect(engine.triggerStrike(candidate)).toBe(false);
+  engine.setLayer("rain", 0, false, 0);
+  expect(engine.triggerStrike(candidate)).toBe(true);
+});
+
 test("pending flashes are bounded at 64 and a full pool rejects the next strike", () => {
   const e = new Engine({ sampleRate: rate, seed: 1 });
   e.setScene(createDefaultScene(1));

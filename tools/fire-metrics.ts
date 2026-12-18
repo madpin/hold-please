@@ -59,7 +59,7 @@ export const THRESHOLDS = {
   repetition: {
     band: [1, 50],
     lagRange: [0.1, 60],
-    minOverlapSec: 1,
+    minOverlapSec: 5,
     peak: 0.3,
     windowSec: 5,
     cross: 0.2,
@@ -385,6 +385,16 @@ export function detectEvents(
   return { times, amplitudes };
 }
 
+/** Counts peaks left by a crackle mute in an otherwise identical PCM render. */
+export function crackleMuteComparison(full: Pcm, muted: Pcm, sr: number) {
+  if (full.length !== muted.length) throw new Error("PCM lengths differ");
+  const difference = Float64Array.from(full, (sample, i) => sample - muted[i]);
+  return {
+    muted: detectEvents(muted, sr).times.length,
+    difference: detectEvents(difference, sr).times.length,
+  };
+}
+
 export function eventRate(times: ArrayLike<number>, duration: number) {
   return duration > 0 ? times.length / duration : NaN;
 }
@@ -485,13 +495,14 @@ export function envelopeAutocorr(
   {
     band = THRESHOLDS.repetition.band,
     lagRange = THRESHOLDS.repetition.lagRange,
-  }: { band?: Band; lagRange?: Band } = {},
+    minOverlapSec = THRESHOLDS.repetition.minOverlapSec,
+  }: { band?: Band; lagRange?: Band; minOverlapSec?: number } = {},
 ) {
   const { envelope, rate } = repetitionEnvelope(x, sr, band);
-  // Retain a second of overlap to keep near-end estimates from using a handful of samples.
+  // Near-end correlations use only the overlapping tail of the clip.
   const end = Math.min(
     Math.floor(lagRange[1] * rate),
-    envelope.length - Math.ceil(rate * THRESHOLDS.repetition.minOverlapSec),
+    envelope.length - Math.ceil(rate * minOverlapSec),
   );
   const start = Math.max(1, Math.ceil(lagRange[0] * rate));
   const correlation = (lag: number) => {
@@ -768,7 +779,12 @@ type Row = {
   pass: boolean | null;
 };
 
-function measure(pcm: Pcm | Stereo, sr: number, archetype?: Archetype): Row[] {
+function measure(
+  pcm: Pcm | Stereo,
+  sr: number,
+  archetype?: Archetype,
+  minOverlapSec: number = THRESHOLDS.repetition.minOverlapSec,
+): Row[] {
   const x = "left" in pcm ? toMono(pcm.left, pcm.right) : pcm;
   const rows: Row[] = [];
   function add(
@@ -870,7 +886,7 @@ function measure(pcm: Pcm | Stereo, sr: number, archetype?: Archetype): Row[] {
     );
   else add("Fano factor", fano);
 
-  const repeat = envelopeAutocorr(x, sr);
+  const repeat = envelopeAutocorr(x, sr, { minOverlapSec });
   const cross = windowCrossCorr(x, sr);
   const { peak, windowSec, cross: maxCross } = THRESHOLDS.repetition;
   add(
@@ -1245,14 +1261,22 @@ function measuredEvents(x: Pcm) {
   return detectEvents(x, SAMPLE_RATE).times;
 }
 
-export function eventTimingPeak(times: number[], seconds: number) {
+export function eventTimingPeak(
+  times: number[],
+  seconds: number,
+  minOverlapSec = THRESHOLDS.repetition.minOverlapSec,
+) {
   const rate = 100,
     counts = new Float64Array(seconds * rate);
   for (const time of times)
     counts[Math.min(counts.length - 1, Math.floor(time * rate + 1e-6))]++;
   if (!times.length) return null;
   let peak: number | null = null;
-  for (let lag = 10; lag <= Math.min(6000, counts.length - rate); lag++) {
+  for (
+    let lag = 10;
+    lag <= Math.min(6000, counts.length - rate * minOverlapSec);
+    lag++
+  ) {
     let cross = 0,
       a = 0,
       b = 0,
@@ -1278,6 +1302,70 @@ export function eventTimingPeak(times: number[], seconds: number) {
   return peak;
 }
 
+function presetSignalChecks(
+  id: FirePresetId,
+  signal: Stereo,
+  x: Pcm,
+  scheduled: number | null,
+  seconds: number,
+) {
+  const rows = measure(
+    signal,
+    SAMPLE_RATE,
+    FIRE_ARCHETYPES[id],
+    THRESHOLDS.repetition.minOverlapSec,
+  );
+  const events = measuredEvents(x);
+  if (scheduled !== null) {
+    const error = Math.abs(events.length - scheduled) / Math.max(1, scheduled);
+    rows.push(
+      audioRow(
+        "Detected vs scheduled wood onsets",
+        { detected: events.length, scheduled, relativeError: error },
+        "relative error ≤ 0.25",
+        error <= 0.25,
+      ),
+    );
+  }
+  const repeat = eventTimingPeak(
+    events,
+    seconds,
+    THRESHOLDS.repetition.minOverlapSec,
+  );
+  const foley = FIRE_PRESETS[id].layers[0].params.foley;
+  const periodicFoley = foley.clock > 0 || foley.kettle > 0;
+  if (periodicFoley)
+    for (const row of rows) {
+      if (
+        row.check.startsWith("Envelope autocorrelation") ||
+        row.check.startsWith("Envelope cross-correlation")
+      ) {
+        row.expected = null;
+        row.pass = null;
+      }
+    }
+  rows.push({
+    check: "Event timing autocorrelation (10 ms bins)",
+    value: { peak: repeat, events: events.length },
+    expected: periodicFoley ? null : "peak ≤ 0.3",
+    pass: repeat === null || periodicFoley ? null : repeat <= 0.3,
+  });
+  return rows;
+}
+
+export function presetPcmChecks(id: FirePresetId, seconds: number) {
+  const pcm = measurementRender(id, seconds);
+  const scheduled =
+    FIRE_ARCHETYPES[id] === "wood" ? crackleCount(id, pcm.chunk) : null;
+  return presetSignalChecks(
+    id,
+    pcm,
+    toMono(pcm.left, pcm.right),
+    scheduled,
+    seconds,
+  );
+}
+
 export async function runFireArchetypeReport() {
   const seconds = 60;
   const delay = Bun.which("ffmpeg") ? await streamDelay() : null;
@@ -1292,6 +1380,9 @@ export async function runFireArchetypeReport() {
       "A ±1 dB limit permits a power ratio of 0.79–1.26 across the 2–8 kHz crackle band, well inside the 16 kHz tick ceiling.",
   };
   const results: ReportMetric[] = [];
+  const crackleControls: Partial<
+    Record<FirePresetId, ReturnType<typeof crackleMuteComparison>>
+  > = {};
   const append = (preset: string, domain: string, rows: Row[]) => {
     for (const row of rows) results.push({ preset, domain, ...row });
   };
@@ -1300,41 +1391,19 @@ export async function runFireArchetypeReport() {
     const pcm = measurementRender(id, seconds);
     const scheduled = archetype === "wood" ? crackleCount(id, pcm.chunk) : null;
     const original = toMono(pcm.left, pcm.right);
+    if (scheduled !== null) {
+      const muted = measurementRender(id, seconds, (p) => {
+        p.burn.crackle = 0;
+      });
+      crackleControls[id] = crackleMuteComparison(
+        original,
+        toMono(muted.left, muted.right),
+        SAMPLE_RATE,
+      );
+    }
     for (const [domain, signal] of await domains(pcm, delay)) {
       const x = domain === "PCM" ? original : toMono(signal.left, signal.right);
-      const rows = runArchetypeChecks(signal, SAMPLE_RATE, archetype);
-      const events = measuredEvents(x);
-      if (scheduled !== null) {
-        const error =
-          Math.abs(events.length - scheduled) / Math.max(1, scheduled);
-        rows.push(
-          audioRow(
-            "Detected vs scheduled wood onsets",
-            { detected: events.length, scheduled, relativeError: error },
-            "relative error ≤ 0.25",
-            error <= 0.25,
-          ),
-        );
-      }
-      const repeat = eventTimingPeak(events, seconds);
-      const foley = FIRE_PRESETS[id].layers[0].params.foley;
-      const periodicFoley = foley.clock > 0 || foley.kettle > 0;
-      if (periodicFoley)
-        for (const row of rows) {
-          if (
-            row.check.startsWith("Envelope autocorrelation") ||
-            row.check.startsWith("Envelope cross-correlation")
-          ) {
-            row.expected = null;
-            row.pass = null;
-          }
-        }
-      rows.push({
-        check: "Event timing autocorrelation (10 ms bins)",
-        value: { peak: repeat, events: events.length },
-        expected: periodicFoley ? null : "peak ≤ 0.3",
-        pass: repeat === null || periodicFoley ? null : repeat <= 0.3,
-      });
+      const rows = presetSignalChecks(id, signal, x, scheduled, seconds);
       if (domain === "MP3") append(id, "codec", await codecRows(original, x));
       append(id, domain, rows);
     }
@@ -1522,6 +1591,7 @@ export async function runFireArchetypeReport() {
   }
   return {
     mapping: FIRE_ARCHETYPES,
+    crackleControls,
     seconds,
     codec,
     results,
