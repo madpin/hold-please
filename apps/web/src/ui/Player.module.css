@@ -310,10 +310,11 @@
 
 .panelTitle {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 4px;
 }
-.panelTitle > div {
+.panelTitle > small {
   flex: 1;
   min-width: 0;
 }
@@ -328,10 +329,22 @@
   color: var(--mint);
 }
 .panelTitle h1 {
-  margin-top: 6px;
-  font-size: 30px;
+  --title-max: 30px;
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--title-max);
   line-height: 1.08;
   letter-spacing: -0.025em;
+}
+.titleProbe {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
+  font-size: var(--title-max);
 }
 .panelTitle button {
   flex: none;
@@ -960,7 +973,7 @@
   }
   .panelTitle h1 {
     margin-top: 3px;
-    font-size: 23px;
+    --title-max: 23px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

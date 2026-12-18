@@ -20,6 +20,7 @@ import { MixActions } from "./MixActions";
 import s from "./Player.module.css";
 import { PresetCarousel } from "./PresetCarousel";
 import { PromptBar } from "./PromptBar";
+import { SceneTitle } from "./SceneTitle";
 import { SheetHandle } from "./SheetHandle";
 import { Slider } from "./Slider";
 import { SurfaceTile } from "./SurfaceMixer";
@@ -140,7 +141,6 @@ export function GlassPanel() {
       <SheetHandle panel={panel} snap={snap} setSnap={setSnap} />
       <div ref={scroller} className={s.panelScroll}>
         <header className={s.panelTitle}>
-          <div>
             <small>
               <span className={s.eq} data-playing={playing} aria-hidden="true">
                 <i />
@@ -149,8 +149,7 @@ export function GlassPanel() {
               </span>
               {playing ? "Now playing" : "Paused"}
             </small>
-            <h1>{scene.name}</h1>
-          </div>
+
           <MixActions />
           <button
             type="button"
@@ -161,6 +160,7 @@ export function GlassPanel() {
           >
             <Icon name={prefs.collapsed ? "expand" : "collapse"} />
           </button>
+          <SceneTitle name={scene.name} />
         </header>
         <TransportBar />
         <div className={s.details}>
