@@ -28,7 +28,7 @@ void main(){
     vec2 adv=vec2(2.7*p.x+seed,2.6*p.y-t*.63);
     float billow=fbm(adv);
     float drift=.19*p.y+gust*p.y*.24+.18*sin(3.2*p.y-t*.57);
-    float centre=.23+drift+.70*(billow-.47);
+    float centre=-.02+drift+.70*(billow-.47);
     float spread=.14+.20*p.y;
     float x=(p.x-centre)/spread;
     float density=exp(-x*x)*smoothstep(.24,.63,billow);
@@ -38,11 +38,11 @@ void main(){
         float rim=x+.52*sin(5.5*p.y-.61*t)+1.55*(folds-.47);
         density=density*(.52+.48*folds)+.51*exp(-4.9*rim*rim)*smoothstep(.31,.63,folds);
     }
-    float mask=smoothstep(.15,.55,p.y)*(1.-smoothstep(1.02,2.45,p.y))*
+    float mask=smoothstep(.15,.55,p.y)*(1.-smoothstep(.85,1.55,p.y))*
                (1.-smoothstep(1.35,1.63,abs(p.x)));
-    float alpha=(1.-exp(-2.35*amount*density))*mask*(1.-.24*smoothstep(.72,1.58,p.y));
+    float alpha=(1.-exp(-.81*amount*density))*mask*(1.-.24*smoothstep(.72,1.58,p.y));
     float light=exp(-.98*p.y)*(.53+.47*burn);
-    vec3 scatter=vec3(.123,.14,.164)+vec3(.70,.40,.19)*light;
+    vec3 scatter=vec3(.07,.073,.079)+vec3(.43,.17,.052)*light*exp(-1.6*p.y);
     float dither=(hash(gl_FragCoord.xy)-.5)/255.;
     color=vec4(max(vec3(0.),.25*scatter*alpha+dither),alpha);
 }

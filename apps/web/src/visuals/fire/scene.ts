@@ -3,11 +3,10 @@ import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
 import type { VisualParams } from "../params";
 import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
-import finish from "../shaders/composite.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
 import { createEvents, type FireVisualEvent } from "./events";
-import { fallback } from "./fallback";
+import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
 import { passes as logs } from "./logs";
 import { fireParams } from "./params";
@@ -33,7 +32,6 @@ const sources = {
   ),
   vertex,
   bloom,
-  finish,
 };
 const factories = { ...flame, ...logs, ...particles };
 export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
@@ -46,7 +44,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     raf = 0,
     paused = false,
     dead = false,
-    lost = false;
+    lost = false,
+    broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
   const textures = new Map<Pass, WebGLTexture>();
   const events = createEvents();
@@ -62,18 +61,43 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     if (!tier || lost || dead) return;
     const time = clock();
     const uniforms = fireParams(params, curves, time);
-    if (!gl) {
+    const currentEvents = events.sample(time);
+    for (const e of currentEvents) {
+      if (e.kind !== "collapse") continue;
+      const age = time - e.at;
+      const transient =
+        e.amp *
+        (0.34 * Math.exp(-((age - 0.37) ** 2) / 0.025) -
+          0.65 * Math.exp(-age * 12));
+      uniforms.flameScale *= 1 + transient;
+    }
+    if (!gl || broken) {
       fallback(canvas, uniforms.clear);
       return;
     }
+    recover(canvas);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(...uniforms.clear, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const room: Room = rooms[params.room.kind];
-    const housing: Housing = housingFor(params);
+    let housing: Housing = housingFor(params);
+    if (housing.surround === "hearth" && canvas.width >= canvas.height) {
+      uniforms.projection *= 1 + 0.18 / Math.max(1, uniforms.projection);
+    }
+    if (housing.surround === "hearth" && canvas.width < canvas.height) {
+      uniforms.projection *= Math.min(1.52, canvas.height / canvas.width);
+      housing = {
+        ...housing,
+        light: [0.48, 0.53, housing.light[2]],
+        camera: [0.48, 0.5, housing.camera[2]],
+      };
+    }
+    const scale = controller.stats.resolutionScale;
     const frame: Frame = {
-      events: events.sample(time),
+      width: Math.max(1, Math.round(gl.drawingBufferWidth * scale)),
+      height: Math.max(1, Math.round(gl.drawingBufferHeight * scale)),
+      events: currentEvents,
       textures,
       time,
       seed: opts.seed ?? 1,
@@ -84,24 +108,38 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       window: rain,
       reducedMotion: opts.reducedMotion ?? motion.matches,
     };
-    for (const name of housing.passes) {
-      const factory =
-        housing.factories?.[name] ??
-        (name === "room" ? room.create : factories[name]);
-      if (!factory) continue;
-      let pass = active.get(name);
-      if (!pass) {
-        pass = factory(gl, sources);
-        active.set(name, pass);
+    try {
+      for (const name of housing.passes) {
+        if (name === "haze" && (tier !== 2 || frame.reducedMotion)) {
+          textures.delete("haze");
+          continue;
+        }
+        const factory =
+          housing.factories?.[name] ??
+          (name === "room" ? room.create : factories[name]);
+        if (!factory) continue;
+        let pass = active.get(name);
+        if (!pass) {
+          pass = factory(gl, sources);
+          active.set(name, pass);
+        }
+        pass.draw(frame);
       }
-      pass.draw(frame);
+    } catch (error) {
+      // A failed link or incomplete target would otherwise throw every frame.
+      console.error(error);
+      broken = true;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      release();
+      canvas.hidden = false;
+      fallback(canvas, uniforms.clear);
     }
   }
   function resize() {
     const scale = controller.stats.tier === 1 ? 0.6 : 1;
     controller.stats.resolutionScale = controller.stats.tier ? scale : 0;
-    const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+    const width = Math.max(1, Math.round(canvas.clientWidth));
+    const height = Math.max(1, Math.round(canvas.clientHeight));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     draw();
@@ -113,8 +151,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     if (prior !== undefined)
       controller.sample(stamp - prior, quality === "auto");
     prior = stamp;
-    if (before !== controller.stats.tier) resize();
-    else draw();
+    if (before !== controller.stats.tier) {
+      broken = false;
+      resize();
+    } else draw();
     if (controller.stats.tier) raf = requestAnimationFrame(tick);
   }
   function stop() {
@@ -129,6 +169,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   }
   function setQuality(q: Quality) {
     quality = q;
+    // A failed pass may belong to the old tier (tier 1 skips haze); a repeat failure sets this again.
+    broken = false;
     controller.settle(q === "auto" ? 2 : q);
     canvas.hidden = !controller.stats.tier;
     resize();
@@ -145,6 +187,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   }
   function restore() {
     lost = false;
+    broken = false;
     resize();
     start();
   }
@@ -162,8 +205,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       if (
         params.room.kind !== p.room.kind ||
         housingFor(params) !== housingFor(p)
-      )
+      ) {
         release();
+        broken = false;
+      }
       params = p;
       curves = c;
       draw();

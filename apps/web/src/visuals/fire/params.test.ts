@@ -13,7 +13,8 @@ test("wood diameter, zoom and combustion track scene controls", () => {
   });
   expect(b.diameter).toBe(3);
   expect(b.flickerHz).toBeLessThan(a.flickerHz);
-  expect(b.fire.distance).toBe(8);
+  expect(b.projection).toBeLessThan(a.projection);
+  expect(a.projection).toBe(1);
   expect(b.clear[0]).toBeGreaterThan(a.clear[0]);
 });
 test("gas selects a burner, cools the palette and suppresses particulate", () => {

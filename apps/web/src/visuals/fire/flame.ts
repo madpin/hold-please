@@ -1,4 +1,5 @@
 // Flame, smoke and composite passes and their WebGL resources.
+import { flameLight } from "./rooms/living";
 import type { CreatePass, Pass, RGB } from "./types";
 
 export function program(
@@ -92,6 +93,10 @@ export function target(gl: WebGL2RenderingContext) {
           texture,
           0,
         );
+        if (
+          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+        )
+          throw Error("Fire target is incomplete");
       }
       gl.viewport(0, 0, w, h);
     },
@@ -127,8 +132,8 @@ const createComposite: CreatePass = (gl, sources) => {
   const triangle = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   return {
     draw(frame) {
-      const w = gl.drawingBufferWidth,
-        h = gl.drawingBufferHeight;
+      const w = frame.width,
+        h = frame.height;
       gl.disable(gl.BLEND);
       gl.disable(gl.SCISSOR_TEST);
       const { textures, uniforms } = frame;
@@ -171,16 +176,22 @@ const createComposite: CreatePass = (gl, sources) => {
       scene.bind(w, h);
       gl.uniform1f(compose.loc("illumination"), illumination);
       gl.uniform1i(compose.loc("fallbackHearth"), Number(fallbackHearth));
-      if (fallbackHearth) {
+      const recessed = !fallbackHearth && frame.housing.surround === "hearth";
+      gl.uniform1f(
+        compose.loc("hearthScale"),
+        recessed ? uniforms.projection : 0,
+      );
+      if (fallbackHearth || recessed) {
         const [x, y] = frame.housing.light;
         gl.uniform2f(compose.loc("lightPos"), x, y);
         gl.uniform2f(compose.loc("dimensions"), w, h);
         gl.uniform1f(
           compose.loc("bedSpan"),
-          Math.min(
-            0.25 + 0.21 * uniforms.fire.size,
-            (w / Math.min(w, h)) * (0.92 * Math.min(x, 1 - x) + 0.03),
-          ),
+          (recessed ? 0.75 * uniforms.projection : 1) *
+            Math.min(
+              0.25 + 0.21 * uniforms.fire.size,
+              (w / Math.min(w, h)) * (0.92 * Math.min(x, 1 - x) + 0.03),
+            ),
         );
       }
       sample(compose, "room", 0, room);
@@ -211,7 +222,7 @@ const createComposite: CreatePass = (gl, sources) => {
           for (let i = 0; i < count; i++) {
             const shader = i ? bloom : karis;
             shader.use();
-            levels[i].bind(w / 2 ** (i + 1), h / 2 ** (i + 1));
+            levels[i].bind(w / 4 ** (i + 1), h / 4 ** (i + 1));
             sample(
               shader,
               "scene",
@@ -223,7 +234,7 @@ const createComposite: CreatePass = (gl, sources) => {
         }
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, w, h);
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       if (!finish.use()) return;
       sample(finish, "scene", 0, scene.texture);
       for (let i = 0; i < 3; i++)
@@ -299,9 +310,14 @@ function layer(name: "flame" | "smoke"): CreatePass {
       draw(frame) {
         if (!shader.use()) return;
         const u = frame.uniforms;
-        const width = gl.drawingBufferWidth,
-          height = gl.drawingBufferHeight;
-        const scale = name === "smoke" && frame.tier === 1 ? 0.25 : 0.5;
+        const width = frame.width,
+          height = frame.height;
+        const scale =
+          name === "flame" && frame.tier === 2
+            ? 1
+            : name === "smoke" && frame.tier === 1
+              ? 0.25
+              : 0.5;
         image.bind(
           Math.max(1, Math.round(width * scale)),
           Math.max(1, Math.round(height * scale)),
@@ -329,7 +345,11 @@ function layer(name: "flame" | "smoke"): CreatePass {
           frame.housing.light[0],
           frame.housing.light[1],
         );
-        gl.uniform2f(shader.loc("extent"), bedWidth, reach);
+        gl.uniform2f(
+          shader.loc("extent"),
+          bedWidth * u.projection * 0.75,
+          reach * u.projection * (0.3 + 0.6 * Math.sqrt(u.burn)),
+        );
         gl.uniform1i(
           shader.loc("full"),
           Number(frame.tier === 2 && !frame.reducedMotion),
@@ -339,11 +359,13 @@ function layer(name: "flame" | "smoke"): CreatePass {
         gl.uniform1f(shader.loc("burn"), u.burn);
         gl.uniform1f(shader.loc("gust"), u.gust);
         if (name === "flame") {
-          const phase = 2 * Math.PI * time * u.flickerHz + seed;
-          gl.uniform1f(
-            shader.loc("flicker"),
-            1 + 0.035 * Math.sin(phase) + 0.022 * Math.sin(phase * 1.73 + 0.7),
+          const light = flameLight(
+            frame.housing.light,
+            frame.reducedMotion ? 0 : frame.time,
+            frame.seed,
+            u.flickerHz,
           );
+          gl.uniform1f(shader.loc("flicker"), light.flicker);
           gl.uniform1f(shader.loc("glow"), u.look.glow);
           gl.uniform3f(
             shader.loc("fuel"),

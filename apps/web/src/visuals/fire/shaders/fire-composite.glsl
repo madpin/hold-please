@@ -67,7 +67,7 @@ void main(){
 }
 #else
 uniform sampler2D room,logs,flame,smoke,particles;
-uniform float illumination,bedSpan;
+uniform float illumination,bedSpan,hearthScale;
 uniform vec2 dimensions,lightPos;
 uniform bool fallbackHearth;
 float hash(vec2 p){
@@ -82,19 +82,19 @@ float segment(vec2 p,vec2 a,vec2 b){
 }
 vec3 grate(vec3 base,vec2 p){
     if(abs(p.x)>.98 || p.y<-.61 || p.y>-.005) return base;
-    float rail=segment(p,vec2(-.83,-.325),vec2(.88,-.277))-.018;
+    float rail=segment(p,vec2(-.83,-.325),vec2(.88,-.277))-.013;
     float iron=rail;
     float rim=0.,shadow=0.;
     for(int i=0;i<2;i++){
         float x=i==0 ? -.71 : .72;
-        vec2 foot=vec2(x-.035,-.46+.027*x);
+        vec2 foot=vec2(x-.052,-.427+.027*x);
         vec2 joint=vec2(x,-.3+.027*x);
         vec2 tip=vec2(x-.044,-.078+.026*x);
         vec2 contact=(p-foot-vec2(.02,-.016))*vec2(7.,32.);
-        shadow+=.69*exp(-dot(contact,contact));
-        float leg=segment(p,foot,joint);
+        shadow+=.86*exp(-dot(contact,contact));
+        float leg=min(segment(p,foot,joint),segment(p,foot-vec2(.032,0),foot+vec2(.045,.002)));
         float tooth=segment(p,joint,tip)-mix(.022,.012,smoothstep(joint.y,tip.y,p.y));
-        iron=min(iron,min(leg-.025,tooth));
+        iron=min(iron,min(leg-.017,tooth));
         rim=max(rim,exp(-abs(tooth+.003)*210.)*smoothstep(-.30,-.10,p.y));
     }
     float coverage=1.-smoothstep(-.006,.009,iron);
@@ -105,11 +105,24 @@ vec3 grate(vec3 base,vec2 p){
 vec3 over(vec3 base, vec4 layer){return base*(1.-layer.a)+layer.rgb;}
 void main(){
     vec3 c=texture(room,uv).rgb*illumination;
+    vec3 background=c;
+    if(hearthScale>0.){
+        vec2 bed=(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan);
+        vec2 umbra=(bed-vec2(0.,-.405))*vec2(.99,6.8);
+        vec2 penumbra=(bed-vec2(.023,-.449))*vec2(.86,5.3);
+        c*=1.-.75*exp(-1.6*dot(umbra,umbra))-.18*exp(-dot(penumbra,penumbra));
+    }
     c=over(c,texture(logs,uv));
     c=over(c,texture(flame,uv));
-    if(fallbackHearth) c=grate(c,(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan));
+    if(fallbackHearth || hearthScale>0.) c=grate(c,(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*bedSpan));
     c=over(c,texture(smoke,uv));
     c=over(c,texture(particles,uv));
+    if(hearthScale>0.){
+        vec2 p=(uv-lightPos)*dimensions/(min(dimensions.x,dimensions.y)*hearthScale);
+        float arch=length(vec2(p.x,1.21*max(0.,p.y-.105)))-.232;
+        float jamb=smoothstep(-.006,.002,arch)*smoothstep(.035,.12,p.y);
+        c=mix(c,background,jamb);
+    }
     // Stochastic rounding before RGBA8 storage preserves the dark toe.
     color=vec4(c+(hash(gl_FragCoord.xy)-.5)/255.,1.);
 }

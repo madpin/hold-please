@@ -32,12 +32,12 @@ export function particlePosition(
 ) {
   const t = Math.max(0, time - birth);
   const [a, b, c, d] = motionSeed(seed);
-  const lift = (0.086 + 0.098 * b) * (0.7 + 0.6 * burn);
+  const lift = (0.078 + 0.15 * b * b) * (0.7 + 0.6 * burn);
   const drag = (1 - Math.exp(-1.6 * t)) / 1.6;
   if (kind === "spark")
     return [
-      (a - 0.46) * 0.39 * drag + 0.016 * gust * t,
-      (lift * 2.7 + 0.05) * t - 0.155 * t * t,
+      (a - 0.46) * (0.25 + 0.49 * c) * drag + 0.016 * gust * t,
+      (lift * 2.7 + 0.05) * t - 0.18 * t * t,
     ];
   function curl(x: number, y: number) {
     const second = Math.cos(1.3 * y + x);
@@ -144,8 +144,8 @@ const createParticles: CreatePass = (gl, sources) => {
       }
       active = sparks ? active.slice(-sparks) : [];
       if (!shader.use()) return;
-      const w = gl.drawingBufferWidth,
-        h = gl.drawingBufferHeight;
+      const w = frame.width,
+        h = frame.height;
       output.bind(w, h);
       gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0, 0, 0, 0);
@@ -174,6 +174,7 @@ const createParticles: CreatePass = (gl, sources) => {
       const localTime = ((time % 16) + 16) % 16;
       gl.uniform1f(loc("localTime"), localTime);
       gl.uniform1f(loc("burn"), uniforms.burn);
+      gl.uniform1f(loc("projection"), uniforms.projection);
       gl.uniform1f(loc("size"), uniforms.fire.size);
       gl.uniform1f(loc("gust"), uniforms.gust);
       gl.uniform2f(loc("viewport"), w, h);
@@ -190,7 +191,7 @@ const createParticles: CreatePass = (gl, sources) => {
       gl.uniform1i(loc("spark"), 0);
       gl.uniform1f(
         loc("activity"),
-        uniforms.wood * uniforms.look.sparks * (0.23 + 0.77 * uniforms.burn),
+        uniforms.wood * uniforms.look.sparks * Math.sqrt(uniforms.burn),
       );
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, embers);
       instances(ambient, 200);

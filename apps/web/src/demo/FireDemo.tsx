@@ -1,5 +1,9 @@
 // Dev and flag-gated /visuals/fire route with a fixed-clock capture hook.
-import { FIRE_PRESETS, type FirePresetId } from "@hold-please/scene";
+import {
+  FIRE_PRESETS,
+  type FirePresetId,
+  type FireTimelineChunk,
+} from "@hold-please/scene";
 import { useCallback, useEffect, useRef } from "react";
 import type { FireScene } from "../visuals/fire";
 import type { Tier } from "../visuals/quality";
@@ -37,6 +41,26 @@ export function FireDemo() {
       params.fire[key] = n;
     }
   }
+  if (query.has("distance")) {
+    const distance = Number(query.get("distance"));
+    if (!(distance >= 0.3 && distance <= 30))
+      throw Error("Distance must be 0.3 to 30 metres");
+    params.fire.distance = distance;
+  }
+  const stages: Record<string, readonly [number, number, number]> = {
+    collapse: [0.68, 0.8, 0.55],
+    kindle: [0.14, 0.12, 1],
+    roar: [0.97, 0.94, 0.79],
+    embers: [0, 0.81, 0.055],
+  };
+  const stage = query.get("stage");
+  let curves: FireTimelineChunk["curves"] | undefined;
+  if (stage) {
+    const sample = stages[stage];
+    if (!Array.isArray(sample)) throw Error("Unknown fire stage");
+    const [burn, heat, mass] = sample;
+    curves = { burn: [[0, burn]], heat: [[0, heat]], mass: [[0, mass]] };
+  }
   const fuel = query.get("fuel");
   if (fuel) {
     if (!["gas", "coal", "wood", "electric"].includes(fuel))
@@ -52,6 +76,11 @@ export function FireDemo() {
   );
   const scene = useRef<FireScene>(null);
   useEffect(() => {
+    if (stage === "collapse")
+      scene.current?.event(
+        { kind: "collapse", frame: 0, x: 0, amp: 0.95 },
+        fixed ? 2.8 : clock() + 1,
+      );
     window.__fireShot = (t) => {
       time.current = t;
       const api = scene.current;
@@ -62,7 +91,7 @@ export function FireDemo() {
     return () => {
       delete window.__fireShot;
     };
-  }, []);
+  }, [stage, fixed, clock]);
   return (
     <main
       style={{
@@ -76,6 +105,7 @@ export function FireDemo() {
         fireRef={scene}
         fire={{
           params,
+          curves,
           seed: Number(query.get("seed") ?? preset.seed),
           clock,
           quality: query.has("tier")

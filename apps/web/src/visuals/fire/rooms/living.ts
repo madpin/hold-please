@@ -26,7 +26,7 @@ export function flameLight(
   return {
     x: origin[0] + 0.013 * wobble(731),
     y: origin[1] + 0.019 * wobble(401),
-    flicker: 1 + 0.066 * wobble(919),
+    flicker: 1 + 0.23 * wobble(919),
   };
 }
 
@@ -87,8 +87,8 @@ const create: CreatePass = (gl, sources) => {
           names.map((name) => [name, gl.getUniformLocation(program, name)]),
         ) as NonNullable<typeof locations>;
       }
-      const w = Math.max(1, Math.round(gl.drawingBufferWidth / 2));
-      const h = Math.max(1, Math.round(gl.drawingBufferHeight / 2));
+      const w = Math.max(1, Math.round(frame.width / 2));
+      const h = Math.max(1, Math.round(frame.height / 2));
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       if (width !== w || height !== h) {
         gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -114,6 +114,10 @@ const create: CreatePass = (gl, sources) => {
           texture,
           0,
         );
+        if (
+          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+        )
+          throw Error("Room target is incomplete");
         width = w;
         height = h;
       }
@@ -127,11 +131,13 @@ const create: CreatePass = (gl, sources) => {
       gl.viewport(0, 0, w, h);
       gl.disable(gl.BLEND);
       bindProgram();
-      gl.uniform1f(
-        locations.aspect,
-        gl.drawingBufferWidth / gl.drawingBufferHeight,
+      gl.uniform1f(locations.aspect, frame.width / frame.height);
+      gl.uniform3f(
+        locations.camera,
+        housing.camera[0],
+        housing.camera[1],
+        housing.camera[2] / uniforms.projection,
       );
-      gl.uniform3f(locations.camera, ...housing.camera);
       gl.uniform3f(locations.origin, ...housing.light);
       gl.uniform2f(locations.light, light.x, light.y);
       gl.uniform1f(
@@ -139,7 +145,7 @@ const create: CreatePass = (gl, sources) => {
         wallLuminance(uniforms.burn, uniforms.heat, uniforms.look.glow) *
           light.flicker,
       );
-      const radius = 0.24;
+      const radius = 0.34;
       gl.uniform1f(locations.radius, radius);
       gl.uniform1f(locations.seed, (frame.seed >>> 0) % 8191);
       gl.uniform1i(locations.surround, Number(housing.surround === "hearth"));
@@ -156,7 +162,7 @@ const create: CreatePass = (gl, sources) => {
   };
 };
 export default {
-  layers: ["wall", "hearth", "atmosphere", "chair"],
+  layers: ["wall", "hearth", "atmosphere", "ledge"],
   reflectance: [0.2, 0.14, 0.1],
   create,
 } satisfies Room;
