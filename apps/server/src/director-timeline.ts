@@ -53,9 +53,8 @@ export class TimelineCache {
     fromSec: number,
     durSec: number,
   ): Entry {
-    const t0 = Math.round(fromSec * 1000);
-    const t1 = Math.round((fromSec + durSec) * 1000);
-    const key = `${directorSliceHash(slice)}:${slice.seed}:${dv}:${t0}:${t1}`;
+    // Exact request values: rounding could hand one request another's chunk.
+    const key = `${directorSliceHash(slice)}:${slice.seed}:${dv}:${fromSec}:${durSec}`;
     const existing = this.entries.get(key);
     if (existing) {
       this.entries.delete(key);
