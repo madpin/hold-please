@@ -9,6 +9,7 @@ import { percentile, shortTermLoudness } from "./loudness";
 
 const rate = 48000;
 test("all quarter-step fuel blends preserve stereo samples across host partitions", () => {
+  let gridPeak = 0;
   for (const housing of ["hearth", "candle"] as const) {
     for (let gas = 0; gas <= 4; gas++)
       for (let coal = 0; coal <= 4 - gas; coal++)
@@ -42,6 +43,7 @@ test("all quarter-step fuel blends preserve stereo samples across host partition
             let peak = 0;
             for (let i = 0; i < left.length; i++)
               peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+            gridPeak = Math.max(gridPeak, peak);
             expect(peak).toBeLessThan(10 ** (-1 / 20));
             return createHash("sha256")
               .update(left)
@@ -54,6 +56,8 @@ test("all quarter-step fuel blends preserve stereo samples across host partition
           expect(run(128, 102)).not.toBe(hash);
         }
   }
+  if (process.env.HP_FIRE_MEASURE)
+    console.log({ gridPeakDbfs: 20 * Math.log10(gridPeak) });
 }, 30000);
 
 test("candle housing suppresses ignition and low combustion energy; wick envelope fluctuates slowly", () => {
@@ -113,6 +117,12 @@ test("blended fuels reuse render storage", () => {
     e.setFireParams({ fire: { housing } }, 0);
     const before = run(),
       after = run();
+    if (process.env.HP_FIRE_MEASURE)
+      console.log({
+        housing,
+        heapBytes: after.heapUsed - before.heapUsed,
+        arrayBufferBytes: after.arrayBuffers - before.arrayBuffers,
+      });
     expect(after.arrayBuffers - before.arrayBuffers).toBeLessThan(64 * 1024);
     expect(after.heapUsed - before.heapUsed).toBeLessThan(512 * 1024);
   }
