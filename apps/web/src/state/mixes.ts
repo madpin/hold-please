@@ -137,7 +137,8 @@ export function saveAllMixes(mixes: MixEntry[], storage?: StorageLike) {
     pending = [];
   }
   v2.push(...pending.map((entry) => ({ ...entry, before: null })));
-  save("mixes", v1, storage);
+  // A v2 write that fails keeps the old `mixes2`; `mixes` is written either way.
   if (v2.length) save("mixes2", v2, storage);
   else remove("mixes2", storage);
+  save("mixes", v1, storage);
 }

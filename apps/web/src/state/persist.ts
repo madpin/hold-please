@@ -37,13 +37,21 @@ export function read(key: string, storage?: StorageLike) {
     return undefined;
   }
 }
-export function save(key: string, data: unknown, storage?: StorageLike) {
+// Returns whether the write succeeded, so callers can keep the old key on failure.
+export function save(
+  key: string,
+  data: unknown,
+  storage?: StorageLike,
+): boolean {
   try {
     (storage ?? localStorage).setItem(
       `hp.v1.${key}`,
       JSON.stringify({ v: 1, data }),
     );
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 export function remove(key: string, storage?: StorageLike) {
   try {
@@ -95,10 +103,8 @@ export function saveMix(mix: AnyScene, preset: string, storage?: StorageLike) {
   const lowered = mix.v === 1 ? mix : lowerToV1(mix);
   const scene = lowered && lowered !== mix ? clampScene(lowered) : lowered;
   if (scene) {
-    save("scene", { scene, preset }, storage);
-    remove("scene2", storage);
-  } else {
-    save("scene2", { scene: mix, preset }, storage);
+    if (save("scene", { scene, preset }, storage)) remove("scene2", storage);
+  } else if (save("scene2", { scene: mix, preset }, storage)) {
     remove("scene", storage);
   }
 }

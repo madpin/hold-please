@@ -222,3 +222,24 @@ describe("prefs", () => {
     expect(restorePrefs(false, storage)).toEqual(stored);
   });
 });
+
+describe("failed writes keep the other key", () => {
+  const failing = (key: string) => {
+    const items = new Map<string, string>();
+    return {
+      items,
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (k === `hp.v1.${key}`) throw new Error("quota");
+        items.set(k, v);
+      },
+      removeItem: (k: string) => void items.delete(k),
+    };
+  };
+  test("a failed scene write does not remove scene2", () => {
+    const storage = failing("scene");
+    storage.items.set("hp.v1.scene2", '{"v":1,"data":{"scene":{}}}');
+    saveMix(createDefaultScene(), "", storage);
+    expect(storage.items.has("hp.v1.scene2")).toBe(true);
+  });
+});
