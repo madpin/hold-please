@@ -123,8 +123,6 @@ test("controller and player responses carry only applicable directives", async (
     "AudioPlayer.PlaybackStarted",
     "AudioPlayer.PlaybackStopped",
     "AudioPlayer.PlaybackFinished",
-    "PlaybackController.NextCommandIssued",
-    "PlaybackController.PreviousCommandIssued",
     "SessionEndedRequest",
     "System.ExceptionEncountered",
     "Unknown",
@@ -139,10 +137,26 @@ test("controller and player responses carry only applicable directives", async (
   expect(await run("AudioPlayer.PlaybackNearlyFinished")).toEqual({
     directives: [play(1, 1, 0, token)],
   });
+  for (const [event, intent] of [
+    ["PlaybackController.NextCommandIssued", "AMAZON.NextIntent"],
+    ["PlaybackController.PreviousCommandIssued", "AMAZON.PreviousIntent"],
+  ] as const) {
+    const device = await run(event);
+    expect(device.directives).toEqual((await run(intent)).directives);
+    expect(device.outputSpeech).toBeUndefined();
+    expect(device.shouldEndSession).toBeUndefined();
+  }
   const error = { type: "MEDIA_ERROR_INTERNAL_DEVICE_ERROR" };
   expect(await run("AudioPlayer.PlaybackFailed", { error })).toEqual({
     directives: [play(1, 1, 1)],
   });
+  const playing = "hp1.12345678.1.5.0";
+  expect(
+    await run("AudioPlayer.PlaybackFailed", {
+      error,
+      currentPlaybackState: { token: playing },
+    }),
+  ).toEqual({ directives: [play(1, 1, 1, playing)] });
   expect(
     await run("AudioPlayer.PlaybackFailed", {
       error,

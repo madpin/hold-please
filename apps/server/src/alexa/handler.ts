@@ -109,6 +109,16 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
         : prompt(words.question);
   }
   const stop = { type: "AudioPlayer.Stop" };
+  function navigate(step: 1 | -1) {
+    const json = token && deps.load(token.id);
+    const index = keys.findIndex(
+      (k) => canonicalSceneJSON(PRESETS[k]) === json,
+    );
+    const next = step === 1 ? index + 1 : Math.max(index, 0) - 1;
+    return start(PRESETS[keys[(next + keys.length) % keys.length]]);
+  }
+  if (type === "PlaybackController.NextCommandIssued") return navigate(1);
+  if (type === "PlaybackController.PreviousCommandIssued") return navigate(-1);
   if (type === "LaunchRequest")
     return start(PRESETS["drizzle-leaves"], words.welcome);
   if (type === "PlaybackController.PlayCommandIssued") return resume();
@@ -121,7 +131,14 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
     token.retry < RETRIES &&
     transient.has(request.error?.type ?? "")
   )
-    return resume(token.retry + 1);
+    // A failed queued item must not replace the stream that is still playing.
+    return resume(
+      token.retry + 1,
+      request.currentPlaybackState?.token &&
+        request.currentPlaybackState.token !== request.token
+        ? request.currentPlaybackState.token
+        : undefined,
+    );
   if (type !== "IntentRequest") return response();
   switch (intent?.name) {
     case "PlaySceneIntent": {
@@ -176,17 +193,9 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
     case "AMAZON.RepeatIntent":
       return resume();
     case "AMAZON.NextIntent":
-    case "AMAZON.PreviousIntent": {
-      const json = token && deps.load(token.id);
-      const index = keys.findIndex(
-        (k) => canonicalSceneJSON(PRESETS[k]) === json,
-      );
-      const next =
-        intent.name === "AMAZON.NextIntent"
-          ? index + 1
-          : Math.max(index, 0) - 1;
-      return start(PRESETS[keys[(next + keys.length) % keys.length]]);
-    }
+      return navigate(1);
+    case "AMAZON.PreviousIntent":
+      return navigate(-1);
     case "AMAZON.LoopOnIntent":
     case "AMAZON.LoopOffIntent":
     case "AMAZON.ShuffleOnIntent":

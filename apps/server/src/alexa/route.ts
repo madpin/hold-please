@@ -15,8 +15,25 @@ export function alexaRoute(options: {
   const { scenes, generate } = options;
   const verify = createVerifier(options.skillId, options.verification);
   return async (c: Context, ip: string) => {
+    let input: Awaited<ReturnType<typeof verify>>;
     try {
-      const input = await verify(c.req.raw);
+      input = await verify(c.req.raw);
+    } catch (e) {
+      const failure =
+        e instanceof Rejection ? e : new Rejection(400, "request");
+      console.warn(JSON.stringify({ reason: failure.reason }));
+      const code =
+        failure.status === 403
+          ? "forbidden"
+          : failure.status === 413
+            ? "body_too_large"
+            : "invalid_request";
+      return c.json(
+        { error: { code, message: "Alexa request rejected" } },
+        failure.status,
+      );
+    }
+    try {
       if (input.request.type === "System.ExceptionEncountered")
         console.warn(JSON.stringify({ reason: "system_exception" }));
       return c.json(
@@ -35,19 +52,11 @@ export function alexaRoute(options: {
             generate && ((query, signal) => generate(ip, query, signal)),
         }),
       );
-    } catch (e) {
-      const failure =
-        e instanceof Rejection ? e : new Rejection(400, "request");
-      console.warn(JSON.stringify({ reason: failure.reason }));
-      const code =
-        failure.status === 403
-          ? "forbidden"
-          : failure.status === 413
-            ? "body_too_large"
-            : "invalid_request";
+    } catch {
+      console.warn(JSON.stringify({ reason: "internal" }));
       return c.json(
-        { error: { code, message: "Alexa request rejected" } },
-        failure.status,
+        { error: { code: "server_error", message: "Alexa request failed" } },
+        500,
       );
     }
   };

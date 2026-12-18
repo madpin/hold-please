@@ -36,6 +36,7 @@ export const envelope = z.object({
     timestamp: z.string(),
     locale: z.string().optional(),
     token: z.string().optional(),
+    currentPlaybackState: z.object({ token: z.string().optional() }).optional(),
     error: z.object({ type: z.string().optional() }).optional(),
     intent: z
       .object({
