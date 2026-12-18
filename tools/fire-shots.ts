@@ -243,7 +243,7 @@ try {
   mkdirSync(out, { recursive: true });
   const file = join(
     out,
-    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}-tier${tier}-${width}x${height}${values.sheet ? "-sheet" : ""}.png`,
+    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}-tier${tier}${values.burn || values.size || values.fuel ? `-${width}x${height}` : ""}${values.sheet ? "-sheet" : ""}.png`,
   );
   await Bun.write(file, png);
   console.log(

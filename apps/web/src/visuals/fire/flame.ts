@@ -54,7 +54,14 @@ function layer(name: "flame" | "smoke"): CreatePass {
         gl.disable(gl.BLEND);
         const unit = Math.min(width, height);
         const bedWidth =
-          (0.25 + 0.2 * u.fire.size) * (0.86 + 0.12 * u.flameScale);
+          Math.min(
+            0.25 + 0.2 * u.fire.size,
+            (width / unit) *
+              (0.92 *
+                Math.min(frame.housing.light[0], 1 - frame.housing.light[0]) +
+                0.03),
+          ) *
+          (0.86 + 0.12 * u.flameScale);
         const reach =
           (0.11 + 0.235 * u.flameScale) *
           (0.68 + 0.58 * u.fire.size) *
