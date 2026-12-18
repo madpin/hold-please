@@ -22,6 +22,7 @@ import { FireVoice } from "./fire/voice";
 import {
   BED_TRIM,
   DIRECTED_HEADROOM,
+  FIRE_HEADROOM,
   HEADROOM,
   limit,
   PAIR_TRIM_DB,
@@ -245,6 +246,7 @@ export class Engine {
   private nextCandidateFrame = Infinity;
   private stormGain = 1;
   private headroom = HEADROOM;
+  private fireHeadroomMix = 0;
   private baseIntensity = 0.5;
   private variability = 0.35;
   private quietWindows: [number, number][] = [];
@@ -872,6 +874,16 @@ export class Engine {
       this.drySide.fill(0);
       for (let i = 0; i < BLOCK; i++)
         this.ambienceSend[i] = this.windBuffer[i] * this.rainSend;
+    }
+    const fireAudible = fire !== null && fireMul > 0;
+    if (fireAudible || this.fireHeadroomMix > 0) {
+      const mix = approach(
+        this.fireHeadroomMix,
+        fireAudible ? 1 : 0,
+        fireAudible ? 0.02 : 0.004,
+      );
+      this.fireHeadroomMix = mix < 1e-4 ? 0 : mix;
+      this.headroom += (FIRE_HEADROOM - this.headroom) * this.fireHeadroomMix;
     }
     if (fire !== null && fireMul > 0) {
       for (let i = 0; i < BLOCK; i++) {

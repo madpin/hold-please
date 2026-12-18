@@ -1,5 +1,7 @@
 // Combustion bed spectra, output calibration and independent bus controls.
 import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { newFireParams } from "../../packages/engine/src/fire/defaults";
 import { Engine } from "../../packages/engine/src/index";
 import { FIRE_PRESETS } from "../../packages/scene/src/index";
@@ -76,4 +78,30 @@ test("moisture adds independent air-band energy and dulls the roar", () => {
   }
   expect(power(0, 1, 3000, 9000)).toBeGreaterThan(power(0, 0, 3000, 9000));
   expect(power(1, 1, 400, 1500)).toBeLessThan(power(1, 0, 400, 1500));
+});
+
+test("preset beds retain headroom at the closest distance", () => {
+  const peaks: Record<string, number> = {};
+  for (const [id, preset] of Object.entries(FIRE_PRESETS)) {
+    const mix = structuredClone(preset);
+    const params = mix.layers[0].params;
+    params.fire.distance = 0.3;
+    params.burn.crackle = 0;
+    const engine = new Engine({ sampleRate: rate, seed: mix.seed });
+    engine.setMix(mix, 0);
+    const left = new Float32Array(2 * rate),
+      right = left.slice();
+    engine.render(left, right, left.length);
+    let peak = 0;
+    for (let i = 0; i < left.length; i++) {
+      peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+    }
+    peaks[id] = 20 * Math.log10(peak);
+    expect(peaks[id], id).toBeLessThan(-1);
+  }
+  const dir = process.env.HP_FIRE_GATE_REPORT;
+  if (dir) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "near-bed.json"), JSON.stringify(peaks, null, 2));
+  }
 });

@@ -6,7 +6,7 @@ import { housingFor, rooms, stageSelection } from "./registry";
 
 const wood = FIRE_PRESETS["fire/wood-hearth"].layers[0].params;
 test("wood diameter, zoom and combustion track scene controls", () => {
-  const a = fireParams(wood);
+  const a = fireParams({ ...wood, fire: { ...wood.fire, distance: 2.5 } });
   const b = fireParams({
     ...wood,
     fire: { ...wood.fire, size: 1, intensity: 1, distance: 8 },

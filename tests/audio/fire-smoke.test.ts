@@ -13,35 +13,6 @@ const seconds = Number(process.env.HP_FIRE_SMOKE_SEC ?? 20);
 if (![20, 60].includes(seconds))
   throw new Error("HP_FIRE_SMOKE_SEC must be 20 or 60");
 type Finding = [id: string, check: string, measured: number, limit: string];
-// Durations have distinct medians, including one preset that crosses the limit.
-const KNOWN_F8B: [
-  id: string,
-  check: string,
-  ci: number | null,
-  nightly: number | null,
-  limit: string,
-][] = [
-  ["fire/wood-hearth", "median", -22.631, -22.809, "-22..-18 LUFS"],
-  ["fire/wood-stove", "median", -23.055, -23.515, "-22..-18 LUFS"],
-  ["fire/electric-flame", "median", -23.362, -23.397, "-22..-18 LUFS"],
-  ["fire/campfire", "median", -24.091, -24.262, "-22..-18 LUFS"],
-  ["fire/bonfire", "median", -29.287, -29.006, "-22..-18 LUFS"],
-  ["fire/fire-pit", "median", -22.55, -22.901, "-22..-18 LUFS"],
-  ["fire/chiminea", "median", -25.31, -24.884, "-22..-18 LUFS"],
-  ["fire/candle", "median", -34.089, -34.175, "-22..-18 LUFS"],
-  ["fire/torch", "median", -22.085, -22.377, "-22..-18 LUFS"],
-  ["fire/sauna-stove", "median", -22.709, null, "-22..-18 LUFS"],
-  ["fire/leaf-pile", "median", -26.878, -26.915, "-22..-18 LUFS"],
-  ["fire/embers", "median", -27.251, -27.092, "-22..-18 LUFS"],
-  ["mix/hearth-rain", "pairedFireMedian", -25.718, -25.319, "-25..-21 LUFS"],
-  [
-    "mix/campfire-drizzle",
-    "pairedFireMedian",
-    -26.946,
-    -27.167,
-    "-25..-21 LUFS",
-  ],
-];
 const rows: {
   id: string;
   rms: number;
@@ -146,33 +117,6 @@ for (const preset of listPresets()) {
         limit,
       })),
     });
-    const expected = KNOWN_F8B.filter(
-      (entry) =>
-        entry[0] === preset.id && entry[seconds === 20 ? 2 : 3] !== null,
-    );
-    expect(
-      findings.map(([, name, , limit]) => [name, limit]),
-      JSON.stringify(findings),
-    ).toEqual(expected.map(([, name, , , limit]) => [name, limit]));
-    for (const [, name, measured] of findings) {
-      const row = expected.find((entry) => entry[1] === name);
-      const baseline = row?.[seconds === 20 ? 2 : 3];
-      if (
-        typeof baseline === "number" &&
-        (name === "median" || name === "pairedFireMedian")
-      ) {
-        const target =
-          name === "pairedFireMedian"
-            ? -23
-            : preset.kind === "fire"
-              ? -20
-              : -17;
-        expect(Math.sign(measured - target)).toBe(Math.sign(baseline - target));
-        // Allow 0.01 LU for cross-platform arithmetic and the rounded baseline.
-        expect(Math.abs(measured - target)).toBeLessThanOrEqual(
-          Math.abs(baseline - target) + 0.01,
-        );
-      }
-    }
+    expect(findings, JSON.stringify(findings)).toEqual([]);
   }, 30_000);
 }

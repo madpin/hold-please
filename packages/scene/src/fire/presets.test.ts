@@ -116,7 +116,7 @@ test("matches the named rain bases and prescribed mix overrides", () => {
     ],
     ["mix/hall-thunder", "tin-roof-night", "fire/yule-log", 0, "indoors"],
     ["mix/campfire-drizzle", "drizzle-leaves", "fire/campfire", -8, "open"],
-    ["mix/sleepy-embers", "drizzle-leaves", "fire/wood-hearth", -10, "indoors"],
+    ["mix/sleepy-embers", "drizzle-leaves", "fire/wood-hearth", -14, "indoors"],
   ] as const;
   for (const [id, rainId, fireId, gain, listener] of cases) {
     const mix = MIX_PRESETS[id];
@@ -128,10 +128,17 @@ test("matches the named rain bases and prescribed mix overrides", () => {
     expect(fire.gain).toBe(0);
     expect(mix.shared.env.listener).toBe(listener);
     expect(mix.shared.wind).toEqual(
-      id === "mix/cabin-storm" ? { ...base.wind, speed: 0.45 } : base.wind,
+      id === "mix/cabin-storm"
+        ? { ...base.wind, speed: 0.45 }
+        : id === "mix/sleepy-embers"
+          ? { ...base.wind, speed: 0 }
+          : base.wind,
     );
     expect(rain.params).toEqual({
-      rain: base.rain,
+      rain:
+        id === "mix/sleepy-embers"
+          ? { ...base.rain, intensity: 0.45 }
+          : base.rain,
       surfaces: base.surfaces,
       thunder:
         id === "mix/cabin-storm"
@@ -145,6 +152,7 @@ test("matches the named rain bases and prescribed mix overrides", () => {
       id === "mix/sleepy-embers"
         ? {
             ...fireParams,
+            fire: { ...fireParams.fire, distance: 2.5 },
             life: { ...fireParams.life, mode: "sleep", sleepMin: 60 },
             foley: { ...fireParams.foley, purr: 0.3 },
           }
