@@ -13,6 +13,23 @@ export {
   type TimelineChunk,
 } from "./director";
 export { formatParameterValue, type ParameterPath } from "./display";
+export { LAYER_TYPES, MAX_LAYERS } from "./layers";
+export {
+  type AnyScene,
+  canonicalMixJSON,
+  clampMix,
+  composeMix,
+  type FireLayer,
+  hashMix,
+  type LayerMeta,
+  liftV1,
+  lowerToV1,
+  type Mix,
+  MixSchema,
+  renderCost,
+  splitMix,
+  upgradeAnyScene,
+} from "./mix";
 export {
   clampScene,
   createDefaultScene,
