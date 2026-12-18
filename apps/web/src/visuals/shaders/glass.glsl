@@ -62,10 +62,10 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     lit+=warm*smoothstep(.55,.95,noise(vec2(ang*5.,time*.05)))*exp(-r*5.)*(1.-smoothstep(-.1,0.,bd.y))*.08;
 #endif
     float w=mix(.6,1.,hw/.8);
-    float post=band(abs(f.x)-.85*hw,.03*w);
+    float post=band(abs(f.x)-.9*hw,.03*w*w);
     float rail=max(band(f.y-.27,.013),band(f.y-.05,.009));
     float bal=band((fract(f.x/.055)-.5)*.055,.0065*w)*step(f.y,.27)*step(.05,f.y);
-    float beam=smoothstep(.925,.93,f.y)+band(f.x-bulb.x,.0012)*step(bulb.y,f.y);
+    float beam=smoothstep(.95,.955,f.y)+band(f.x-bulb.x,.0012)*step(bulb.y,f.y);
     float sil=clamp(max(max(post,rail),max(bal,beam)),0.,1.);
     float near=exp(-length(f-bulb)*2.2);
     vec3 wood=vec3(.008,.006,.005)+warm*near*(.5*exp(-abs(f.y-.283)*300.)*band(f.y-.27,.013)+.08);
@@ -81,7 +81,7 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
   }
   if(shelter.z>.001) {
     float cl=-.35*hw;
-    float top=.12+.055*exp(-pow((f.x-cl)/(.22*hw+.05),2.));
+    float top=.1+.03*(1.-f.x*f.x/(hw*hw))+.055*exp(-pow((f.x-cl)/(.22*hw+.05),2.));
     float rim=exp(-abs(f.y-top)*400.);
     vec3 lit=wet+vec3(.15,.45,.6)*exp(-length((f-vec2(cl,top+.05))*vec2(1.4,4.))*5.)*.35;
     vec3 dash=vec3(.004,.005,.008)+vec3(.06,.08,.1)*exp(-(top-f.y)*60.);
@@ -230,7 +230,9 @@ void main() {
   float lift=(1.-safe.y)*.45, z=1./(1.-lift);
   vec2 f=vec2((uv.x-.5*safe.x)*aspect,uv.y-lift)*z;
   float hw=min(.5*safe.x*aspect*z,.8);
-  wet=shelterFore(wet,f,hw);
+  // Shelter frames stay anchored to the screen edges; only the room re-centres on the free area.
+  vec2 fs=vec2((uv.x-.5)*aspect*z,f.y);
+  wet=shelterFore(wet,fs,min(.5*aspect*z,.8));
   if(room>.001) {
     // Dark room around one large casement: lamp reflection in the glass, rim-lit frame, sill still life.
     vec3 warm=vec3(1.,.6,.3), cool=vec3(.6,.72,1.);

@@ -8,6 +8,8 @@ uniform bool hasBolt;
 uniform float boltX[17],forkA[5],forkB[5];
 uniform int forkRowA,forkRowB;
 uniform vec2 safe;
+// Screen edges in frame units, for silhouettes that must hug the viewport.
+float edgeL, edgeR;
 uniform float time, aspect, variant, day, strike, storm, forest, meadow, roof, street;
 #ifdef LITE
 #define OCT 3
@@ -127,8 +129,8 @@ vec3 forestView(vec2 p, float hw) {
   c+=bokeh(p,.4,1.6,0.,11.,1.)*.5*(.2+shafts*1.8);
   float nearW=.1*hw+.025;
   float bandL=1.-fract(p.y*6.+.3), bandR=1.-fract(p.y*5.+.7);
-  float trunkL=abs(p.x+hw*.97)-nearW*(1.15-p.y)*(.6+.5*bandL*bandL);
-  float trunkR=abs(p.x-hw*1.04)-nearW*.9*(1.25-p.y)*(.6+.5*bandR*bandR);
+  float trunkL=abs(p.x-edgeL*.97)-nearW*(1.15-p.y)*(.6+.5*bandL*bandL);
+  float trunkR=abs(p.x-edgeR-.04*hw)-nearW*.9*(1.25-p.y)*(.6+.5*bandR*bandR);
   float near=(1.-smoothstep(-.03,.03,min(trunkL,trunkR)))*.92;
   float ferns=.07+.05*fbm(vec2(p.x*7.,1.))+.03*noise(vec2(p.x*40.,3.));
   float under=1.-smoothstep(ferns-.02,ferns+.03,p.y);
@@ -351,7 +353,8 @@ vec3 roofView(vec2 p,float hw) {
   float ridge=.3+.05*p.x/max(hw,.3)+.003*sin(p.x*3.);
   float below=ridge-p.y;
   float u=(p.x+.6*below)/(below+.1)*14.;
-  float corr=.5+.5*cos(u*6.283);
+  // Fade the corrugation where it gets finer than a few pixels, or it beats into moire.
+  float corr=mix(.5,.5+.5*cos(u*6.283),1.-smoothstep(.04,.18,fwidth(u)));
   vec3 tin=vec3(.005,.006,.009)+vec3(.018,.022,.03)*corr;
   tin+=vec3(.5,.6,.8)*pow(corr,8.)*exp(-below*5.)*.4*(1.-.5*dens);
   tin+=warm*pow(corr,4.)*exp(-abs(p.x-(-.5*hw+win.x*s))*20.)*exp(-below*2.5)*.9;
@@ -467,23 +470,21 @@ vec2 cumulus(vec2 p,float A,float cx,float base) {
   float sd=1e3;
   for(int k=0;k<4;k++) {
     float fk=float(k);
-    vec2 at=vec2(cx+.08*A*fk/3.+.06*A*sin(fk*2.3+variant*5.),base+.06+.12*fk);
-    sd=smin(sd,length((p-at)*vec2(1.,1.15))-(.17+.05*fk/3.)*A-.015,.09);
+    vec2 at=vec2(cx+.05*A*fk/3.+.05*A*sin(fk*2.3+variant*5.),base+.07+.125*fk);
+    sd=smin(sd,length((p-at)*vec2(1.,1.1))-(.24+.08*fk/3.)*A-.015,.1);
   }
   vec4 fl[4]=vec4[4](vec4(-.52,.07,.17,0.),vec4(-.8,.04,.12,0.),vec4(.5,.065,.15,0.),vec4(.78,.035,.1,0.));
   for(int k=0;k<4;k++) sd=smin(sd,length((p-vec2(cx+fl[k].x*A,base+fl[k].y))*vec2(1.,1.2))-fl[k].z*A-.01,.08);
   sd=smin(sd,max(abs(p.y-base-.015)-.022,abs(p.x-cx)-.6*A),.05);
-  // Anvil wedge: thick over the column, underside sloping up to thin tips.
-  float ax=p.x-cx-.08*A;
-  float reach=ax>0. ? 1.15*A : .75*A;
-  float under=.6+.24*pow(smoothstep(0.,reach,abs(ax)),.75);
-  float top=.875-.015*smoothstep(.7*reach,reach,abs(ax));
-  float anvil=max(max(under-p.y,p.y-top),abs(ax)-reach);
-  sd=smin(sd,anvil,.06);
-  sd=smin(sd,length(vec2(ax,(p.y-.87)*1.6))-.14*A,.05);
+  // Anvil: broad flat top centred over the column, underside curving up to rounded tips.
+  float ax=p.x-cx-.05*A;
+  float under=.6+.22*pow(smoothstep(0.,1.05*A,abs(ax)),1.25);
+  float anvil=max(max(under-p.y,p.y-.875),abs(ax)-1.05*A);
+  sd=smin(sd,anvil,.07);
+  sd=smin(sd,length(vec2(ax,(p.y-.87)*1.8))-.16*A,.05);
   float b=fbm(p*vec2(4.,4.5)+vec2(time*.004,0.));
   float high=smoothstep(.78,.83,p.y);
-  sd+=(.07*(b-.5)+.035*(noise(p*9.+3.)-.5))*(1.-.5*high)+.02*high*(noise(vec2(p.x*3.,p.y*30.))-.5);
+  sd+=(.07*(b-.5)+.035*(noise(p*9.+3.)-.5))*(1.-.6*high)+.015*high*(noise(vec2(p.x*3.,p.y*30.))-.5);
   return vec2(sd,b);
 }
 // Portrait frames raise the low storm horizon clear of the bottom sheet.
@@ -513,15 +514,15 @@ vec3 stormView(vec2 p,float hw) {
     float rim=clamp((cumulus(p+toSun*.03,A,cx,base).x-s.x)*30.,0.,1.)*smoothstep(-.07,0.,s.x);
     float y=p.y;
     // Dusk thunderhead: the high tower and anvil still catch the sun while the base sits in shadow.
-    vec3 body=mix(vec3(.016,.018,.025),mix(vec3(.2,.15,.15),vec3(.24,.22,.24),day),smoothstep(base+.1,.84,y))*(.55+.9*s.y);
+    vec3 body=mix(vec3(.03,.033,.043),mix(vec3(.25,.19,.18),vec3(.3,.28,.3),day),smoothstep(base+.08,.86,y))*(.55+.9*s.y);
     body=mix(body,body*3.+vec3(.1),day*.6);
-    float ax=abs(p.x-cx-.08*A), under=.6+.24*pow(smoothstep(0.,1.1*A,ax),.75);
-    body*=1.-.45*smoothstep(.03,0.,y-under)*smoothstep(.5,.6,y)*smoothstep(.15*A,.35*A,ax);
+    float ax=abs(p.x-cx-.05*A), under=.6+.22*pow(smoothstep(0.,1.05*A,ax),1.25);
+    body*=1.-.45*smoothstep(.03,0.,y-under)*smoothstep(.55,.65,y)*smoothstep(.25*A,.45*A,ax);
     float near=exp(-length((p-vec2(sunX,line))*vec2(1.,1.4))*1.4);
     // Warm light only where lobes face the low sun, plus the anvil's upper lip.
     body+=sun*rim*(.05+.75*near)*(1.-.4*day)*smoothstep(base+.04,base+.12,y);
     body+=sun*mix(vec3(1.,.6,.55),vec3(1.),day)*smoothstep(-.08,0.,s.x)*smoothstep(.8,.87,y)*.16;
-    body=mix(body,vec3(.012,.013,.018),smoothstep(base+.05,base-.01,y)*(1.-.5*day)*.8);
+    body=mix(body,vec3(.02,.022,.03),smoothstep(base+.04,base-.01,y)*(1.-.5*day)*.6);
     vec2 core=vec2(cx+.25*A*sin(time*.31+variant*6.),.55+.14*sin(time*.21));
     float inner=exp(-length((p-core)*vec2(3.2,3.6)))*(.15+1.3*s.y*s.y);
     float flicker=.05*smoothstep(.78,1.,noise(vec2(time*1.4,7.)));
@@ -535,7 +536,7 @@ vec3 stormView(vec2 p,float hw) {
   float span=smoothstep(cx-.85*A,cx-.6*A,sx)*(1.-smoothstep(cx+.6*A,cx+.85*A,sx));
   float veil=max(core*(.75+.25*shafts),span*shafts*.7)*smoothstep(line-.03,line+.01,p.y)*(1.-smoothstep(base,base+.03,p.y));
   float streak=noise(vec2(sx*90.,p.y*4.));
-  c=mix(c,vec3(.035,.038,.05)+sun*slit*.06+vec3(.5,.55,.8)*strike*.3,veil*(.7+.25*streak));
+  c=mix(c,vec3(.05,.054,.068)+sun*slit*.06+vec3(.5,.55,.8)*strike*.3,veil*(.5+.3*streak));
   float ground=1.-smoothstep(line-.002,line+.002,p.y);
   float z=max(-h,0.);
   vec3 water=mix(vec3(.005,.006,.009),horizon*.2+sun*.18*exp(-abs(p.x-sunX)*2.),exp(-z*20.));
@@ -552,6 +553,8 @@ void main() {
   float lift=(1.-safe.y)*.45, z=1./(1.-lift);
   vec2 p=vec2((uv.x-.5*safe.x)*aspect,uv.y-lift)*z;
   float hw=min(.5*safe.x*aspect*z,.8);
+  edgeL=-.5*safe.x*aspect*z;
+  edgeR=edgeL+aspect*z;
   vec3 c=vec3(0.);
   if(street>.001) c+=street*cityView(p,hw);
   if(roof>.001) c+=roof*roofView(p,hw);
