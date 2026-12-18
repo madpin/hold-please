@@ -1,7 +1,217 @@
-// Flame, smoke and hearth finish pass factories.
-import { createComposite } from "./composite";
-import { program, target } from "./gpu";
+// Flame, smoke and composite passes and their WebGL resources.
 import type { CreatePass, Pass, RGB } from "./types";
+
+export function program(
+  gl: WebGL2RenderingContext,
+  vertex: string,
+  fragment: string,
+) {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const handle = gl.createProgram();
+  if (!handle) throw Error("Fire program allocation failed");
+  const bindProgram = gl.useProgram.bind(gl, handle);
+  const shaders = [vertex, fragment].map((source, i) => {
+    const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+    if (!shader) throw Error("Fire shader allocation failed");
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(handle, shader);
+    return shader;
+  });
+  gl.linkProgram(handle);
+  let ready = false;
+  const locations = new Map<string, WebGLUniformLocation | null>();
+  return {
+    use() {
+      if (!ready) {
+        if (
+          parallel &&
+          !gl.getProgramParameter(handle, parallel.COMPLETION_STATUS_KHR)
+        )
+          return false;
+        if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
+          throw new Error(
+            [
+              gl.getProgramInfoLog(handle),
+              ...shaders.map((s) => gl.getShaderInfoLog(s)),
+            ].join("\n"),
+          );
+        }
+        ready = true;
+      }
+      bindProgram();
+      return true;
+    },
+    loc(name: string) {
+      if (!locations.has(name))
+        locations.set(name, gl.getUniformLocation(handle, name));
+      return locations.get(name) ?? null;
+    },
+    destroy() {
+      gl.deleteProgram(handle);
+      for (const shader of shaders) gl.deleteShader(shader);
+    },
+  };
+}
+
+export function target(gl: WebGL2RenderingContext) {
+  const texture = gl.createTexture();
+  const framebuffer = gl.createFramebuffer();
+  if (!texture || !framebuffer) throw Error("Fire target allocation failed");
+  let width = 0,
+    height = 0;
+  return {
+    texture,
+    bind(w: number, h: number) {
+      w = Math.max(1, Math.floor(w));
+      h = Math.max(1, Math.floor(h));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      if (width !== w || height !== h) {
+        width = w;
+        height = h;
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA8,
+          w,
+          h,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
+        );
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_2D,
+          texture,
+          0,
+        );
+      }
+      gl.viewport(0, 0, w, h);
+    },
+    destroy() {
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteTexture(texture);
+    },
+  };
+}
+
+const createComposite: CreatePass = (gl, sources) => {
+  const compose = program(gl, sources.vertex, sources["fire-composite"]);
+  const finish = program(gl, sources.vertex, sources.finish);
+  const scene = target(gl),
+    empty = target(gl);
+  empty.bind(1, 1);
+  const levels = Array.from({ length: 3 }, () => target(gl));
+  let karis: ReturnType<typeof program> | undefined;
+  let bloom: ReturnType<typeof program> | undefined;
+  function sample(
+    pass: ReturnType<typeof program>,
+    name: string,
+    unit: number,
+    texture: WebGLTexture,
+  ) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(pass.loc(name), unit);
+  }
+  const triangle = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return {
+    draw(frame) {
+      const w = gl.drawingBufferWidth,
+        h = gl.drawingBufferHeight;
+      gl.disable(gl.BLEND);
+      gl.disable(gl.SCISSOR_TEST);
+      if (!compose.use()) return;
+      scene.bind(w, h);
+      const { textures, uniforms } = frame;
+      const room = textures.get("haze") ?? textures.get("room");
+      gl.uniform1i(compose.loc("hasRoom"), Number(!!room));
+      gl.uniform2f(compose.loc("dimensions"), w, h);
+      gl.uniform2f(
+        compose.loc("lightPos"),
+        frame.housing.light[0],
+        frame.housing.light[1],
+      );
+      gl.uniform1f(compose.loc("illumination"), 0.6 + 0.95 * uniforms.burn);
+      sample(compose, "room", 0, room ?? empty.texture);
+      for (const [i, name] of (
+        ["log", "flame", "smoke", "particles"] as const
+      ).entries()) {
+        sample(
+          compose,
+          name === "log" ? "logs" : name,
+          i + 1,
+          textures.get(name) ?? empty.texture,
+        );
+      }
+      triangle();
+      let count = 0;
+      if (frame.tier === 2) {
+        karis ??= program(
+          gl,
+          sources.vertex,
+          sources["fire-composite"].replace(
+            "#version 300 es",
+            "#version 300 es\n#define KARIS",
+          ),
+        );
+        bloom ??= program(gl, sources.vertex, sources.bloom);
+        if (karis.use() && bloom.use()) {
+          count = frame.reducedMotion ? 2 : 3;
+          for (let i = 0; i < count; i++) {
+            const shader = i ? bloom : karis;
+            shader.use();
+            levels[i].bind(w / 2 ** (i + 1), h / 2 ** (i + 1));
+            sample(
+              shader,
+              "scene",
+              0,
+              i ? levels[i - 1].texture : scene.texture,
+            );
+            triangle();
+          }
+        }
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, w, h);
+      if (!finish.use()) return;
+      sample(finish, "scene", 0, scene.texture);
+      for (let i = 0; i < 3; i++)
+        sample(
+          finish,
+          `glow${i}`,
+          i + 1,
+          i < count ? levels[i].texture : empty.texture,
+        );
+      gl.uniform1i(finish.loc("bloomEnabled"), Number(count > 0));
+      gl.uniform1f(finish.loc("grain"), frame.tier === 1 ? 0.005 : 0.012);
+      gl.uniform1f(
+        finish.loc("frame"),
+        Math.floor(frame.time * (frame.reducedMotion ? 4 : 24)) % 61,
+      );
+      triangle();
+    },
+    destroy() {
+      for (const resource of [
+        scene,
+        empty,
+        ...levels,
+        compose,
+        finish,
+        karis,
+        bloom,
+      ])
+        resource?.destroy();
+    },
+  };
+};
 
 const stops: readonly RGB[] = [
   [0.018, 0.0007, 0.0002],

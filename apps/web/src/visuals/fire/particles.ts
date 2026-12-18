@@ -1,7 +1,7 @@
 // Instanced ember and spark trajectories and event births.
 import type { Tier } from "../quality";
 import type { TimedFireEvent } from "./events";
-import { program, target } from "./gpu";
+import { program, target } from "./flame";
 import type { CreatePass, Pass } from "./types";
 
 export function particleCounts(tier: Tier, reduced: boolean) {

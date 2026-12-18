@@ -1,5 +1,5 @@
 // Cached timber, clinker and lifecycle heat targets.
-import { program, target } from "./gpu";
+import { program, target } from "./flame";
 import type { CreatePass, Pass } from "./types";
 
 const heatSource = `#version 300 es
