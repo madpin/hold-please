@@ -184,7 +184,11 @@ for (const [name, seconds, events] of clips) {
     }
   }
   const measured = loudness(left, right);
-  if (!Number.isFinite(measured.rms) || !Number.isFinite(measured.peak))
+  if (
+    !Number.isFinite(measured.rms) ||
+    !Number.isFinite(measured.peak) ||
+    !Number.isFinite(measured.activeRmsDbfs)
+  )
     throw new Error(`Invalid or silent ${name} render`);
   measurements[name] = {
     seconds,
