@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FIRE_PRESETS, MIX_PRESETS } from "../packages/scene/src/fire/presets";
-import { type Mix, renderCost } from "../packages/scene/src/mix";
+import { type Mix, MixSchema, renderCost } from "../packages/scene/src/mix";
 import type { Scene } from "../packages/scene/src/model";
 
 const defaults = {
@@ -165,6 +165,28 @@ export function mixFor(kind: Exclude<Kind, "rain">, seed: number): Mix {
 // Mirrors the server's sceneCost: a v1 scene is one unit, a silent mix still pays 0.1.
 export function kindCost(kind: Kind) {
   return kind === "rain" ? 1 : Math.max(0.1, renderCost(mixFor(kind, 0)));
+}
+
+// Kind and cost of a scene the server returned: a v1 scene is one rain unit, a v2 mix costs what its audible layers cost.
+export function classifyScene(scene: unknown): {
+  kind: Kind;
+  renderCost: number;
+} {
+  const parsed =
+    (scene as { v?: unknown } | null)?.v === 2
+      ? MixSchema.safeParse(scene)
+      : undefined;
+  if (!parsed?.success) return { kind: "rain", renderCost: 1 };
+  const types = new Set(parsed.data.layers.map(({ type }) => type));
+  const kind: Kind = types.has("fire")
+    ? types.has("rain")
+      ? "rain+fire"
+      : "fire"
+    : "rain";
+  return {
+    kind,
+    renderCost: Math.max(0.1, renderCost(parsed.data)),
+  };
 }
 
 const round = (value: number) => Math.round(value * 1e6) / 1e6;
@@ -1086,8 +1108,17 @@ async function run(opts: Options) {
         planned.push({ id, kind, renderCost: kindCost(kind) });
       }
     } else {
-      for (const id of ids.slice(0, Math.max(1, config.broadcasts)))
-        planned.push({ id, kind: "rain", renderCost: 1 });
+      for (const id of ids.slice(0, Math.max(1, config.broadcasts))) {
+        const loaded = await request("setup scene", `/api/scenes/${id}`, {
+          json: true,
+        });
+        const scene = (loaded.data as { scene?: unknown } | undefined)?.scene;
+        if (!scene)
+          notice(
+            `Could not load supplied scene ${id}; counting it as one rain unit.`,
+          );
+        planned.push({ id, ...classifyScene(scene) });
+      }
     }
     report.broadcasts = planned.slice(0, config.broadcasts);
     const firstId = ids[0];

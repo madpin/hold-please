@@ -3,6 +3,7 @@ import {
   AbortDetector,
   assignKinds,
   budgetChecks,
+  classifyScene,
   costSum,
   kindCost,
   LoadError,
@@ -184,4 +185,25 @@ test("markdown lists broadcast kinds, costs and the cost sum", () => {
   expect(output).toContain("| bbbbbbbb | rain+fire | 2 | 0 |");
   expect(output).toContain("Render cost sum 1 of 3 units (1 of 2 broadcasts");
   expect(output).toContain("- **WARN** CPU (informational)");
+});
+
+test("supplied scenes are costed from the scene itself", () => {
+  expect(classifyScene({ v: 1, name: "rain" })).toEqual({
+    kind: "rain",
+    renderCost: 1,
+  });
+  expect(classifyScene(undefined)).toEqual({ kind: "rain", renderCost: 1 });
+  const fire = classifyScene(mixFor("fire", 1));
+  expect(fire.kind).toBe("fire");
+  expect(fire.renderCost).toBe(kindCost("fire"));
+  const both = classifyScene(mixFor("rain+fire", 2));
+  expect(both.kind).toBe("rain+fire");
+  expect(both.renderCost).toBe(kindCost("rain+fire"));
+  const muted = structuredClone(mixFor("rain+fire", 3));
+  for (const layer of muted.layers)
+    if (layer.type === "rain") layer.mute = true;
+  expect(classifyScene(muted)).toEqual({
+    kind: "rain+fire",
+    renderCost: kindCost("fire"),
+  });
 });
