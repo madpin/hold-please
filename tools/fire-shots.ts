@@ -18,6 +18,7 @@ const { values } = parseArgs({
     h: { type: "string", default: "360" },
     tier: { type: "string", default: "2" },
     stage: { type: "string" },
+    pop: { type: "string" },
     distance: { type: "string" },
     gpu: { type: "boolean" },
     bench: { type: "boolean" },
@@ -210,7 +211,14 @@ try {
     panel: "0",
     quality: values.tier,
   }).toString();
-  for (const key of ["burn", "size", "fuel", "distance", "stage"] as const)
+  for (const key of [
+    "burn",
+    "size",
+    "fuel",
+    "distance",
+    "stage",
+    "pop",
+  ] as const)
     if (values[key] !== undefined) url.searchParams.set(key, values[key]);
   await call("Page.navigate", { url: url.href });
   await until(async () => {

@@ -43,6 +43,7 @@ export function FireDemo() {
       throw Error("Invalid rain intensity");
     rain.intensity = intensity;
   }
+  const pop = query.has("pop") ? Number(query.get("pop")) : undefined;
   const flash = query.has("flash") ? Number(query.get("flash")) : undefined;
   for (const [param, key] of [
     ["burn", "intensity"],
@@ -96,6 +97,11 @@ export function FireDemo() {
         { kind: "collapse", frame: 0, x: 0, amp: 0.95 },
         fixed ? 2.8 : clock() + 1,
       );
+    if (pop !== undefined && Number.isFinite(pop))
+      scene.current?.event(
+        { kind: "pop", frame: Math.round(pop * 48000), x: 0, amp: 1 },
+        fixed ? pop : clock() + pop,
+      );
     if (flash !== undefined && Number.isFinite(flash)) {
       const before = time.current;
       if (fixed) time.current = Math.min(before, flash);
@@ -112,7 +118,7 @@ export function FireDemo() {
     return () => {
       delete window.__fireShot;
     };
-  }, [stage, fixed, clock, flash]);
+  }, [stage, fixed, clock, flash, pop]);
   return (
     <main
       style={{
