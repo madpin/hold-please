@@ -1245,7 +1245,7 @@ function measuredEvents(x: Pcm) {
   return detectEvents(x, SAMPLE_RATE).times;
 }
 
-function eventTimingPeak(times: number[], seconds: number) {
+export function eventTimingPeak(times: number[], seconds: number) {
   const rate = 100,
     counts = new Float64Array(seconds * rate);
   for (const time of times)
