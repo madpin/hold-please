@@ -233,6 +233,7 @@ export class Engine {
     frame: 0,
     timeSec: 0,
     windGust: 0,
+    windSpeed: 0,
     rainPresent: true,
     rainLevel: 0,
     layerGain: 0,
@@ -854,6 +855,7 @@ export class Engine {
         ctx.frame = this.frame;
         ctx.timeSec = t;
         ctx.windGust = this.wind.gust;
+        ctx.windSpeed = this.wind.baseSpeed;
         ctx.rainPresent = this.rainPresent;
         ctx.rainLevel = this.solo ? 0 : Math.min(1, gain / BED_TRIM);
         ctx.layerGain = fireMul;

@@ -17,6 +17,7 @@ export interface FireBlockContext {
   frame: number;
   timeSec: number;
   windGust: number;
+  windSpeed?: number;
   rainPresent: boolean;
   rainLevel: number;
   layerGain: number;
@@ -129,6 +130,7 @@ export class FireVoice {
     d.frame = ctx.frame;
     d.timeSec = ctx.timeSec;
     d.windGust = ctx.windGust;
+    if (ctx.windSpeed !== undefined) d.windSpeed = ctx.windSpeed;
     d.quality = ctx.quality;
     d.rain.present = ctx.rainPresent;
     const target = ctx.rainPresent
