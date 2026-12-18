@@ -66,3 +66,7 @@ test("rebuilds chunks with the wrong identity or failed cache lookups", () => {
     warn.mockRestore();
   }
 });
+
+test("stream events use director version 3", () => {
+  expect(DIRECTOR_VERSION).toBe(3);
+});

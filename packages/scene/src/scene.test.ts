@@ -256,3 +256,12 @@ test("formats physical units and other display values", () => {
   expect(formatParameterValue("env.temperature", 15)).toBe("15 °C");
   expect(formatParameterValue("director.loop", false)).toBe("Off");
 });
+
+test("thunder.rate clamps to 60 and 12 stays valid", () => {
+  const input = (rate: number) => ({ thunder: { rate } });
+  expect(SceneSchema.safeParse(input(12)).success).toBe(true);
+  expect(SceneSchema.safeParse(input(60)).success).toBe(true);
+  expect(SceneSchema.safeParse(input(61)).success).toBe(false);
+  expect(clampScene(input(61)).thunder.rate).toBe(60);
+  expect(clampScene(input(12)).thunder.rate).toBe(12);
+});

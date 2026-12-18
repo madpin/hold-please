@@ -431,3 +431,33 @@ test("random profile agrees with cells accumulated forward across bins", () => {
     }
   }
 });
+
+test("rates up to 12 keep the former strikes per minute, and 60 caps at 60", () => {
+  const scene = createDefaultScene(42);
+  const accepted = (rate: number, intensity: number, chunks: number) => {
+    let total = 0;
+    for (let i = 0; i < chunks; i++)
+      for (const event of flashes(director(directorSlice(scene), i * 300, 300)))
+        if (
+          acceptStrike(
+            event,
+            { ...scene, thunder: { ...scene.thunder, rate } },
+            intensity,
+          )
+        )
+          total++;
+    return total / (chunks * 5);
+  };
+  // 24 chunks of 5 minutes; strikes/min = rate x gain (0.6 intensity is unity).
+  for (const rate of [3, 6, 12])
+    expect(Math.abs(accepted(rate, 0.6, 24) - rate)).toBeLessThan(
+      0.25 * rate + 0.5,
+    );
+  const capped = accepted(60, 1, 24);
+  expect(capped).toBeLessThanOrEqual(65);
+  expect(capped).toBeGreaterThan(50);
+});
+
+test("the director version is 3", () => {
+  expect(DIRECTOR_VERSION).toBe(3);
+});

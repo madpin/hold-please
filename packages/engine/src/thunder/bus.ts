@@ -4,6 +4,7 @@
 // At most MAX_ACTIVE voices sound at once. When a ninth strike arrives the quietest
 // voice (the oldest on a tie) is stolen: it keeps rendering under a raised-cosine
 // fade-out of FADE_SEC and returns to the pool afterwards, so nothing is cut.
+import { cos, exp2 } from "../dsp/math";
 import { Rng } from "../dsp/rng";
 import type { EngineEvent } from "../engine";
 import {
@@ -13,6 +14,8 @@ import {
   type ThunderScene,
 } from "./strike";
 import { ThunderVoice } from "./voice";
+
+const LOG2E = Math.LOG2E;
 
 type LightningEvent = {
   type: "lightning";
@@ -67,8 +70,9 @@ export class ThunderBus {
     null,
   );
   private readonly events = Array.from({ length: EVENTS }, lightningEvent);
-  private readonly ramp: Float64Array;
-  private readonly rampLength: number;
+  /** Raised-cosine fade-out gains, 1 down to 0 over FADE_SEC. */
+  readonly ramp: Float64Array;
+  readonly rampLength: number;
   private readonly free: ThunderVoice[];
   private readonly rng = new Rng(0);
   private readonly strike: ReturnType<typeof strikeResult>;
@@ -78,6 +82,8 @@ export class ThunderBus {
   private activeCount = 0;
   private fadingCount = 0;
   private trimGain = 1;
+  private started = 0;
+  private stolen = 0;
   private readonly trimCoef: number;
   readonly left = new Float64Array(128);
   readonly right = new Float64Array(128);
@@ -87,35 +93,41 @@ export class ThunderBus {
     voices = PENDING + MAX_ACTIVE + 16,
     private readonly maxActive = MAX_ACTIVE,
   ) {
-    this.trimCoef = 1 - Math.exp(-1 / (TRIM_SEC * rate));
+    this.trimCoef = 1 - exp2((-1 / (TRIM_SEC * rate)) * LOG2E);
     this.rampLength = Math.max(2, Math.round(FADE_SEC * rate));
     this.ramp = new Float64Array(this.rampLength + 1);
     for (let i = 0; i <= this.rampLength; i++)
-      this.ramp[i] = 0.5 + 0.5 * Math.cos((Math.PI * i) / this.rampLength);
+      this.ramp[i] = 0.5 + 0.5 * cos((Math.PI * i) / this.rampLength);
+    // The cos approximation is good to 1e-7; pin the ends exactly.
+    this.ramp[0] = 1;
+    this.ramp[this.rampLength] = 0;
     this.free = Array.from({ length: voices }, () => new ThunderVoice(rate));
     this.strike = strikeResult(this.free[0].plan);
   }
   static warmup(rate: number, mono: boolean) {
-    const scratch = new ThunderBus(rate, mono, 1);
-    scratch.trigger(
-      { u: 0, z: 0, beta: 1, bearing: 0.25, strokes: 1, seed: 1 },
-      {
-        thunder: {
-          rate: 1,
-          distance: 0.5,
-          spread: 0,
-          power: 1,
-          roll: 1,
-          delayMode: "realistic",
-        },
-        env: { temperature: 15 },
-        rain: { intensity: 0.5 },
+    // Five strikes on four slots: the polyphony trim and the stealing fade run too.
+    const scratch = new ThunderBus(rate, mono, 5, 4);
+    const candidate = {
+      u: 0,
+      z: 0,
+      beta: 1,
+      bearing: 0.25,
+      strokes: 1,
+      seed: 1,
+    };
+    const scene = {
+      thunder: {
+        rate: 1,
+        distance: 0.5,
+        spread: 0,
+        power: 1,
+        roll: 1,
+        delayMode: "realistic" as const,
       },
-      0,
-      1,
-      [],
-      0,
-    );
+      env: { temperature: 15 },
+      rain: { intensity: 0.5 },
+    };
+    for (let i = 0; i < 5; i++) scratch.trigger(candidate, scene, 0, 1, [], 0);
     // Skip the propagation delay and exercise the crack and roll on scratch buffers.
     const onset = scratch.pending[0].onset;
     scratch.render(0, 0, 1, 1);
@@ -202,8 +214,10 @@ export class ThunderBus {
             )
               slot = j;
           }
+          this.stolen++;
           this.fadeOut(this.active[slot] as ThunderVoice);
         } else this.activeCount++;
+        this.started++;
         this.active[slot] = p.voice;
         p.voice = null;
       } else this.wake = Math.min(this.wake, p.flash, p.onset);
@@ -224,6 +238,32 @@ export class ThunderBus {
     } else this.fadingCount++;
     voice.fadeAge = 0;
     this.fading[slot] = voice;
+  }
+  /** Frame of the next pending flash or onset (Infinity when none). */
+  get nextWake() {
+    return this.wake;
+  }
+  /** Voice accounting for tests and diagnostics; the totals never change. */
+  get stats() {
+    let pending = 0;
+    for (const p of this.pending) if (p.voice) pending++;
+    return {
+      active: this.activeCount,
+      fading: this.fadingCount,
+      pending,
+      free: this.free.length,
+      started: this.started,
+      stolen: this.stolen,
+      pendingSlots: this.pending.length,
+      eventSlots: this.events.length,
+    };
+  }
+  /** The sounding and fading voices, for tests. */
+  voices() {
+    return {
+      active: this.active.filter((v): v is ThunderVoice => v !== null),
+      fading: this.fading.filter((v): v is ThunderVoice => v !== null),
+    };
   }
   /** Polyphony trim now: 1 up to 3 active voices, then eased toward sqrt(3 / active). */
   get trim() {
