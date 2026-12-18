@@ -7,6 +7,7 @@ class Cricket {
   readonly cycle: Float32Array;
   readonly period: number;
   readonly offset: number;
+  readonly chirpEnd: number;
 
   constructor(rate: number, temperature: number, rng: Rng) {
     const chirpRate = 2 + temperature * 1.35 + rng.uniform() * 0.65;
@@ -17,6 +18,7 @@ class Cricket {
     const pulse = Math.ceil(rate * (0.013 + 0.005 * rng.uniform()));
     const interval = Math.ceil(pulse * 1.55);
     const count = 3 + Math.floor(rng.uniform() * 3);
+    this.chirpEnd = (count - 1) * interval + pulse;
     for (let n = 0; n < count; n++) {
       const gain = (0.8 + rng.uniform() * 0.4) * 1.65;
       for (let i = 0; i < pulse; i++) {
@@ -101,12 +103,21 @@ export class Night {
       const left = l.cycle,
         centre = c.cycle,
         right = r.cycle;
-      for (let i = from; i < to; i++) {
-        const a = left[li++],
-          b = right[ri++];
-        mid[i] += gain * (a + centre[ci++] + b);
-        side[i] += gain * 0.55 * (a - b);
-      }
+      const length = to - from;
+      if (
+        li < l.chirpEnd ||
+        li + length > l.period ||
+        ci < c.chirpEnd ||
+        ci + length > c.period ||
+        ri < r.chirpEnd ||
+        ri + length > r.period
+      )
+        for (let i = from; i < to; i++) {
+          const a = left[li++],
+            b = right[ri++];
+          mid[i] += gain * (a + centre[ci++] + b);
+          side[i] += gain * 0.55 * (a - b);
+        }
     }
     for (let i = from; i < to; ) {
       this.prepareOwl(frame + i);

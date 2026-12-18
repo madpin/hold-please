@@ -139,7 +139,30 @@ export class Kettle {
       mask = this.mask;
     const j = frame + this.jetOffset,
       r = frame + this.roarOffset;
-    if (
+    if (frame + from >= this.begin && frame + to <= this.boil) {
+      // Heating bubbles have long silent intervals with no state to advance.
+      while (from < to) {
+        const at = frame + from;
+        if (at >= this.bubbleEnd && at < this.nextBubble) {
+          from = this.nextBubble - frame;
+          continue;
+        }
+        const value =
+          this.bubble(at, (at - this.begin) * this.heatSlope) * gain;
+        mid[from] += value;
+        side[from++] += 0.22 * value;
+      }
+    } else if (frame + from >= this.boil && frame + to <= this.whistle) {
+      for (let i = from; i < to; i++) {
+        const value =
+          roar[(i + r) & mask] *
+          (frame + i - this.boil) *
+          this.boilSlope *
+          gain;
+        mid[i] += value;
+        side[i] += 0.22 * value;
+      }
+    } else if (
       frame + from >= this.whistle &&
       frame + to <= this.cool &&
       (frame + from - this.whistle) * this.whistleSlope >= 1

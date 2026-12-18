@@ -68,16 +68,22 @@ export function createDrive(
     rain: { present: false, level: 0 },
   };
 }
-function pair() {
-  return { mid: new Float64Array(BLOCK), side: new Float64Array(BLOCK) };
+const busStorageLength = 10 * BLOCK;
+
+export function createBusStorage() {
+  return new Float64Array(busStorageLength);
 }
-export function createBuses() {
+export function createBuses(storage = createBusStorage()) {
+  const pair = (index: number) => ({
+    mid: storage.subarray(index * BLOCK, (index + 1) * BLOCK),
+    side: storage.subarray((index + 1) * BLOCK, (index + 2) * BLOCK),
+  });
   return {
-    low: pair(),
-    bed: pair(),
-    air: pair(),
-    events: pair(),
-    foley: pair(),
+    low: pair(0),
+    bed: pair(2),
+    air: pair(4),
+    events: pair(6),
+    foley: pair(8),
   };
 }
 export type FireBuses = ReturnType<typeof createBuses>;

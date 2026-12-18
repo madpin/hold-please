@@ -1,6 +1,9 @@
 // Poker impact, metal partials, and short clusters of iron ticks.
 import { cos, exp2, LN2, sin } from "../../dsp/math";
 import type { Rng } from "../../dsp/rng";
+import { BLOCK } from "../trims";
+
+const silence = new Float32Array(BLOCK);
 
 function addMode(
   pcm: Float32Array,
@@ -79,10 +82,7 @@ export class ImpactBank {
   protected readonly sounds: Float32Array[] = [];
   private pcm: Float32Array = new Float32Array(0);
 
-  constructor(
-    protected readonly rng: Rng,
-    private readonly pan: number,
-  ) {}
+  constructor(protected readonly rng: Rng) {}
 
   start(frame: number) {
     this.pcm = this.sounds[this.rng.uint32() % this.sounds.length];
@@ -90,30 +90,27 @@ export class ImpactBank {
     this.end = frame + this.pcm.length;
   }
 
-  mix(
-    frame: number,
-    mid: Float64Array,
-    side: Float64Array,
-    from: number,
-    to: number,
-    gain: number,
-  ) {
-    from = Math.max(from, this.startFrame - frame);
-    to = Math.min(to, this.end - frame);
-    const pcm = this.pcm,
-      pan = this.pan,
-      offset = frame - this.startFrame;
-    for (let i = from; i < to; i++) {
-      const value = gain * pcm[offset + i];
-      mid[i] += value;
-      side[i] += value * pan;
+  samples = silence;
+  offset = 0;
+
+  // Return a contiguous PCM or silence span for a caller-owned mix loop.
+  span(frame: number) {
+    if (frame >= this.startFrame && frame < this.end) {
+      this.samples = this.pcm;
+      this.offset = frame - this.startFrame;
+      return this.end - frame;
     }
+    this.samples = silence;
+    this.offset = 0;
+    return frame < this.startFrame
+      ? Math.min(BLOCK, this.startFrame - frame)
+      : BLOCK;
   }
 }
 
 export class Poker extends ImpactBank {
   constructor(rate: number, rng: Rng) {
-    super(rng, 0.12);
+    super(rng);
     const ticks = new IronTicks(rate, rng);
     for (let variation = 0; variation < 4; variation++) {
       const strike = new Float32Array(Math.ceil(rate * 0.55));
