@@ -5,6 +5,7 @@ in vec2 uv;
 out vec4 color;
 uniform vec3 camera, origin;
 uniform vec2 light;
+uniform bool wetWindow;
 uniform float aspect, power, radius, seed, windowOpen;
 uniform int surround;
 uniform bool shadows;
@@ -232,10 +233,67 @@ void main() {
     float sootTrail=chimney*exp(-abs(p.x+.02)*5.2)*exp(-1.5*max(0.,p.y-.43));
     c*=1.-.33*sootTrail;
     c+=power*vec3(.016,.006,.002)*chimney*exp(-4.*abs(p.y-.45));
+    if(wetWindow) {
+        vec2 wallRay=(p-lamp-vec2(.17,.015))*vec2(2.8,4.7);
+        float plasterBounce=exp(-dot(wallRay,wallRay))*(1.-stonePlane)*(1.-floorMask)
+                         *(1.-mask(glass,.004))*(1.-mask(lampShape,.004));
+        vec2 floorRay=(p-lamp-vec2(.03,-.33))*vec2(2.5,3.8);
+        float floorBounce=floorMask*exp(-dot(floorRay,floorRay))*(.50+.50*rough);
+        c+=power*material*vec3(.39,.17,.052)*(plasterBounce+floorBounce*(1.+rug*.52));
+        float shadeFace=mask(shade,.003)*(1.-smoothstep(-.044,.023,stand.x));
+        c+=power*shadeFace*vec3(.15,.051,.014)*(.60+.40*cos(stand.x*520.));
+        float wood=.72+.28*noise(p*vec2(34.,170.));
+        float behindLamp=1.-mask(lampShape,.003);
+        float rebate=mask(windowFrame,.003)*(1.-mask(glass,.003))*behindLamp;
+        float chamfer=exp(-abs(windowFrame+.004)*390.);
+        c+=rebate*(wood*vec3(.052,.026,.012)+chamfer*vec3(.14,.081,.039));
+        float sillAcross=behindLamp*(1.-smoothstep(.143,.153,abs(pane.x+.003)));
+        float sillY=pane.y+.198;
+        c*=1.-sillAcross*.48*exp(-abs(sillY+.018)*94.);
+        c+=sillAcross*wood*(vec3(.13,.068,.035)*exp(-abs(sillY-.006)*240.)
+                           +vec3(.065,.086,.102)*exp(-abs(sillY-.010)*420.));
+        vec2 table=p-vec2(.57,-.207);
+        float top=box(table,vec2(.13,.009));
+        float apron=box(table+vec2(0.,.015),vec2(.119,.013));
+        float legs=box(vec2(abs(table.x)-.105,table.y+.093),vec2(.007,.073));
+        vec2 feet=vec2((abs(table.x-.010)-.105)/.024,(table.y+.167)/.008);
+        vec2 castShadow=(table-vec2(.045,-.166))*vec2(7.,61.);
+        c*=1.-floorMask*(.51*exp(-dot(feet,feet))+.21*exp(-dot(castShadow,castShadow)));
+        float oak=mask(min(top,min(apron,legs)),.003);
+        vec3 timber=vec3(.075,.035,.017)*wood*(.72+.7*power);
+        c=mix(c,timber,oak);
+        c+=mask(top,.003)*exp(-abs(table.y-.007)*260.)*vec3(.24,.116,.048)*wood;
+        vec2 foot=(table-vec2(.016,.006))*vec2(21.,145.);
+        c*=1.-.79*exp(-dot(foot,foot));
+        c*=1.-.32*mask(top,.003)*exp(-abs(table.y-.004)*130.)*
+                 exp(-pow(abs(table.x-.038)/.051,2.));
+        float base=length((stand+vec2(0.,.205))*vec2(1.,3.))-.038;
+        c=mix(c,vec3(.06,.040,.024)+vec3(.19,.109,.043)*exp(-abs(base+.005)*180.),
+              mask(base,.002));
+        float stem=mask(box(stand+vec2(0.,.112),vec2(.0038,.088)),.002);
+        c=mix(c,vec3(.086,.056,.031)+vec3(.16,.078,.025)*exp(-abs(stand.x+.003)*350.),stem);
+        float cone=exp(-abs(stand.x)/(.035+.26*max(0.,-stand.y)))
+                   *smoothstep(-.21,-.135,stand.y)*(1.-smoothstep(-.035,-.008,stand.y));
+        c+=vec3(.077,.037,.014)*cone*(1.-stem);
+        float shadeRim=mask(shade,.003)*exp(-abs(shade+.002)*190.);
+        float left=1.-smoothstep(-.037,.004,stand.x);
+        c+=shadeRim*(power*left*vec3(.29,.103,.031)
+                    +(1.-left)*vec3(.065,.092,.13));
+        c+=mask(top,.003)*vec3(.060,.078,.099)*smoothstep(.012,.13,table.x);
+        c+=stem*exp(-abs(stand.x-.002)*590.)*vec3(.032,.050,.073);
+    }
     float seat=uv.y+.034*uv.x-.050-.012*noise(vec2(uv.x*7.,seed));
     vec3 upholstery=vec3(.015,.018,.023)+power*vec3(.083,.039,.017)*exp(-abs(seat)*105.);
     c=mix(c,upholstery,mask(seat,.026*clamp(1./zoom,1.,2.)));
     float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     float exposure=mix(1.05,1.58,smoothstep(.018,.075,dot(c,vec3(.2126,.7152,.0722))));
+    if(wetWindow) {
+        float shadow=1.-smoothstep(.03,.15,dot(c,vec3(.2126,.7152,.0722)));
+        float second=fract(52.9829189*fract(dot(gl_FragCoord.yx+vec2(23.,71.),
+                                                vec2(.06711056,.00583715))));
+        // Dither at the quarter-exposure target's quantization step.
+        color=vec4(c*exposure*.25+mix(ign-.5,ign-second,shadow)/255.,1.);
+        return;
+    }
     color=vec4(c*exposure*.25+(ign-.5)/255.,1.);
 }

@@ -1,6 +1,7 @@
 // React lifecycle and CSS fallback for the visual stage.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { debugEnabled } from "../debug";
+import type { FireScene } from "./fire";
 import { type FireProps, FireStage } from "./fire/FireStage";
 import { stageSelection } from "./fire/registry";
 import { defaults, palette, type VisualParams } from "./params";
@@ -152,11 +153,44 @@ const RainStage = forwardRef<
   );
 });
 
+const BothStage = forwardRef<RainGlass, FireProps>(
+  function BothStage(props, ref) {
+    const local = useRef<FireScene>(null);
+    const scene = props.fireRef ?? local;
+    useImperativeHandle(
+      ref,
+      () => ({
+        get stats() {
+          return (
+            scene.current?.stats ?? {
+              tier: 0,
+              fps: 0,
+              frameMsP95: 0,
+              resolutionScale: 0,
+            }
+          );
+        },
+        setParams: (p) => scene.current?.setWindow(p),
+        flash: (s, t) => scene.current?.windowEvents.flash(s, t),
+        glassHit: (x, s) => scene.current?.windowEvents.glassHit(x, s),
+        setQuality: (q) => scene.current?.setQuality(q),
+        pause: () => scene.current?.pause(),
+        resume: () => scene.current?.resume(),
+        resize: () => scene.current?.resize(),
+        destroy: () => scene.current?.destroy(),
+      }),
+      [scene],
+    );
+    return <FireStage {...props} fireRef={scene} />;
+  },
+);
+
 type RainProps = React.ComponentPropsWithoutRef<typeof RainStage>;
 export const Stage = forwardRef<RainGlass, RainProps | FireProps>(
   function Stage(props, ref) {
     const layer = stageSelection<RainProps, FireProps>(props);
     if (layer.kind === "rain") return <RainStage {...layer.props} ref={ref} />;
+    if (layer.kind === "both") return <BothStage {...layer.props} ref={ref} />;
     return <FireStage {...layer.props} />;
   },
 );

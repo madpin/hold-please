@@ -67,6 +67,7 @@ const create: CreatePass = (gl, sources) => {
     "surround",
     "shadows",
     "windowOpen",
+    "wetWindow",
   ] as const;
   let locations:
     | Record<(typeof names)[number], WebGLUniformLocation | null>
@@ -150,6 +151,7 @@ const create: CreatePass = (gl, sources) => {
       gl.uniform1f(locations.seed, (frame.seed >>> 0) % 8191);
       gl.uniform1i(locations.surround, Number(housing.surround === "hearth"));
       gl.uniform1i(locations.shadows, Number(frame.tier === 2));
+      gl.uniform1i(locations.wetWindow, Number(!!frame.window));
       gl.uniform1f(locations.windowOpen, uniforms.room.windowOpen);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       frame.textures.set("room", texture);
@@ -166,3 +168,10 @@ export default {
   reflectance: [0.2, 0.14, 0.1],
   create,
 } satisfies Room;
+
+// Pane coordinates in the room shader's back-wall plane.
+export const livingPane = {
+  center: [0.51, 0.23],
+  half: [0.119, 0.181],
+  skew: 0.075,
+} as const;

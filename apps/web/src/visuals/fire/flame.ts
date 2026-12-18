@@ -206,6 +206,7 @@ const createComposite: CreatePass = (gl, sources) => {
         );
       }
       triangle();
+      if (frame.window) textures.set("fire-composite", scene.texture);
       let count = 0;
       if (frame.tier === 2) {
         karis ??= program(
