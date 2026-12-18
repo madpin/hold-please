@@ -46,7 +46,7 @@ export function bandpass(x: ArrayLike<number>, lo: number, hi: number) {
 }
 
 /** Band power averaged over 48-sample blocks: an envelope at 1 kHz. */
-function envelope(band: Float64Array) {
+export function envelope(band: Float64Array) {
   const out = new Float64Array(Math.floor(band.length / 48));
   for (let i = 0; i < out.length; i++) {
     let sum = 0;
@@ -62,7 +62,7 @@ export function modulationSpectrum(env: Float64Array, size = 32768) {
   for (const v of env) mean += v / env.length;
   const rel = Float64Array.from(env, (v) => v / mean - 1);
   let variance = 0;
-  for (const v of rel) variance += v * v / rel.length;
+  for (const v of rel) variance += (v * v) / rel.length;
   const power = new Float64Array(size / 2 + 1);
   const real = new Float64Array(size),
     imag = new Float64Array(size);
@@ -151,7 +151,7 @@ export function bandStats(x: ArrayLike<number>, lo: number, hi: number) {
   const band = bandpass(x, lo, hi);
   const spectrum = modulationSpectrum(envelope(band));
   let energy = 0;
-  for (const v of band) energy += v * v / band.length;
+  for (const v of band) energy += (v * v) / band.length;
   return {
     band: `${lo}-${hi}`,
     levelDb: 10 * Math.log10(energy + 1e-30),
