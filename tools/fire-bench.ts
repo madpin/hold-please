@@ -14,12 +14,17 @@ import {
   FIRE_COMPONENTS,
   type FireComponentSpec,
 } from "../packages/engine/src/fire/registry";
-import { BLOCK } from "../packages/engine/src/fire/trims";
+import { BLOCK, BURN_REFERENCE } from "../packages/engine/src/fire/trims";
 import { FireVoice } from "../packages/engine/src/fire/voice";
 import { Engine } from "../packages/engine/src/index";
 import {
   FIRE_PRESETS,
+  type FireTimelineChunk,
+  fireDirector,
+  fireSlice,
   liftV1,
+  MIX_PRESETS,
+  type Mix,
   PRESETS,
   type PresetId,
 } from "../packages/scene/src/index";
@@ -343,6 +348,253 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     medianRainUnit: rain.medianRainUnit,
     runs: results,
     checks,
+  };
+}
+
+const presetBlocks = (20 * rate) / BLOCK;
+
+function stressScene() {
+  const mix = structuredClone(FIRE_PRESETS["fire/wood-stove"]);
+  const p = mix.layers[0].params;
+  Object.assign(p.fire, { intensity: 1, size: 1, distance: 0.3 });
+  Object.assign(p.fuel, {
+    coal: 0.25,
+    electric: 0.25,
+    gas: 0.25,
+    species: "pine",
+    moisture: 0.6,
+    resin: 1,
+    logSize: 4,
+  });
+  for (const key of Object.keys(p.burn) as (keyof typeof p.burn)[])
+    p.burn[key] = 1;
+  for (const key of Object.keys(p.foley) as (keyof typeof p.foley)[])
+    p.foley[key] = 1;
+  Object.assign(p.stove, { air: 1, iron: 1, door: 0 });
+  Object.assign(p.flue, { moan: 1, draft: 1 });
+  mix.shared.wind.speed = 1;
+  return mix;
+}
+
+function workload(mix: Mix, stress = false) {
+  const fire = mix.layers.find((layer) => layer.type === "fire");
+  if (!fire) throw new Error("Expected a fire layer");
+  const duration = Math.ceil(((warmup + presetBlocks) * BLOCK) / rate);
+  const chunk = fireDirector(fireSlice(mix.seed, fire.params), 0, duration);
+  if (stress) {
+    Object.assign(chunk.curves, {
+      burn: [[0, 1]],
+      gust: [[0, 1]],
+      draft: [[0, 1]],
+    });
+    chunk.events = [
+      { t: 0, kind: "kettle", bout: [0.1, 0.1, duration, 1] },
+      { t: 0, kind: "purr", dur: duration },
+    ];
+    for (let t = 0; t < duration; t += 0.5) {
+      chunk.events.push(
+        { t, kind: "collapse", strength: 1 },
+        { t, kind: "poker" },
+        { t, kind: "steam" },
+      );
+      // Simultaneous onsets fill the entire Q2 pool before their tails can retire.
+      for (let i = 0; i < 24; i++)
+        chunk.events.push({ t, kind: "flare", strength: 1, dur: 0.5 });
+    }
+  }
+  return { fire, chunk };
+}
+
+function engineTotal(mix: Mix, chunk: FireTimelineChunk) {
+  const engine = new Engine({ sampleRate: rate, seed: mix.seed, quality });
+  engine.setMix(mix, 0);
+  engine.pushFireTimeline(chunk);
+  const left = new Float32Array(BLOCK),
+    right = left.slice();
+  return timed(() => engine.render(left, right, BLOCK), presetBlocks);
+}
+
+export function measurePresetTotal(mix: Mix, rainUnit: number) {
+  return inRainUnits(
+    (engineTotal(mix, workload(mix).chunk) * rate) / 1e6,
+    rainUnit,
+  );
+}
+
+function profileComponents(mix: Mix, stress: boolean) {
+  const { fire, chunk } = workload(mix, stress);
+  const rain = mix.layers.find((layer) => layer.type === "rain");
+  const ctx = {
+    frame: 0,
+    timeSec: 0,
+    windGust: stress ? 1 : 0.5,
+    windSpeed: mix.shared.wind.speed,
+    rainPresent: !!rain,
+    rainLevel: rain?.params.rain.intensity ?? 0,
+    layerGain: 10 ** (fire.gain / 20),
+    quality,
+  } as const;
+  const init = { seed: mix.seed, rate, quality } as const;
+  const activeShell: FireComponentSpec = {
+    id: "active-shell",
+    code: 0,
+    create: () => ({
+      gate: new Gate(rate),
+      block() {
+        this.gate.target = 1;
+      },
+      render() {},
+    }),
+  };
+  const voice = new FireVoice(init, [activeShell]);
+  voice.setParams(fire.params, 0);
+  voice.timeline.push(chunk, 0);
+  const clock = { ...ctx, frame: 0, timeSec: 0 };
+  const shellNs = timed(() => {
+    voice.block(clock);
+    clock.frame += BLOCK;
+    clock.timeSec = clock.frame / rate;
+  }, presetBlocks);
+
+  // Replay consecutive blocks in batches, preserving gust and stove excitation
+  // between components. One thread-CPU timer pair covers an entire batch.
+  const drives = Array.from({ length: 64 }, () => structuredClone(voice.drive));
+  const buses = drives.map(() => createBuses());
+  const ring = new FireEventRing();
+  const items = FIRE_COMPONENTS.map((spec) => ({
+    id: spec.id,
+    us: 0,
+    item: spec.create({
+      ...init,
+      ring,
+      rng: (offset, index) =>
+        new Rng(hash(mix.seed, FIRE_BASE + spec.code + offset, index)),
+    }),
+  }));
+  const timeline = new FireVoice(init, []).timeline;
+  timeline.push(chunk, 0);
+  let frame = 0;
+  function batch(count: number, measured: boolean) {
+    for (let i = 0; i < count; i++) {
+      const d = drives[i];
+      d.frame = frame;
+      d.timeSec = frame / rate;
+      timeline.apply(d);
+      d.I = Math.min(
+        1,
+        (fire.params.fire.intensity * d.curve.burn) / BURN_REFERENCE,
+      );
+      d.excite.count = 0;
+      for (const b of Object.values(buses[i])) {
+        b.mid.fill(0);
+        b.side.fill(0);
+      }
+      frame += BLOCK;
+    }
+    for (const entry of items) {
+      const before = process.threadCpuUsage();
+      const c = entry.item;
+      for (let i = 0; i < count; i++) {
+        const d = drives[i];
+        c.block(d);
+        if (c.gate.active) {
+          c.gate.step();
+          c.render(d, buses[i]);
+        }
+      }
+      const elapsed = process.threadCpuUsage(before);
+      if (measured) entry.us += elapsed.user + elapsed.system;
+    }
+  }
+  for (const blocks of [warmup, presetBlocks]) {
+    for (let i = 0; i < blocks; i += drives.length)
+      batch(Math.min(drives.length, blocks - i), blocks === presetBlocks);
+  }
+  const ns: Record<string, number> = {
+    shell: shellNs,
+    total: engineTotal(mix, chunk),
+  };
+  for (const { id, us } of items) ns[id] = (us * 1000) / (presetBlocks * BLOCK);
+  return ns;
+}
+
+type Cost = { nsPerSample: number; rainUnits: number };
+
+export function presetCpuBench(runs = 3) {
+  const baseline = fireBench(runs);
+  const scenes = {
+    ...FIRE_PRESETS,
+    ...MIX_PRESETS,
+    "everything-on": stressScene(),
+  };
+  const checks = { ...baseline.checks };
+  const measured = baseline.runs.map((run) => {
+    const rows: Record<string, Record<string, Cost>> = {};
+    for (const [id, mix] of Object.entries(scenes)) {
+      rows[id] = Object.fromEntries(
+        Object.entries(profileComponents(mix, id === "everything-on")).map(
+          ([k, nsPerSample]) => [
+            k,
+            {
+              nsPerSample,
+              rainUnits: inRainUnits((nsPerSample * rate) / 1e6, run.rainUnit),
+            },
+          ],
+        ),
+      );
+    }
+    rows["component-stress"] = {
+      ...run.components,
+      closedBed: run.closedBed,
+      openBed: run.openBed,
+      shell: run.shell,
+    };
+    return { rainUnit: run.rainUnit, rows };
+  });
+  const groups = [
+    ["shell", ["shell"], 0.05],
+    ["bedAndGust", ["gust", "bed"], 0.3],
+    ["crackle", ["crackle"], 0.2],
+    ["fuels", ["gas", "coal", "electric", "candle"], 0.15],
+    ["stoveAndFlue", ["stove", "flue"], 0.2],
+    ["foley", ["foley"], 0.1],
+  ] as const;
+  for (const id of Object.keys(scenes)) {
+    const cap = id.startsWith("mix/") ? 2 : 1;
+    for (const [group, keys, limit] of [
+      ...groups,
+      ["total", ["total"], cap] as const,
+    ]) {
+      const actual = median(
+        measured.map(({ rows }) =>
+          keys.reduce((sum, key) => sum + rows[id][key].rainUnits, 0),
+        ),
+      );
+      checks[`${id}/${group}`] = { actual, limit, pass: actual <= limit };
+    }
+  }
+  // Gust is always open. Retain the raw dispatcher cost for every closable gate.
+  for (const id of FIRE_COMPONENTS.map((spec) => spec.id).filter(
+    (id) => id !== "gust",
+  )) {
+    const actual = median(
+      baseline.runs.map((run) => {
+        if (id === "foley") return run.closedFoleyFraction;
+        if (id === "bed") return run.closedFraction;
+        return (
+          run.components[`${id}Closed`].nsPerSample /
+          run.components[id === "crackle" ? "crackleStress" : id].nsPerSample
+        );
+      }),
+    );
+    checks[`closed/${id}`] = { actual, limit: 0.01, pass: actual < 0.01 };
+  }
+  return {
+    machine: baseline.machine,
+    runs: measured,
+    checks,
+    method:
+      "20 s per preset after 2048 warm-up blocks; uninstrumented full Engine totals, Q2/48 kHz/128. Isolated fire component timings batch 64 consecutive preset blocks in registry order with the director timeline, shared wind speed, fixed gust and preset rain intensity. Active shell includes distance and housing. Component values are diagnostic and need not sum to engine totals. Caps use three-run medians; gate fractions include raw dispatcher cost. Everything-on uses a four-way fuel blend, stove, maximum foley, recurring 24 simultaneous crackle onsets, collapse, steam and poker, and a continuous kettle and purr.",
   };
 }
 
