@@ -32,5 +32,7 @@ if (import.meta.main) {
   ).subarray(2 * rate);
   const lines = blockLines(x, rate).sort((a, b) => b.db - a.db);
   for (const line of lines.slice(0, 8))
-    console.log(`${line.hz.toFixed(0)} Hz (x${line.harmonic}): ${line.db.toFixed(2)} dB`);
+    console.log(
+      `${line.hz.toFixed(0)} Hz (x${line.harmonic}): ${line.db.toFixed(2)} dB`,
+    );
 }

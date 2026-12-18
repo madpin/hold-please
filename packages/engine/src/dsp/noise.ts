@@ -48,10 +48,10 @@ export class ShotNoise {
     this.amplitude = amplitude;
   }
 
-  next(): number {
+  next(eventsPerSample = this.eventsPerSample): number {
     this.envelope *= this.decay;
     // Keep the remaining hazard when the rate changes so updates preserve Poisson arrivals.
-    this.remaining -= this.eventsPerSample;
+    this.remaining -= eventsPerSample;
     while (this.remaining <= 0) {
       this.envelope +=
         (this.amplitude * (0.6 + 0.8 * this.rng.uniform())) / 0.9;

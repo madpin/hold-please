@@ -95,6 +95,30 @@ export class Biquad {
     return y;
   }
 
+  private b0Step = 0;
+  private a1Step = 0;
+  private a2Step = 0;
+
+  rampBandpass(rate: number, frequency: number, q: number, frames: number) {
+    const b0 = this.b0,
+      a1 = this.a1,
+      a2 = this.a2;
+    this.configure("bandpass", rate, frequency, q);
+    this.b0Step = (this.b0 - b0) / frames;
+    this.a1Step = (this.a1 - a1) / frames;
+    this.a2Step = (this.a2 - a2) / frames;
+    this.b0 = b0;
+    this.a1 = a1;
+    this.a2 = a2;
+  }
+
+  nextRampedBandpass(x: number) {
+    this.b0 += this.b0Step;
+    this.a1 += this.a1Step;
+    this.a2 += this.a2Step;
+    return this.nextBandpass(x);
+  }
+
   reset(): void {
     this.z1 = 0;
     this.z2 = 0;
