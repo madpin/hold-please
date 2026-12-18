@@ -55,10 +55,10 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     vec2 bulb=vec2(-.5*hw,.83);
     vec2 bd=f-bulb;
     float r=length(bd);
-    vec3 lit=wet+warm*(.7*exp(-r*4.)+.6*exp(-r*16.));
+    vec3 lit=wet+warm*(.3*exp(-r*4.)+.45*exp(-r*18.));
 #ifndef LITE
     float ang=atan(bd.x,-bd.y);
-    lit+=warm*smoothstep(.5,.9,noise(vec2(ang*6.,time*.05)))*exp(-r*3.)*step(bd.y,0.)*.25;
+    lit+=warm*smoothstep(.55,.95,noise(vec2(ang*5.,time*.05)))*exp(-r*5.)*smoothstep(0.,-.1,bd.y)*.08;
 #endif
     float w=mix(.6,1.,hw/.8);
     float post=band(abs(f.x)-.85*hw,.03*w);
@@ -69,18 +69,20 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     float near=exp(-length(f-bulb)*2.2);
     vec3 wood=vec3(.008,.006,.005)+warm*near*(.5*exp(-abs(f.y-.283)*300.)*band(f.y-.27,.013)+.08);
     lit=mix(lit,wood,sil);
-    lit=mix(lit,vec3(4.,3.2,2.2),1.-smoothstep(.009,.014,r));
-    lit+=warm*1.6*exp(-r*55.);
+    lit=mix(lit,vec3(4.,3.2,2.2),1.-smoothstep(.006,.01,r));
+    lit+=warm*1.2*exp(-r*70.);
     wet=mix(wet,lit,shelter.x);
   }
   if(shelter.z>.001) {
     float cl=-.35*hw;
     float top=.12+.055*exp(-pow((f.x-cl)/(.22*hw+.05),2.));
+    float rim=exp(-abs(f.y-top)*400.);
     vec3 lit=wet+vec3(.15,.45,.6)*exp(-length((f-vec2(cl,top+.05))*vec2(1.4,4.))*5.)*.35;
     vec3 dash=vec3(.004,.005,.008)+vec3(.06,.08,.1)*exp(-(top-f.y)*60.);
     dash+=vec3(.3,.85,1.)*1.6*exp(-length((f-vec2(cl,top-.035))*vec2(1.,2.2))*30.);
     dash+=vec3(1.,.55,.15)*1.2*exp(-length((f-vec2(.28*hw,.07))*vec2(1.,2.))*45.);
     lit=mix(lit,dash,1.-smoothstep(top-.002,top+.002,f.y));
+    lit+=vec3(.25,.35,.45)*rim*.35;
     lit=mix(lit,vec3(.004,.005,.007),hw>.45 ? 1.-smoothstep(-.003,.003,hw-.05-f.y*.12-abs(f.x)) : 0.);
     wet=mix(wet,lit,shelter.z);
   }
@@ -90,9 +92,12 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     vec2 lan=vec2(-(halfW+hw)*.5-.01,.7);
     float ld=length(f-lan);
     float glow=exp(-ld*2.6);
-    vec3 fabric=vec3(.4,.24,.11)*(.12+1.5*glow);
-    fabric*=.72+.28*sin(ex*110.+sin(f.y*6.)*3.);
-    fabric*=1.-.5*band(ex-.045,.0018)-.3*band(ex-.052,.0012)*step(.5,fract(f.y*90.));
+    vec3 fabric=vec3(.36,.25,.14)*(.1+1.4*glow);
+    // Irregular drape: folds widen and drift with height instead of a regular stripe.
+    float drape=sin(ex*(55.+25.*sin(f.y*2.3))+3.*sin(f.y*4.+ex*9.))+.5*sin(ex*140.+f.y*7.);
+    fabric*=.8+.13*drape+.1*(noise(f*vec2(30.,6.))-.5);
+    fabric*=1.-.55*band(ex-.045,.0022)-.4*band(ex-.054,.0014)*step(.45,fract(f.y*70.));
+    fabric*=1.-.45*band(f.y-.62-.25*ex,.002);
     fabric+=warm*exp(-ex*90.)*(.25+glow);
     vec3 lit=wet+warm*.14*exp(-ld*1.6);
     lit=mix(lit,fabric,smoothstep(-.002,.002,ex));
