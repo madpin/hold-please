@@ -18,6 +18,8 @@ import {
   UNITY,
 } from "../state/layers";
 
+import { rememberSurprise, type SurpriseHistory } from "./fire/surpriseHistory";
+
 export type SceneFilter = "all" | "rain" | "fire" | "mix";
 export type Preset = ReturnType<typeof listPresets>[number];
 export type PresetKind = Preset["kind"];
@@ -240,9 +242,9 @@ export function addFromPresetPatch(
 
 // Surprise me: a generated fire replaces the fire layer's params, or is added at 0 dB.
 export function surprisePatch(
-  s: MixState,
+  s: MixState & Partial<SurpriseHistory>,
   seed: number,
-): Partial<MixState> | null {
+): (Partial<MixState> & SurpriseHistory) | null {
   if (!fireAvailable(s)) return null;
   const generated = generateFire(seed);
   const { fire } = splitAny(generated).layers;
@@ -254,6 +256,7 @@ export function surprisePatch(
     species: fire.params.fuel.species,
   };
   return {
+    surpriseHistory: rememberSurprise(s),
     scene: { ...s.scene, name: generated.name, seed: generated.seed },
     layers: { rain: s.layers.rain, fire: { ...fire, gain, mute, solo } },
     preset: "",

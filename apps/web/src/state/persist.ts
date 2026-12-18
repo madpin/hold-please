@@ -21,6 +21,7 @@ export type Prefs = {
   visuals: "off" | "calm" | "full";
   promptPrivacy?: "free" | "custom";
   collapsed: boolean;
+  hintsSeen?: boolean;
   // Absent in prefs written before layers; read through advancedFor().
   advanced?: Partial<Record<LayerType, boolean>>;
 };

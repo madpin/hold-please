@@ -204,6 +204,7 @@ export function GlassPanel() {
               player.setState({ tab });
             }}
           >
+            {hasFire && <div id="fire-tab-intensity" />}
             <Tabs.List
               ref={tabList}
               aria-label="Sound controls"

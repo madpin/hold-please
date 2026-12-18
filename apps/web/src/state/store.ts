@@ -40,6 +40,7 @@ const reducedMotion =
 
 export const player = create(() => ({
   ...initialMixState(restoreMix(), { ...FALLBACK_CAPABILITIES }),
+  surpriseHistory: [] as Pick<MixState, "scene" | "layers" | "preset">[],
   prefs: restorePrefs(reducedMotion),
   transitionScene: null as Scene | null,
   playing: false,
@@ -111,6 +112,13 @@ player.subscribe((s, old) => {
     old,
     s.begun && !old.begun,
   );
+  if (
+    s.surpriseHistory.length &&
+    s.surpriseHistory === old.surpriseHistory &&
+    (edited || !s.capabilities.fire)
+  ) {
+    player.setState({ surpriseHistory: [] });
+  }
   if (persist) {
     const { mix, preset } = persistedMix(s);
     saveMix(mix, preset);
