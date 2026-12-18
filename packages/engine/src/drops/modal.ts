@@ -212,11 +212,15 @@ export class ModalBank {
   }
 
   hit(offset: number, d: number, gain: number, pan: number) {
-    const amp =
+    const excitation =
       trims[this.name] *
       (impact(d) / 16.5) *
       gain *
       (0.8 + 0.4 * this.marks.uniform());
+    const ceiling = this.name === "canvas" ? 0.55 : 2;
+    const knee = 0.5 * ceiling;
+    const excess = Math.max(0, excitation - knee);
+    const amp = Math.min(excitation, knee) + excess / (1 + excess / knee);
     const p = Math.max(-1, Math.min(1, pan));
     const l = amp * Math.sqrt((1 - p) / 2),
       r = amp * Math.sqrt((1 + p) / 2);

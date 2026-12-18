@@ -4,6 +4,7 @@ import {
   director,
   directorSlice,
   getPreset,
+  PRESETS,
   type PresetId,
   type Scene,
   type TimelineChunk,
@@ -74,34 +75,13 @@ describe("loudness stays steady", () => {
 
   // Before the fix, over the same 300 s: 3 s-mean spread 2.5 to 4.7 LU and
   // 10 s changes up to 1.7 LU (up to 4.2 LU over 600 s with thunder).
-  test.each([
-    "forest-after-rain",
-    "window-storm",
-    "porch-summer-storm",
-    "distant-thunderstorm",
-    "car-rain",
-  ] as const)(
-    "%s directed: 3 s means spread <= 3 LU and move <= 1.5 LU in 10 s",
+  test.each(Object.keys(PRESETS) as PresetId[])(
+    "%s directed: p5-p95 and 3 s spread <= 3 LU, 10 s change <= 1.5 LU",
     (id) => {
       const stats = render(id, 300, "director");
+      expect(stats.range).toBeLessThanOrEqual(3);
       expect(stats.meanSpread).toBeLessThanOrEqual(3);
       expect(stats.change10s).toBeLessThanOrEqual(1.5);
-    },
-    timeout,
-  );
-
-  // Known remaining case, tracked as a follow-up: tent-downpour is limited by
-  // loud canvas close-drop hits and wind, not by the director (single drops
-  // move 3 s means by 2.3 LU in 10 s even without one, on master too). Its
-  // bounds are looser than the strict ones above and sit just over today's
-  // 600 s numbers (4.0 / 3.6 / 2.6 LU, before the fix 5.1 / 5.1 / 2.9).
-  test(
-    "tent-downpour directed (known case): p5-p95 <= 4.5 LU, 3 s means spread <= 4 LU and move <= 3 LU in 10 s",
-    () => {
-      const stats = render("tent-downpour", 300, "director");
-      expect(stats.range).toBeLessThanOrEqual(4.5);
-      expect(stats.meanSpread).toBeLessThanOrEqual(4);
-      expect(stats.change10s).toBeLessThanOrEqual(3);
     },
     timeout,
   );

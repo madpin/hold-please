@@ -183,7 +183,9 @@ export class WindBus {
       this.highHowl.configure("bandpass", this.rate, this.highCenter, 8);
       this.nextWalk = frame + this.rate * 0.04;
     }
-    this.gainTarget = 0.22 * this.u;
+    // Let gusts open the wind band while bounding their level modulation.
+    const ceiling = this.speed * (0.46 + 0.26 * this.gustiness);
+    this.gainTarget = 0.22 * clamp(this.u, 0.4 * this.speed, ceiling);
     if (frame === 0) this.gain = this.gainTarget;
   }
 
