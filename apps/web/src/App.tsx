@@ -46,7 +46,7 @@ export function App() {
       const el = e.target as HTMLElement;
       if (
         el.closest(
-          "[role=dialog],input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider]",
+          "[data-prompt-bar],[role=dialog],input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider]",
         )
       )
         return;

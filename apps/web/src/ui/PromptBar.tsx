@@ -105,12 +105,12 @@ export function PromptBar({
   const [state, dispatch] = useReducer(promptReducer, { kind: "idle" });
   const input = useRef<HTMLInputElement>(null);
   const active = useRef<AbortController | null>(null);
-  const rejected = useRef<typeof status>(null);
+  const [rejected, setRejected] = useState<typeof status>(null);
   const pending = state.kind === "pending";
   const error = state.kind === "error" ? state.error : undefined;
   const unavailable = needsConnection(
     status,
-    rejected.current === status ? error : undefined,
+    rejected === status ? error : undefined,
   );
   const quota =
     error instanceof ApiError && error.code === "fallback_quota_exhausted";
@@ -135,12 +135,12 @@ export function PromptBar({
       if (!controller.signal.aborted) dispatch({ type: "received", result });
     } catch (e) {
       if (controller.signal.aborted) return;
+      dispatch({ type: "failed", error: e });
       if (e instanceof ApiError && e.status === 401) {
-        rejected.current = llm.getState().status;
+        setRejected(llm.getState().status);
         await refresh();
-        rejected.current = llm.getState().status;
+        if (!controller.signal.aborted) setRejected(llm.getState().status);
       }
-      if (!controller.signal.aborted) dispatch({ type: "failed", error: e });
     } finally {
       if (active.current === controller) active.current = null;
     }
@@ -172,7 +172,7 @@ export function PromptBar({
     setInfo(false);
   }
   return (
-    <div className={s.dock}>
+    <div className={s.dock} data-prompt-bar="">
       {state.kind === "preview" && (
         <Preview
           result={state.result}
@@ -187,6 +187,22 @@ export function PromptBar({
           </button>
         </Toast>
       )}
+      {!unavailable && !pending && !prompt && (
+        <div className={s.chips}>
+          {examples.map((example) => (
+            <button
+              type="button"
+              key={example}
+              onClick={() => {
+                setPrompt(example);
+                input.current?.focus();
+              }}
+            >
+              {example}
+            </button>
+          ))}
+        </div>
+      )}
       <form onSubmit={send} className={s.pill} data-pending={pending}>
         <Icon name="rain" />
         <input
@@ -197,9 +213,7 @@ export function PromptBar({
           disabled={pending || unavailable}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          onFocus={() => {
-            onExpand();
-          }}
+          onFocus={onExpand}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               setPrompt("");
@@ -279,22 +293,6 @@ export function PromptBar({
           <button type="button" onClick={acknowledge}>
             Got it
           </button>
-        </div>
-      )}
-      {!unavailable && !pending && !prompt && (
-        <div className={s.chips}>
-          {examples.map((example) => (
-            <button
-              type="button"
-              key={example}
-              onClick={() => {
-                setPrompt(example);
-                input.current?.focus();
-              }}
-            >
-              {example}
-            </button>
-          ))}
         </div>
       )}
     </div>

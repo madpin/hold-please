@@ -1,5 +1,6 @@
 .dock {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-height: 60dvh;
   min-height: 0;
   overflow: auto;
   padding: 12px 19px 16px;
@@ -38,6 +39,9 @@
   background: transparent;
   font: inherit;
   font-size: 14px;
+  outline: none;
+}
+.dock .pill input:focus-visible {
   outline: none;
 }
 .pill input::placeholder {
@@ -181,7 +185,7 @@
   }
 }
 
-.dock:not(:focus-within) .chips {
+.dock:not(:has(input:focus, .chips:focus-within)) .chips {
   display: none;
 }
 .dock button:focus-visible {
