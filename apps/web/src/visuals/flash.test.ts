@@ -104,3 +104,9 @@ test("merging before the peak takes the stronger strength with a small capped bo
   g.add(1.1, 1, 0.995);
   expect(g.value(1.01, false)).toBe(1);
 });
+
+test("a flash that already ended still holds its onset slot", () => {
+  const flashes = new Flashes();
+  const results = [0, 0.3, 0.6, 0.9].map((t) => flashes.add(t, 0.5, t));
+  expect(results).toEqual(["added", "dropped", "added", "dropped"]);
+});

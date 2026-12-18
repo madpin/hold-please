@@ -43,6 +43,19 @@ export function positionToRate(position: number) {
   const grid = raw < 2 ? 0.1 : raw < 12 ? 0.5 : 1;
   return Math.min(RATE_MAX, Number((Math.round(raw / grid) * grid).toFixed(1)));
 }
+/** The next snapped rate up (dir > 0) or down, for a keyboard step that the snap would swallow. */
+export function nextRate(value: number, dir: number) {
+  const up = dir > 0;
+  const grid = (up ? value < 2 : value <= 2)
+    ? 0.1
+    : (up ? value < 12 : value <= 12)
+      ? 0.5
+      : 1;
+  return Math.min(
+    RATE_MAX,
+    Math.max(0, Number((value + (up ? grid : -grid)).toFixed(1))),
+  );
+}
 /** Resolution of the thunder rate slider. */
 export const RATE_STEPS = 1000;
 const LOG_SPAN = Math.log(distance.max / distance.min);

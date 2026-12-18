@@ -14,6 +14,7 @@ import { previewDelayText } from "../audio/previewStrike";
 import { chrome, toggleChrome } from "../state/chrome";
 import { player, prefer } from "../state/store";
 import {
+  nextRate,
   positionToRate,
   quantity,
   RATE_STEPS,
@@ -292,9 +293,20 @@ export function GlassPanel() {
                           value={isRate ? rateToPosition(value) : value}
                           text={sliderValue(path, value, param.unit)}
                           vertical={name === "Surfaces"}
-                          onChange={(v) =>
-                            setValue(path, isRate ? positionToRate(v) : v)
-                          }
+                          onChange={(v) => {
+                            if (!isRate) return setValue(path, v);
+                            let next = positionToRate(v);
+                            const pos = rateToPosition(value);
+                            // An arrow key moves one step, which the snap can round back to the
+                            // same rate; step to the neighbouring rate so the keyboard never sticks.
+                            if (
+                              next === value &&
+                              v !== pos &&
+                              Math.abs(v - pos) <= 1.5 / RATE_STEPS + 1e-9
+                            )
+                              next = nextRate(value, v - pos);
+                            setValue(path, next);
+                          }}
                         />
                       );
                       if (path === "thunder.rate")

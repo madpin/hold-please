@@ -13,7 +13,11 @@ import {
 import { denseStorm } from "./thunder-dense";
 
 const sr = 48000;
-const seconds = Number(process.argv[2] ?? 600);
+const seconds = process.argv[2] === undefined ? 600 : Number(process.argv[2]);
+if (!Number.isFinite(seconds) || seconds < 1)
+  throw new Error(
+    `seconds must be a number of at least 1, got "${process.argv[2]}"`,
+  );
 const out = process.argv[3];
 
 function run(rate: number, intensity: number) {

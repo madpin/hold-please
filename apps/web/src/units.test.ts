@@ -4,6 +4,7 @@ import { thunderRangeKm } from "@hold-please/scene";
 import {
   formatKm,
   kmToPosition,
+  nextRate,
   positionToKm,
   positionToRate,
   quantity,
@@ -116,4 +117,15 @@ test("rate slider: power curve over 0..60 with fine low-rate steps", () => {
   // Fine control at the low end: 1 per 1000 of travel is below 0.2 strikes/min up to 1 strike/min.
   expect(positionToRate(0.13) - positionToRate(0.12)).toBeLessThan(0.3);
   expect(sliderValue("thunder.rate", 45, "strikes/min")).toBe("45 strikes/min");
+});
+
+test("nextRate steps to the neighbouring snapped rate", () => {
+  expect(nextRate(15, 1)).toBe(16);
+  expect(nextRate(15, -1)).toBe(14);
+  expect(nextRate(0, 1)).toBe(0.1);
+  expect(nextRate(0, -1)).toBe(0);
+  expect(nextRate(60, 1)).toBe(60);
+  expect(nextRate(12, -1)).toBe(11.5);
+  expect(nextRate(2, -1)).toBe(1.9);
+  expect(nextRate(2, 1)).toBe(2.5);
 });

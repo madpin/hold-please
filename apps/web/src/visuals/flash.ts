@@ -50,13 +50,18 @@ export class Flashes {
     const s = clamp(strength);
     let near: (typeof this.events)[number] | undefined;
     let gap = 1 / 3 + 1e-8;
+    let recent = false;
     for (const e of this.events) {
       const d = Math.min(Math.abs(e.at - at), Math.abs(e.onset - onset));
-      if (d < gap && this.visible(e, now)) {
+      if (d >= 1 / 3 + 1e-8) continue;
+      if (!this.visible(e, now)) recent = true;
+      else if (d < gap) {
         near = e;
         gap = d;
       }
     }
+    // A flash that already ended still holds its 1/3 s onset slot: never add another.
+    if (!near && recent) return "dropped";
     const strokes = Math.max(1, shape?.strokes ?? 1);
     const bolt =
       shape && shape.distM < 8000
