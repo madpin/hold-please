@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { clock, previewStrike, toggle, visual } from "./audio/EngineHost";
 import { connectedNotice } from "./net/oauth";
+import { crossfadeSeconds } from "./state/crossfade";
 import { llm } from "./state/llm";
 import { player, prefer } from "./state/store";
 import { GlassPanel } from "./ui/GlassPanel";
@@ -68,7 +69,7 @@ export function App() {
         <Stage
           ref={visual}
           params={params}
-          seconds={preset || scene === transitionScene ? 1.5 : 0.12}
+          seconds={crossfadeSeconds({ preset, scene, transitionScene })}
           clock={clock}
           calm={prefs.visuals === "calm"}
           quality={

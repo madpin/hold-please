@@ -23,6 +23,9 @@ const paths = {
   copy: "M8 8h12v13H8zM16 8V3H4v13h4",
   next: "m9 5 7 7-7 7",
   prev: "m15 5-7 7 7 7",
+  collapse: "m6 15 6-6 6 6",
+  expand: "m6 9 6 6 6-6",
+  spark: "M12 3v4m0 10v4M3 12h4m10 0h4m-3.5-5.5-2 2m-7 7-2 2m0-11 2 2m7 7 2 2",
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
   return (

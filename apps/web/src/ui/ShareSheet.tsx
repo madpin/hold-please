@@ -104,9 +104,9 @@ export function ShareSheet() {
         }
       }}
       trigger={
-        <button type="button" className={s.action}>
+        <button type="button" className={s.action} title="Save & share">
           <Icon name="share" />
-          Save &amp; share
+          <span>Save &amp; share</span>
         </button>
       }
     >

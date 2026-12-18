@@ -23,23 +23,27 @@ export function Onboarding({ begun }: { begun: boolean }) {
 
   return (
     <section inert={begun} aria-hidden={begun} className={s.welcome}>
-      <Icon name="rain" />
+      <p className={s.eyebrow}>
+        <Icon name="rain" />
+        {route.kind === "ready" ? "hold-please" : "Rain, generated live"}
+      </p>
       <h1>{route.kind === "ready" ? route.mix.scene.name : "hold-please"}</h1>
-      <p aria-live="polite">
+      <p aria-live="polite" className={s.promise}>
         {route.kind === "loading"
           ? "Opening shared scene…"
           : route.kind === "failed"
             ? route.message
             : route.kind === "ready"
               ? "A rain scene shared with you."
-              : "Procedural rain for quieter moments."}
+              : "Endless, living rain to focus, rest or fall asleep to."}
       </p>
       {route.kind !== "loading" && (
-        <button type="button" onClick={begin}>
+        <button type="button" className={s.begin} onClick={begin}>
           <Icon name="play" />
           {route.kind === "ready" ? "Tap to play" : "Play rain"}
         </button>
       )}
+      <small className={s.footnote}>Best with headphones</small>
     </section>
   );
 }

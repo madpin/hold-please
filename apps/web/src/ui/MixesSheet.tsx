@@ -43,9 +43,9 @@ export function MixesSheet() {
         }
       }}
       trigger={
-        <button type="button" className={s.action}>
+        <button type="button" className={s.action} title="My mixes">
           <Icon name="mixes" />
-          My mixes
+          <span>My mixes</span>
         </button>
       }
     >
