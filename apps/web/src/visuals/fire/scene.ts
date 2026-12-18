@@ -5,7 +5,7 @@ import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
-import { createEvents, type FireVisualEvent } from "./events";
+import { createEvents, eventMotion, type FireVisualEvent } from "./events";
 import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
 import { passes as logs } from "./logs";
@@ -35,7 +35,10 @@ const sources = {
   bloom,
 };
 const factories = { ...flame, ...logs, ...particles };
-export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
+export function createFireScene(
+  canvas: HTMLCanvasElement,
+  opts: FireOptions & { eventLatencyOffset?: number },
+) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
   const controller = new QualityController();
   const clock = opts.clock ?? visualClock();
@@ -51,7 +54,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
   const textures = new Map<Pass, WebGLTexture>();
-  const events = createEvents();
+  const events = createEvents(opts.eventLatencyOffset);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   function release() {
     pane?.destroy();
@@ -67,14 +70,14 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     const time = clock();
     const uniforms = fireParams(params, curves, time);
     const currentEvents = events.sample(time);
-    for (const e of currentEvents) {
-      if (e.kind !== "collapse") continue;
-      const age = time - e.at;
-      const transient =
-        e.amp *
-        (0.34 * Math.exp(-((age - 0.37) ** 2) / 0.025) -
-          0.65 * Math.exp(-age * 12));
-      uniforms.flameScale *= 1 + transient;
+    const reducedMotion = opts.reducedMotion ?? motion.matches;
+    uniforms.flameScale *= 1 + events.light(time, reducedMotion, currentEvents);
+    if (!reducedMotion && currentEvents.length) {
+      const effect = eventMotion(time, currentEvents);
+      uniforms.flameScale *= effect.flame;
+      uniforms.gust += effect.lean;
+      uniforms.smoke += 0.2 * effect.steam;
+      uniforms.logShift = 0.025 * effect.logShift;
     }
     if (!gl || broken) {
       fallback(canvas, uniforms.clear);
@@ -114,7 +117,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       housing,
       room,
       window: rain,
-      reducedMotion: opts.reducedMotion ?? motion.matches,
+      reducedMotion,
     };
     try {
       for (const name of housing.passes) {

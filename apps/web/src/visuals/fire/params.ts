@@ -59,6 +59,7 @@ export function fireParams(
     enclosure: housingEnclosure(fire.housing, p.stove.door).enclosure,
     preset: nearestPreset(p),
     flameScale: 0.4 + 1.2 * burn,
+    logShift: 0,
     logRadius: fuel.logSize / 200,
     smoke: look.smoke * (1 + fuel.moisture) * woodFraction(fuel),
     sparks: look.sparks * (1 + fuel.resin) * woodFraction(fuel),

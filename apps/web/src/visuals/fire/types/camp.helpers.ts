@@ -142,7 +142,11 @@ const particles: CreatePass = (gl, sources) => {
       const localTime = ((frame.time % 100) + 100) % 100;
       const burst = frame.events.reduce(
         (sum, event) =>
-          sum + event.amp * Math.exp(-3 * (frame.time - event.at)),
+          event.kind === "relay" ||
+          event.kind === "sizzle" ||
+          event.kind === "gust"
+            ? sum
+            : sum + event.amp * Math.exp(-3 * (frame.time - event.at)),
         0,
       );
       const base = style === 3 ? 22 : style === 2 ? 40 : 102;
@@ -171,7 +175,7 @@ const particles: CreatePass = (gl, sources) => {
         loc("activity"),
         Math.min(1, sparks * Math.sqrt(burn) * 2.45 + burst * 0.22),
       );
-      gl.uniform1f(loc("burst"), burst);
+      gl.uniform1f(loc("burst"), Math.min(1, burst));
       gl.uniform1i(loc("style"), style);
       gl.uniform1i(loc("reduced"), Number(reducedMotion));
       gl.enable(gl.BLEND);
