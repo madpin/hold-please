@@ -15,7 +15,12 @@ type FireOverrides = {
   [Group in keyof FireParams]?: Partial<FireParams[Group]>;
 };
 
-function firePreset(name: string, seed: number, params: FireOverrides = {}) {
+function firePreset(
+  name: string,
+  seed: number,
+  params: FireOverrides = {},
+  gain = 0,
+) {
   const {
     layers: [fire],
     ...mix
@@ -23,16 +28,18 @@ function firePreset(name: string, seed: number, params: FireOverrides = {}) {
     v: 2,
     name,
     seed,
-    layers: [{ type: "fire", params }],
+    layers: [{ type: "fire", params, gain }],
   });
   if (fire?.type !== "fire") throw new Error("Expected a fire preset layer");
   return { ...mix, layers: [fire] as [FireLayer] };
 }
 
 export const FIRE_PRESETS = {
-  "fire/wood-hearth": firePreset("Wood hearth (hero)", 101),
+  "fire/wood-hearth": firePreset("Wood hearth (hero)", 101, {
+    fire: { distance: 1.7 },
+  }),
   "fire/wood-stove": firePreset("Wood stove", 102, {
-    fire: { housing: "stove" },
+    fire: { housing: "stove", distance: 1.65 },
     fuel: { species: "oak" },
     stove: { door: 0.4, iron: 0.6 },
     room: { kind: "cabin" },
@@ -58,35 +65,40 @@ export const FIRE_PRESETS = {
     look: { tint: "amber" },
   }),
   "fire/campfire": firePreset("Campfire", 107, {
-    fire: { housing: "camp", size: 0.45, distance: 3 },
+    fire: { housing: "camp", size: 0.45, distance: 1.75 },
     fuel: { moisture: 0.3 },
     foley: { night: 0.5 },
     room: { kind: "outdoors" },
   }),
   "fire/bonfire": firePreset("Bonfire", 108, {
-    fire: { housing: "camp", size: 0.85, intensity: 0.9, distance: 8 },
+    fire: { housing: "camp", size: 0.85, intensity: 0.9, distance: 2.5 },
     fuel: { species: "pine" },
-    burn: { pop: 0.7 },
+    burn: { pop: 0.7, roar: 0.8 },
     room: { kind: "outdoors" },
   }),
   "fire/fire-pit": firePreset("Fire pit", 109, {
-    fire: { housing: "pit", size: 0.4 },
+    fire: { housing: "pit", size: 0.4, distance: 1.7 },
     fuel: { species: "oak" },
     room: { kind: "outdoors" },
     foley: { night: 0.4 },
   }),
   "fire/chiminea": firePreset("Chiminea", 110, {
-    fire: { housing: "chiminea", size: 0.3 },
+    fire: { housing: "chiminea", size: 0.3, distance: 1.4 },
     flue: { draft: 0.5 },
     room: { kind: "outdoors" },
   }),
-  "fire/candle": firePreset("Candle", 111, {
-    fire: { housing: "candle", size: 0, intensity: 0.25, distance: 0.8 },
-    fuel: { gas: 1 },
-    burn: { crackle: 0, hiss: 0.2 },
-  }),
+  "fire/candle": firePreset(
+    "Candle",
+    111,
+    {
+      fire: { housing: "candle", size: 0, intensity: 0.55, distance: 0.8 },
+      fuel: { gas: 1 },
+      burn: { crackle: 0, hiss: 0.6 },
+    },
+    5,
+  ),
   "fire/torch": firePreset("Torch", 112, {
-    fire: { housing: "torch", size: 0.25 },
+    fire: { housing: "torch", size: 0.25, distance: 1.8 },
     fuel: { species: "pine", resin: 0.8 },
     burn: { flicker: 0.9, roar: 0.8 },
     room: { kind: "outdoors" },
@@ -99,21 +111,22 @@ export const FIRE_PRESETS = {
     room: { kind: "hall" },
   }),
   "fire/sauna-stove": firePreset("Sauna stove", 114, {
-    fire: { housing: "sauna" },
+    fire: { housing: "sauna", distance: 2 },
     fuel: { species: "birch" },
     stove: { door: 0.6, iron: 0.8 },
     burn: { hiss: 0.5 },
     room: { kind: "cabin" },
   }),
   "fire/leaf-pile": firePreset("Burning leaves", 115, {
-    fire: { housing: "camp" },
+    fire: { housing: "camp", distance: 1 },
     fuel: { species: "birch", moisture: 0.8 },
     burn: { crackle: 0.9, hiss: 0.8 },
     look: { smoke: 0.8 },
     room: { kind: "outdoors" },
   }),
   "fire/embers": firePreset("Last embers", 116, {
-    fire: { intensity: 0.3 },
+    fire: { intensity: 0.3, distance: 1 },
+    burn: { roar: 0.8 },
     fuel: { species: "oak" },
     life: { start: "embers", logs: 0, mode: "steady" },
   }),
@@ -181,16 +194,22 @@ export const MIX_PRESETS = {
   ),
   "mix/sleepy-embers": mixPreset(
     "Sleepy embers",
-    { ...drizzle, env: { ...drizzle.env, listener: "indoors" } },
+    {
+      ...drizzle,
+      rain: { ...drizzle.rain, intensity: 0.45 },
+      wind: { ...drizzle.wind, speed: 0 },
+      env: { ...drizzle.env, listener: "indoors" },
+    },
     {
       ...woodHearth,
       params: {
         ...woodHearth.params,
+        fire: { ...woodHearth.params.fire, distance: 2.5 },
         life: { ...woodHearth.params.life, mode: "sleep" },
         foley: { ...woodHearth.params.foley, purr: 0.3 },
       },
     },
-    -10,
+    -14,
   ),
 } satisfies Record<string, Mix>;
 
