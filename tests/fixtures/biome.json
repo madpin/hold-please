@@ -1,0 +1,10 @@
+{
+  "root": false,
+  "extends": "//",
+  "overrides": [
+    {
+      "includes": ["scenes/*.json", "!scenes/hashes.json"],
+      "formatter": { "enabled": false }
+    }
+  ]
+}

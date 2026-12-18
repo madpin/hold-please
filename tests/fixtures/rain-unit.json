@@ -1,0 +1,60 @@
+{
+  "quality": 2,
+  "sampleRate": 48000,
+  "block": 128,
+  "seconds": 20,
+  "runs": [
+    {
+      "perPreset": {
+        "drizzle-leaves": 10.25665,
+        "tin-roof-night": 12.78275,
+        "window-storm": 12.0916,
+        "distant-thunderstorm": 18.70635,
+        "tent-downpour": 11.445350000000001,
+        "car-rain": 12.66215,
+        "forest-after-rain": 10.8416,
+        "city-street-night": 10.4771,
+        "porch-summer-storm": 11.466249999999999
+      },
+      "rainUnit": 11.466249999999999
+    },
+    {
+      "perPreset": {
+        "drizzle-leaves": 10.0587,
+        "tin-roof-night": 12.94495,
+        "window-storm": 11.4294,
+        "distant-thunderstorm": 16.509800000000002,
+        "tent-downpour": 11.3798,
+        "car-rain": 12.139700000000001,
+        "forest-after-rain": 10.30325,
+        "city-street-night": 10.27055,
+        "porch-summer-storm": 11.279349999999999
+      },
+      "rainUnit": 11.3798
+    },
+    {
+      "perPreset": {
+        "drizzle-leaves": 9.96395,
+        "tin-roof-night": 12.5607,
+        "window-storm": 11.3254,
+        "distant-thunderstorm": 16.45615,
+        "tent-downpour": 11.503350000000001,
+        "car-rain": 12.23705,
+        "forest-after-rain": 10.334900000000001,
+        "city-street-night": 10.349599999999999,
+        "porch-summer-storm": 11.354949999999999
+      },
+      "rainUnit": 11.354949999999999
+    }
+  ],
+  "medianRainUnit": 11.3798,
+  "machine": {
+    "os": "darwin 27.2.0",
+    "arch": "arm64",
+    "cpuModel": "Apple M3 Max",
+    "cores": 16,
+    "memoryGiB": 64,
+    "bunVersion": "1.4.2",
+    "jsEngine": "JavaScriptCore"
+  }
+}

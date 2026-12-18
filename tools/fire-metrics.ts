@@ -1,0 +1,1010 @@
+// Offline fireplace audio measurements and WAV reporting.
+import { percentile } from "../tests/audio/loudness";
+import { spectrum } from "./audio-analysis";
+
+type Pcm = Float32Array | Float64Array;
+type Stereo = { left: Pcm; right: Pcm };
+type Band = readonly [number, number];
+
+export const ARCHETYPES = [
+  "wood",
+  "gas",
+  "electric",
+  "embers",
+  "stove",
+] as const;
+type Archetype = (typeof ARCHETYPES)[number];
+
+export const THRESHOLDS = {
+  tilt: { lowBand: [30, 400], highBand: [400, 4000], wood: [-9, -5] },
+  roar: { lowBand: [30, 200], highBand: [2000, 8000], contrastDb: [10, 25] },
+  centroid: { winSec: 1, spearman: 0.8 },
+  crest: {
+    windowsSec: [1, 5],
+    wood: [14, 26],
+    gas: [6, 11],
+    electric: [8, 14],
+    embers: [12, 22],
+  },
+  events: {
+    band: [1500, Infinity],
+    thresholdDb: 12,
+    medianWindowSec: 0.2,
+    relativeError: 0.25,
+    mergeSec: 0.01,
+  },
+  amplitude: {
+    slope: [-2.5, -1.5],
+    minDecades: 1.5,
+    missingTailCount: 3,
+    minBinCount: 5,
+  },
+  fano: { windowSec: 0.1, wood: 1.2, poisson: 1, electric: 0.8 },
+  repetition: {
+    band: [1, 50],
+    lagRange: [0.1, 60],
+    minOverlapSec: 1,
+    peak: 0.3,
+    windowSec: 5,
+    cross: 0.2,
+  },
+  lapping: {
+    carrierBand: [20, 200],
+    modulationBand: [0.5, 6],
+    depthDb: 3,
+    minDurationSec: 2,
+  },
+  distance: { deltaDb: [-20, -16] },
+  mp3: { bitrateKbps: 128, crestDb: 2, relativeCountError: 0.15 },
+  lifecycle: { segmentSec: 10, relativeTolerance: 0.1, eventTolerance: 1 },
+  door: {
+    highHz: 2000,
+    dropDb: 6,
+    bodyBand: [80, 1200],
+    prominenceDb: 6,
+    prominenceRadiusHz: 20,
+  },
+  sanity: { dc: 1e-3, silenceSec: 0.5 },
+} as const;
+
+export function toMono(left: Pcm, right: Pcm): Float64Array {
+  if (left.length !== right.length)
+    throw new RangeError("Channel lengths differ");
+  return Float64Array.from(left, (sample, i) => (sample + right[i]) / 2);
+}
+
+function fft(real: Float64Array, imag: Float64Array) {
+  const size = real.length;
+  for (let i = 1, j = 0; i < size; i++) {
+    let bit = size >> 1;
+    while (j & bit) {
+      j ^= bit;
+      bit >>= 1;
+    }
+    j ^= bit;
+    if (i < j) {
+      const sample = real[i];
+      real[i] = real[j];
+      real[j] = sample;
+    }
+  }
+  for (let span = 2; span <= size; span *= 2) {
+    for (let k = 0; k < span / 2; k++) {
+      const angle = (-2 * Math.PI * k) / span;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      for (let i = k; i < size; i += span) {
+        const j = i + span / 2;
+        const re = real[j] * cos - imag[j] * sin;
+        const im = real[j] * sin + imag[j] * cos;
+        real[j] = real[i] - re;
+        imag[j] = imag[i] - im;
+        real[i] += re;
+        imag[i] += im;
+      }
+    }
+  }
+}
+
+function windowSamples(seconds: number, sr: number) {
+  const size = Math.round(seconds * sr);
+  if (!Number.isSafeInteger(size) || size < 1)
+    throw new RangeError("Invalid window duration or sample rate");
+  return size;
+}
+
+function hann(i: number, size: number) {
+  return 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size);
+}
+
+export function welchPsd(
+  x: Pcm,
+  sr: number,
+  { segment = 8192, overlap = 0.5 } = {},
+) {
+  if (
+    !(sr > 0) ||
+    !Number.isFinite(sr) ||
+    !Number.isSafeInteger(segment) ||
+    segment < 2 ||
+    !(overlap >= 0 && overlap < 1)
+  )
+    throw new RangeError("Invalid Welch sample rate, segment size or overlap");
+  const width = Math.min(segment, x.length);
+  const size = 2 ** Math.ceil(Math.log2(Math.max(2, width)));
+  const binHz = sr / size;
+  const psd = new Float64Array(size / 2 + 1);
+  const frequencies = psd.map((_, k) => k * binHz);
+  if (!width) return { frequencies, psd, binHz };
+  const real = new Float64Array(size);
+  const imag = new Float64Array(size);
+  const window = Float64Array.from({ length: width }, (_, i) =>
+    width <= 2 ? 1 : hann(i, width),
+  );
+  const windowEnergy = window.reduce((sum, w) => sum + w * w, 0);
+  const hop = Math.max(1, Math.round(width * (1 - overlap)));
+  let count = 0;
+  for (let start = 0; start + width <= x.length; start += hop) {
+    for (let i = 0; i < width; i++) real[i] = x[start + i] * window[i];
+    real.fill(0, width);
+    imag.fill(0);
+    fft(real, imag);
+    for (let k = 0; k < psd.length; k++) psd[k] += real[k] ** 2 + imag[k] ** 2;
+    count++;
+  }
+  for (let k = 0; k < psd.length; k++) {
+    const sidedness = k === 0 || k === size / 2 ? 1 : 2;
+    psd[k] *= sidedness / (count * sr * windowEnergy);
+  }
+  return { frequencies, psd, binHz };
+}
+
+function mean(x: ArrayLike<number>) {
+  let sum = 0;
+  for (let i = 0; i < x.length; i++) sum += x[i];
+  return sum / x.length;
+}
+
+function covariance(a: ArrayLike<number>, b: ArrayLike<number>) {
+  const aMean = mean(a);
+  const bMean = mean(b);
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += (a[i] - aMean) * (b[i] - bMean);
+  return sum;
+}
+
+function tilt(
+  { frequencies, psd }: ReturnType<typeof welchPsd>,
+  lo: number,
+  hi: number,
+) {
+  const logHz: number[] = [];
+  const db: number[] = [];
+  for (let k = 1; k < psd.length; k++) {
+    if (frequencies[k] < lo || frequencies[k] > hi || !(psd[k] > 0)) continue;
+    logHz.push(Math.log2(frequencies[k]));
+    db.push(10 * Math.log10(psd[k]));
+  }
+  return covariance(logHz, db) / covariance(logHz, logHz);
+}
+
+export function spectrumTilt(
+  x: Pcm,
+  sr: number,
+  { lo, hi }: { lo: number; hi: number },
+) {
+  return tilt(welchPsd(x, sr), lo, hi);
+}
+
+function bandEnergy(
+  { frequencies, psd, binHz }: ReturnType<typeof welchPsd>,
+  lo: number,
+  hi: number,
+) {
+  let energy = 0;
+  for (let k = 0; k < psd.length; k++) {
+    if (frequencies[k] >= lo && frequencies[k] <= hi) energy += psd[k] * binHz;
+  }
+  return energy;
+}
+
+export function bandEnergyDb(x: Pcm, sr: number, lo: number, hi: number) {
+  return 10 * Math.log10(bandEnergy(welchPsd(x, sr), lo, hi));
+}
+
+export function shortTimeCentroid(
+  x: Pcm,
+  sr: number,
+  { winSec = THRESHOLDS.centroid.winSec }: { winSec?: number } = {},
+) {
+  const size = windowSamples(winSec, sr);
+  const values: number[] = [];
+  for (let offset = 0; offset < x.length; offset += size) {
+    const frame = x.subarray(offset, offset + size);
+    const fftSize =
+      2 ** Math.floor(Math.log2(Math.max(2, Math.min(8192, frame.length))));
+    const power = spectrum(
+      frame instanceof Float32Array ? frame : Float32Array.from(frame),
+      fftSize,
+    );
+    let sum = 0;
+    let weighted = 0;
+    for (let k = 0; k < power.length; k++) {
+      sum += power[k];
+      weighted += k * power[k];
+    }
+    values.push(sum ? (sr * weighted) / (fftSize * sum) : 0);
+  }
+  return values;
+}
+
+function ranks(values: ArrayLike<number>) {
+  const indices = Array.from({ length: values.length }, (_, i) => i).sort(
+    (a, b) => values[a] - values[b],
+  );
+  const result = new Float64Array(values.length);
+  for (let start = 0; start < indices.length; ) {
+    let end = start + 1;
+    while (
+      end < indices.length &&
+      values[indices[start]] === values[indices[end]]
+    )
+      end++;
+    for (let i = start; i < end; i++)
+      result[indices[i]] = (start + end - 1) / 2;
+    start = end;
+  }
+  return result;
+}
+
+export function spearman(a: ArrayLike<number>, b: ArrayLike<number>) {
+  if (a.length !== b.length)
+    throw new RangeError("Rank sequences must have the same length");
+  if (
+    Array.from(a).some((value) => !Number.isFinite(value)) ||
+    Array.from(b).some((value) => !Number.isFinite(value))
+  )
+    return NaN;
+  const ra = ranks(a);
+  const rb = ranks(b);
+  return (
+    covariance(ra, rb) / Math.sqrt(covariance(ra, ra) * covariance(rb, rb))
+  );
+}
+
+export function crestFactorDb(
+  x: Pcm,
+  sr: number,
+  { windowSec }: { windowSec: number },
+) {
+  const size = windowSamples(windowSec, sr);
+  const values: number[] = [];
+  for (let start = 0; start < x.length; start += size) {
+    const end = Math.min(start + size, x.length);
+    let peak = 0;
+    let energy = 0;
+    for (let i = start; i < end; i++) {
+      peak = Math.max(peak, Math.abs(x[i]));
+      energy += x[i] ** 2;
+    }
+    values.push(
+      energy === 0
+        ? NaN
+        : 20 * Math.log10(peak / Math.sqrt(energy / (end - start))),
+    );
+  }
+  return { values, median: percentile(values, 0.5) };
+}
+
+function filter(x: Pcm, sr: number, hz: number, high: boolean): Pcm {
+  if ((!high && hz >= sr / 2) || (high && hz <= 0)) return x;
+  const out = new Float64Array(x.length);
+  if (hz <= 0 || hz >= sr / 2) return out;
+  const angle = (2 * Math.PI * hz) / sr;
+  const cos = Math.cos(angle);
+  const alpha = Math.sin(angle) / Math.SQRT2;
+  const b0 = (1 + (high ? cos : -cos)) / (2 * (1 + alpha));
+  const b1 = (high ? -2 : 2) * b0;
+  const a1 = (-2 * cos) / (1 + alpha);
+  const a2 = (1 - alpha) / (1 + alpha);
+  let z1 = 0;
+  let z2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const y = b0 * x[i] + z1;
+    z1 = b1 * x[i] - a1 * y + z2;
+    z2 = b0 * x[i] - a2 * y;
+    out[i] = y;
+  }
+  return out;
+}
+
+function bandPass(x: Pcm, sr: number, [lo, hi]: Band) {
+  return filter(filter(x, sr, lo, true), sr, hi, false);
+}
+
+export function detectEvents(
+  x: Pcm,
+  sr: number,
+  {
+    band = THRESHOLDS.events.band,
+    thresholdDb = THRESHOLDS.events.thresholdDb,
+    medianWindowSec = THRESHOLDS.events.medianWindowSec,
+  }: { band?: Band; thresholdDb?: number; medianWindowSec?: number } = {},
+) {
+  const carrier = bandPass(x, sr, band);
+  const hop = Math.max(1, Math.round(sr / 500));
+  const half = Math.floor(windowSamples(medianWindowSec, sr) / (2 * hop));
+  const merge = windowSamples(THRESHOLDS.events.mergeSec, sr);
+  const ratio = 10 ** (thresholdDb / 20);
+  const envelope = new Float64Array(Math.ceil(x.length / hop));
+  const offsets = new Int32Array(envelope.length);
+  for (let i = 0; i < x.length; i++) {
+    const block = Math.floor(i / hop);
+    const peak = Math.abs(carrier[i]);
+    if (peak > envelope[block]) {
+      envelope[block] = peak;
+      offsets[block] = i;
+    }
+  }
+
+  const times: number[] = [];
+  const amplitudes: number[] = [];
+  let previous = -Infinity;
+  for (let i = 0; i < envelope.length; i++) {
+    const peak = envelope[i];
+    if (peak <= (envelope[i - 1] ?? 0) || peak < (envelope[i + 1] ?? 0))
+      continue;
+    const local = envelope.subarray(Math.max(0, i - half), i + half + 1);
+    if (peak <= ratio * percentile(local, 0.5)) continue;
+    const offset = offsets[i];
+    if (offset - previous > merge) {
+      times.push(offset / sr);
+      amplitudes.push(peak);
+    } else if (peak > amplitudes[amplitudes.length - 1]) {
+      times[times.length - 1] = offset / sr;
+      amplitudes[amplitudes.length - 1] = peak;
+    }
+    previous = offset;
+  }
+  return { times, amplitudes };
+}
+
+export function eventRate(times: ArrayLike<number>, duration: number) {
+  return duration > 0 ? times.length / duration : NaN;
+}
+
+export function amplitudeSlope(peaks: ArrayLike<number>) {
+  const sorted = Float64Array.from(peaks)
+    .filter((value) => value > 0 && Number.isFinite(value))
+    .sort();
+  const min = sorted[0];
+  const max = sorted[sorted.length - 1];
+  const decades = sorted.length ? Math.log10(max) - Math.log10(min) : 0;
+  if (decades < THRESHOLDS.amplitude.minDecades)
+    return { slope: NaN, decades, topTruncation: false, insufficient: true };
+
+  // Log-spaced counts are divided by linear bin width to fit the PDF exponent.
+  const binsPerDecade = 10;
+  const start = Math.log10(min);
+  const counts = new Uint32Array(Math.ceil(decades * binsPerDecade));
+  for (const peak of sorted) {
+    const bin = Math.floor((Math.log10(peak) - start) * binsPerDecade);
+    counts[Math.min(bin, counts.length - 1)]++;
+  }
+  const logAmplitude: number[] = [];
+  const logDensity: number[] = [];
+  for (
+    let i = 0;
+    i < counts.length - 1 && counts[i] >= THRESHOLDS.amplitude.minBinCount;
+    i++
+  ) {
+    const left = start + i / binsPerDecade;
+    const width = 10 ** left * (10 ** (1 / binsPerDecade) - 1);
+    logAmplitude.push(left + 0.5 / binsPerDecade);
+    logDensity.push(Math.log10(counts[i] / width));
+  }
+  const slope =
+    covariance(logAmplitude, logDensity) /
+    covariance(logAmplitude, logAmplitude);
+  const intercept = mean(logDensity) - slope * mean(logAmplitude);
+  const missingTail =
+    10 ** (intercept + (slope + 1) * Math.log10(max)) / (-slope - 1);
+  return {
+    slope,
+    decades,
+    topTruncation:
+      slope < -1 && missingTail >= THRESHOLDS.amplitude.missingTailCount,
+    insufficient: !Number.isFinite(slope),
+  };
+}
+
+/** Floors a quotient, treating one within rounding error of an integer (0.3 / 0.1) as that integer. */
+function snappedFloor(quotient: number) {
+  const nearest = Math.round(quotient);
+  return Math.abs(quotient - nearest) <= 1e-9 * Math.max(1, Math.abs(nearest))
+    ? nearest
+    : Math.floor(quotient);
+}
+
+export function fanoFactor(
+  times: ArrayLike<number>,
+  {
+    windowSec = THRESHOLDS.fano.windowSec,
+    duration,
+  }: { windowSec?: number; duration: number },
+) {
+  if (!(windowSec > 0) || !Number.isFinite(duration)) return NaN;
+  const windows = snappedFloor(duration / windowSec);
+  if (windows < 2) return NaN;
+  const counts = new Float64Array(windows);
+  for (let i = 0; i < times.length; i++) {
+    const bin = snappedFloor(times[i] / windowSec);
+    if (bin >= 0 && bin < windows) counts[bin]++;
+  }
+  return covariance(counts, counts) / (windows * mean(counts));
+}
+
+function rmsEnvelope(x: Pcm, sr: number, targetHz: number) {
+  const hop = Math.max(1, Math.round(sr / targetHz));
+  const rate = sr / hop;
+  const envelope = new Float64Array(Math.floor(x.length / hop));
+  for (let i = 0; i < envelope.length; i++) {
+    let energy = 0;
+    for (let j = 0; j < hop; j++) energy += x[i * hop + j] ** 2;
+    envelope[i] = Math.sqrt(energy / hop);
+  }
+  return { envelope, rate };
+}
+
+function repetitionEnvelope(x: Pcm, sr: number, band: Band) {
+  const { envelope, rate } = rmsEnvelope(x, sr, 4 * band[1]);
+  const dc = mean(envelope);
+  for (let i = 0; i < envelope.length; i++) envelope[i] -= dc;
+  return { envelope: bandPass(envelope, rate, band), rate };
+}
+
+export function envelopeAutocorr(
+  x: Pcm,
+  sr: number,
+  {
+    band = THRESHOLDS.repetition.band,
+    lagRange = THRESHOLDS.repetition.lagRange,
+  }: { band?: Band; lagRange?: Band } = {},
+) {
+  const { envelope, rate } = repetitionEnvelope(x, sr, band);
+  // Retain a second of overlap to keep near-end estimates from using a handful of samples.
+  const end = Math.min(
+    Math.floor(lagRange[1] * rate),
+    envelope.length - Math.ceil(rate * THRESHOLDS.repetition.minOverlapSec),
+  );
+  const start = Math.max(1, Math.ceil(lagRange[0] * rate));
+  const correlation = (lag: number) => {
+    let product = 0;
+    let firstEnergy = 0;
+    let secondEnergy = 0;
+    for (let i = lag; i < envelope.length; i++) {
+      const first = envelope[i - lag];
+      const second = envelope[i];
+      product += first * second;
+      firstEnergy += first * first;
+      secondEnergy += second * second;
+    }
+    return product / Math.sqrt(firstEnergy * secondEnergy) || 0;
+  };
+  // No lag in range (clip too short): nothing was graded, so the peak is NaN, never a passing 0.
+  if (start > end) return { peak: NaN, lag: NaN, lagsEvaluated: 0 };
+  let peak = 0;
+  let lag = 0;
+  let lagsEvaluated = 0;
+  let previous = correlation(start - 1);
+  let current = correlation(start);
+  for (let step = start; step <= end; step++) {
+    lagsEvaluated++;
+    const next = correlation(step + 1);
+    if (current > peak && current >= previous && current >= next) {
+      peak = current;
+      lag = step / rate;
+    }
+    previous = current;
+    current = next;
+  }
+  return { peak, lag, lagsEvaluated };
+}
+
+// Cross-correlation uses the 1–50 Hz RMS envelope, with full-window normalization at every lag.
+export function windowCrossCorr(
+  x: Pcm,
+  sr: number,
+  { windowSec = THRESHOLDS.repetition.windowSec }: { windowSec?: number } = {},
+) {
+  const { envelope, rate } = repetitionEnvelope(
+    x,
+    sr,
+    THRESHOLDS.repetition.band,
+  );
+  const size = windowSamples(windowSec, rate);
+  const windows: Float64Array[] = [];
+  for (let i = 0; i + size <= envelope.length; i += size) {
+    const frame = Float64Array.from(envelope.subarray(i, i + size));
+    const dc = mean(frame);
+    for (let j = 0; j < size; j++) frame[j] -= dc;
+    const norm = Math.sqrt(
+      frame.reduce((sum, value) => sum + value * value, 0),
+    );
+    if (norm) for (let j = 0; j < size; j++) frame[j] /= norm;
+    windows.push(frame);
+  }
+  let peak = 0;
+  for (let a = 0; a < windows.length; a++) {
+    for (let b = a + 1; b < windows.length; b++) {
+      for (let lag = 1 - size; lag < size; lag++) {
+        let product = 0;
+        for (let i = Math.max(0, -lag); i < Math.min(size, size - lag); i++)
+          product += windows[a][i] * windows[b][i + lag];
+        peak = Math.max(peak, Math.abs(product));
+      }
+    }
+  }
+  return windows.length >= 2 ? Math.min(1, peak) : NaN;
+}
+
+export function lappingDepth(x: Pcm, sr: number) {
+  const { envelope, rate } = rmsEnvelope(
+    bandPass(x, sr, THRESHOLDS.lapping.carrierBand),
+    sr,
+    40,
+  );
+  if (envelope.length < rate * THRESHOLDS.lapping.minDurationSec) return NaN;
+  const dc = mean(envelope);
+  if (!dc) return 0;
+  const segment = Math.min(envelope.length, Math.round(8 * rate));
+  const psd = welchPsd(
+    envelope.map((value) => value - dc),
+    rate,
+    { segment },
+  );
+  const [lo, hi] = THRESHOLDS.lapping.modulationBand;
+  let peakBin = 0;
+  for (let i = 1; i + 1 < psd.psd.length; i++) {
+    if (
+      psd.frequencies[i] >= lo &&
+      psd.frequencies[i] <= hi &&
+      psd.psd[i] > psd.psd[peakBin] &&
+      psd.psd[i] >= psd.psd[i - 1] &&
+      psd.psd[i] >= psd.psd[i + 1]
+    )
+      peakBin = i;
+  }
+  if (!peakBin) return 0;
+  // Integrate the Hann main lobe around the strongest modulation frequency.
+  const peakHz = psd.frequencies[peakBin];
+  const halfWidth = (2 * rate) / segment;
+  const modulation = Math.min(
+    1,
+    Math.sqrt(2 * bandEnergy(psd, peakHz - halfWidth, peakHz + halfWidth)) / dc,
+  );
+  return 20 * Math.log10((1 + modulation) / (1 - modulation));
+}
+
+function meanSquare(x: Pcm) {
+  let sum = 0;
+  for (const sample of x) sum += sample ** 2;
+  return sum / x.length;
+}
+
+export function distanceCheck(near: Pcm, far: Pcm, sr: number) {
+  const energyDeltaDb = 10 * Math.log10(meanSquare(far) / meanSquare(near));
+  const centroidDown =
+    mean(shortTimeCentroid(far, sr)) < mean(shortTimeCentroid(near, sr));
+  const eventRateDown =
+    eventRate(detectEvents(far, sr).times, far.length / sr) <
+    eventRate(detectEvents(near, sr).times, near.length / sr);
+  const [lo, hi] = THRESHOLDS.distance.deltaDb;
+  return {
+    energyDeltaDb,
+    centroidDown,
+    eventRateDown,
+    pass:
+      energyDeltaDb >= lo &&
+      energyDeltaDb <= hi &&
+      centroidDown &&
+      eventRateDown,
+  };
+}
+
+export async function mp3Check(
+  pcm: Pcm,
+  sr: number,
+  encode: (pcm: Pcm) => Pcm | Promise<Pcm>,
+) {
+  if (!pcm.length) throw new RangeError("MP3 comparison requires nonempty PCM");
+  // Measure the original before encoding, and hand the encoder a copy it may mutate.
+  const originalCrest = THRESHOLDS.crest.windowsSec.map(
+    (windowSec) => crestFactorDb(pcm, sr, { windowSec }).median,
+  );
+  const before = detectEvents(pcm, sr).times.length;
+  const decoded = await encode(pcm.slice());
+  if (!decoded.length)
+    throw new RangeError("MP3 comparison requires nonempty PCM");
+  const crestDeltaDb = Math.max(
+    ...THRESHOLDS.crest.windowsSec.map((windowSec, i) =>
+      Math.abs(
+        crestFactorDb(decoded, sr, { windowSec }).median - originalCrest[i],
+      ),
+    ),
+  );
+  const after = detectEvents(decoded, sr).times.length;
+  const relativeCountError = Math.abs(after - before) / Math.max(1, before);
+  return {
+    crestDeltaDb,
+    relativeCountError,
+    pass:
+      crestDeltaDb <= THRESHOLDS.mp3.crestDb &&
+      relativeCountError <= THRESHOLDS.mp3.relativeCountError,
+  };
+}
+
+export function lifecycleTrend(x: Pcm, sr: number) {
+  const { segmentSec, relativeTolerance, eventTolerance } =
+    THRESHOLDS.lifecycle;
+  const size = windowSamples(segmentSec, sr);
+  const count = Math.max(1, Math.ceil(x.length / size));
+  const width = Math.ceil(x.length / count);
+  const events = detectEvents(x, sr).times;
+  const eventRates: number[] = [];
+  const centroids: number[] = [];
+  let event = 0;
+  for (let start = 0; start < x.length; start += width) {
+    const frame = x.subarray(start, start + width);
+    const end = (start + frame.length) / sr;
+    const previous = event;
+    while (event < events.length && events[event] < end) event++;
+    eventRates.push(((event - previous) * sr) / frame.length);
+    centroids.push(mean(shortTimeCentroid(frame, sr)));
+  }
+  const nonIncreasing = (values: number[], absolute: number) =>
+    values.length >= 2 &&
+    values.every(
+      (value, i) =>
+        i === 0 || value <= values[i - 1] * (1 + relativeTolerance) + absolute,
+    );
+  const eventRateNonIncreasing = nonIncreasing(
+    eventRates,
+    width ? (eventTolerance * sr) / width : 0,
+  );
+  const centroidNonIncreasing = nonIncreasing(centroids, 0);
+  return {
+    eventRates,
+    centroids,
+    eventRateNonIncreasing,
+    centroidNonIncreasing,
+    pass: eventRateNonIncreasing && centroidNonIncreasing,
+  };
+}
+
+export function doorCheck(closed: Pcm, open: Pcm, sr: number) {
+  const closedPsd = welchPsd(closed, sr);
+  const { highHz, dropDb, bodyBand, prominenceDb } = THRESHOLDS.door;
+  const openEnergy = bandEnergy(welchPsd(open, sr), highHz, Infinity);
+  const highDeltaDb =
+    10 * Math.log10(bandEnergy(closedPsd, highHz, Infinity) / openEnergy);
+  const { psd, frequencies, binHz } = closedPsd;
+  const radius = Math.max(
+    2,
+    Math.round(THRESHOLDS.door.prominenceRadiusHz / binHz),
+  );
+  const bodyResonancesHz: number[] = [];
+  for (let i = 2 * radius; i + 2 * radius < psd.length; i++) {
+    if (frequencies[i] < bodyBand[0] || frequencies[i] > bodyBand[1]) continue;
+    const center = psd.subarray(i - radius, i + radius + 1);
+    if (
+      center.some(
+        (power, j) => power > psd[i] || (power === psd[i] && j < radius),
+      )
+    )
+      continue;
+    const side =
+      (mean(psd.subarray(i - 2 * radius, i - radius)) +
+        mean(psd.subarray(i + radius + 1, i + 2 * radius + 1))) /
+      2;
+    if (10 * Math.log10(mean(center) / side) >= prominenceDb)
+      bodyResonancesHz.push(frequencies[i]);
+  }
+  return {
+    highDeltaDb,
+    bodyResonancesHz,
+    pass: highDeltaDb <= -dropDb && bodyResonancesHz.length > 0,
+  };
+}
+
+export function sanity(x: Pcm | Stereo, sr: number) {
+  const channels = "left" in x ? [x.left, x.right] : [x];
+  let dc = 0;
+  let nonFinite = 0;
+  let longest = 0;
+  for (const channel of channels) {
+    let sum = 0;
+    let run = 0;
+    for (const sample of channel) {
+      if (Number.isFinite(sample)) sum += sample;
+      else nonFinite++;
+      run = sample === 0 ? run + 1 : 0;
+      longest = Math.max(longest, run);
+    }
+    dc = Math.max(dc, Math.abs(sum / channel.length));
+  }
+  const longestSilenceSec = longest / sr;
+  return {
+    dc,
+    nonFinite,
+    longestSilenceSec,
+    pass:
+      nonFinite === 0 &&
+      dc < THRESHOLDS.sanity.dc &&
+      longestSilenceSec <= THRESHOLDS.sanity.silenceSec,
+  };
+}
+
+type Row = {
+  check: string;
+  value: unknown;
+  expected: string | null;
+  pass: boolean | null;
+};
+
+function measure(pcm: Pcm | Stereo, sr: number, archetype?: Archetype): Row[] {
+  const x = "left" in pcm ? toMono(pcm.left, pcm.right) : pcm;
+  const rows: Row[] = [];
+  function add(
+    check: string,
+    value: unknown,
+    expected: string | null = null,
+    pass: boolean | null = null,
+  ) {
+    rows.push({ check, value, expected, pass });
+  }
+  function range(check: string, value: number, bounds?: Band) {
+    if (bounds)
+      add(
+        check,
+        value,
+        `${bounds[0]} to ${bounds[1]}`,
+        value >= bounds[0] && value <= bounds[1],
+      );
+    else add(check, value);
+  }
+
+  const signalSanity = sanity(pcm, sr);
+  const { dc, silenceSec } = THRESHOLDS.sanity;
+  add(
+    "Sanity",
+    signalSanity,
+    archetype ? `|DC| < ${dc}, no NaN/Inf, silence ≤ ${silenceSec} s` : null,
+    archetype ? signalSanity.pass : null,
+  );
+  if (signalSanity.nonFinite || !x.length) return rows;
+
+  const psd = welchPsd(x, sr);
+  range(
+    "30–400 Hz tilt (dB/oct)",
+    tilt(psd, ...THRESHOLDS.tilt.lowBand),
+    archetype === "wood" ? THRESHOLDS.tilt.wood : undefined,
+  );
+  add("400–4000 Hz tilt (dB/oct)", tilt(psd, ...THRESHOLDS.tilt.highBand));
+  add(
+    "Roar band contrast (dB)",
+    10 *
+      Math.log10(
+        bandEnergy(psd, ...THRESHOLDS.roar.lowBand) /
+          bandEnergy(psd, ...THRESHOLDS.roar.highBand),
+      ),
+  );
+  add("Mean short-time centroid (Hz)", mean(shortTimeCentroid(x, sr)));
+  for (const windowSec of THRESHOLDS.crest.windowsSec) {
+    const bounds =
+      archetype && archetype !== "stove"
+        ? THRESHOLDS.crest[archetype]
+        : undefined;
+    range(
+      `Median crest (${windowSec} s, dB)`,
+      crestFactorDb(x, sr, { windowSec }).median,
+      bounds,
+    );
+  }
+
+  const events = detectEvents(x, sr);
+  const duration = x.length / sr;
+  add("Event rate (Hz)", eventRate(events.times, duration));
+  const amplitude = amplitudeSlope(events.amplitudes);
+  if (archetype === "wood") {
+    const { slope, minDecades } = THRESHOLDS.amplitude;
+    add(
+      "Amplitude distribution",
+      amplitude,
+      `PDF slope ${slope[0]} to ${slope[1]}, ≥ ${minDecades} decades, upper truncation`,
+      !amplitude.insufficient &&
+        amplitude.slope >= slope[0] &&
+        amplitude.slope <= slope[1] &&
+        amplitude.topTruncation,
+    );
+  } else add("Amplitude distribution", amplitude);
+  const fano = fanoFactor(events.times, { duration });
+  if (archetype === "wood")
+    add(
+      "Fano factor",
+      fano,
+      `> ${THRESHOLDS.fano.wood}`,
+      fano > THRESHOLDS.fano.wood,
+    );
+  else if (archetype === "electric")
+    add(
+      "Fano factor",
+      fano,
+      `< ${THRESHOLDS.fano.electric}`,
+      fano < THRESHOLDS.fano.electric,
+    );
+  else add("Fano factor", fano);
+
+  const repeat = envelopeAutocorr(x, sr);
+  const cross = windowCrossCorr(x, sr);
+  const { peak, windowSec, cross: maxCross } = THRESHOLDS.repetition;
+  add(
+    "Envelope autocorrelation",
+    repeat,
+    archetype ? `peak ≤ ${peak}` : null,
+    // A clip too short for any lag is ungraded (n/a), not a pass.
+    archetype && repeat.lagsEvaluated > 0 ? repeat.peak <= peak : null,
+  );
+  add(
+    `Envelope cross-correlation (${windowSec} s)`,
+    cross,
+    archetype ? `< ${maxCross}` : null,
+    archetype && Number.isFinite(cross) ? cross < maxCross : null,
+  );
+  const depth = lappingDepth(x, sr);
+  const depthDb = THRESHOLDS.lapping.depthDb;
+  add(
+    "Lapping depth (dB)",
+    depth,
+    archetype === "wood" ? `≥ ${depthDb}` : null,
+    archetype === "wood" ? depth >= depthDb : null,
+  );
+  return rows;
+}
+
+export function runArchetypeChecks(
+  pcm: Pcm | Stereo,
+  sr: number,
+  archetype: Archetype,
+): Row[] {
+  return measure(pcm, sr, archetype);
+}
+
+export function formatTable(rows: readonly Row[]): string {
+  const display = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? value.toFixed(3)
+      : typeof value === "object"
+        ? JSON.stringify(value)
+        : String(value);
+  const cells = [
+    ["Check", "Value", "Expected", "Result"],
+    ...rows.map(({ check, value, expected, pass }) => [
+      check,
+      display(value),
+      expected ?? "",
+      pass === null ? (expected === null ? "" : "n/a") : pass ? "PASS" : "FAIL",
+    ]),
+  ];
+  const widths = cells[0].map((_, i) =>
+    cells.reduce((width, row) => Math.max(width, row[i].length), 0),
+  );
+  return cells
+    .map((row) =>
+      row
+        .map((cell, i) => cell.padEnd(widths[i]))
+        .join("  ")
+        .trimEnd(),
+    )
+    .join("\n");
+}
+
+export function readWav(bytes: Uint8Array | ArrayBuffer) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const tag = (offset: number) =>
+    String.fromCharCode(...data.subarray(offset, offset + 4));
+  const invalid = () => new Error("Invalid or truncated RIFF/WAVE file");
+  if (data.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE")
+    throw invalid();
+  const end = view.getUint32(4, true) + 8;
+  if (end > data.length || end < 12) throw invalid();
+  let fmt = -1;
+  let start = -1;
+  let length = 0;
+  let formatLength = 0;
+  for (let offset = 12; offset + 8 <= end; ) {
+    const size = view.getUint32(offset + 4, true);
+    const payload = offset + 8;
+    if (payload + size > end) throw invalid();
+    if (tag(offset) === "fmt ") {
+      fmt = payload;
+      formatLength = size;
+    } else if (tag(offset) === "data") {
+      start = payload;
+      length = size;
+    }
+    offset = payload + size + (size % 2);
+  }
+  if (fmt < 0 || start < 0 || formatLength < 16) throw invalid();
+  let format = view.getUint16(fmt, true);
+  const channels = view.getUint16(fmt + 2, true);
+  const sampleRate = view.getUint32(fmt + 4, true);
+  const align = view.getUint16(fmt + 12, true);
+  const bits = view.getUint16(fmt + 14, true);
+  if (
+    format === 0xfffe &&
+    formatLength >= 40 &&
+    view.getUint16(fmt + 16, true) >= 22
+  ) {
+    const guidTail = [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+    if (guidTail.every((byte, i) => data[fmt + 26 + i] === byte))
+      format = view.getUint16(fmt + 24, true);
+  }
+  if (
+    !(
+      (format === 1 && [16, 24, 32].includes(bits)) ||
+      (format === 3 && bits === 32)
+    ) ||
+    (channels !== 1 && channels !== 2)
+  )
+    throw new Error("Unsupported WAV encoding or channel count");
+  const stride = bits / 8;
+  if (!sampleRate || align !== channels * stride || length % align)
+    throw invalid();
+
+  function sample(offset: number) {
+    if (format === 3) return view.getFloat32(offset, true);
+    if (bits === 16) return view.getInt16(offset, true) / 2 ** 15;
+    if (bits === 32) return view.getInt32(offset, true) / 2 ** 31;
+    const raw = view.getUint16(offset, true) | (view.getInt8(offset + 2) << 16);
+    return raw / 2 ** 23;
+  }
+
+  const left = new Float64Array(length / align);
+  const right = channels === 2 ? new Float64Array(left.length) : undefined;
+  for (let i = 0; i < left.length; i++) {
+    left[i] = sample(start + i * align);
+    if (right) right[i] = sample(start + i * align + stride);
+  }
+  return { sampleRate, left, right, pcm: right ? toMono(left, right) : left };
+}
+
+if (import.meta.main) {
+  try {
+    const [path, ...args] = Bun.argv.slice(2);
+    if (!path || path.startsWith("--"))
+      throw new Error(
+        "Usage: bun tools/fire-metrics.ts <file.wav> [--json] [--archetype wood|gas|electric|embers|stove]",
+      );
+    let json = false;
+    let archetype: Archetype | undefined;
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--json") json = true;
+      else if (args[i] === "--archetype") {
+        const name = args[++i];
+        archetype = ARCHETYPES.find((candidate) => candidate === name);
+        if (!archetype)
+          throw new Error(`Invalid archetype: ${name ?? "(missing)"}`);
+      } else throw new Error(`Unknown option: ${args[i]}`);
+    }
+    const { sampleRate, left, right } = readWav(
+      await Bun.file(path).arrayBuffer(),
+    );
+    const rows = measure(right ? { left, right } : left, sampleRate, archetype);
+    console.log(json ? JSON.stringify(rows, null, 2) : formatTable(rows));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

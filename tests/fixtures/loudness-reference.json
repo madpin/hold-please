@@ -1,0 +1,59 @@
+{
+  "_meta": {
+    "sampleRate": 48000,
+    "block": 128,
+    "seconds": 30,
+    "measure": "median of 3 s sliding means of BS.1770 400 ms short-term LUFS, first 3 s skipped; sample peak over the whole render",
+    "tool": "tools/make-loudness-reference.ts"
+  },
+  "presets": {
+    "drizzle-leaves": {
+      "lufs": -19.86,
+      "peakDbfs": -10.63
+    },
+    "tin-roof-night": {
+      "lufs": -15.4,
+      "peakDbfs": -5.62
+    },
+    "window-storm": {
+      "lufs": -20.49,
+      "peakDbfs": -8.03
+    },
+    "distant-thunderstorm": {
+      "lufs": -22.57,
+      "peakDbfs": -3.52
+    },
+    "tent-downpour": {
+      "lufs": -20.11,
+      "peakDbfs": -7.72
+    },
+    "car-rain": {
+      "lufs": -21.23,
+      "peakDbfs": -9.59
+    },
+    "forest-after-rain": {
+      "lufs": -20.71,
+      "peakDbfs": -9.28
+    },
+    "city-street-night": {
+      "lufs": -17.46,
+      "peakDbfs": -7.41
+    },
+    "porch-summer-storm": {
+      "lufs": -19.87,
+      "peakDbfs": -8.1
+    }
+  },
+  "summary": {
+    "lufs": {
+      "min": -22.57,
+      "median": -20.11,
+      "max": -15.4
+    },
+    "peakDbfs": {
+      "min": -10.63,
+      "median": -8.03,
+      "max": -3.52
+    }
+  }
+}

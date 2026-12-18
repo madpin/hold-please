@@ -1,0 +1,11 @@
+{
+  "v": 0,
+  "name": "Old defaults",
+  "seed": 42,
+  "rain": {
+    "intensity": 0.3
+  },
+  "surfaces": {
+    "water": 0.7
+  }
+}
