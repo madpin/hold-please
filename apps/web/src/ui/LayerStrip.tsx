@@ -146,12 +146,11 @@ export function LayerStrip({ tabs }: { tabs: TabDef[] }) {
     if (!undo) return;
     setUndo(null);
     const state = player.getState();
-    if (
-      !fireAvailable(state) ||
-      state.scene !== undo.scene ||
-      state.layers[undo.type]
-    )
+    if (!fireAvailable(state) || state.layers[undo.type]) return;
+    if (state.scene !== undo.scene) {
+      player.setState({ notice: "Can't undo after the mix changed" });
       return;
+    }
     player.setState({
       layers: { ...state.layers, [undo.type]: undo.layer },
       preset: "",
