@@ -102,7 +102,7 @@ vec3 surround(vec2 p) {
     const vec2 hinge=vec2(-.261,.029);
     float angle=door*1.48;
     float width=.480*(cos(angle)-.36*sin(angle));
-    float projected=(p.x-hinge.x)/(abs(width)<.002?.002:width);
+    float projected=(p.x-hinge.x)/(abs(width)<.002?(width<0.?-.002:.002):width);
     float across=clamp(projected,0.,1.);
     float lift=sin(angle)*across;
     vec2 leaf=vec2((projected-.5)*.48,(p.y-hinge.y+.032*lift)/(1.+.18*lift));
