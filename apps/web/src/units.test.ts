@@ -66,6 +66,25 @@ test("range readout", () => {
   expect(formatKm(2.44)).toBe("2.4");
   expect(formatKm(11.6)).toBe("12");
   expect(thunderRangeText(3, 3.2)).toBe(
-    "90% of strikes between 0.14 and 40 km · median 3 km",
+    "90% of strikes between 0.14 and 40 km · centre 3 km",
+  );
+});
+
+test("a no-op drag of a clamped range slider keeps the scene values", () => {
+  const [near, far] = thunderRangePositions(3, 3.2);
+  expect(thunderFromPositions(near, far, { distance: 3, spread: 3.2 })).toEqual(
+    {
+      distance: 3,
+      spread: 3.2,
+    },
+  );
+  const moved = thunderFromPositions(near + 50, far, {
+    distance: 3,
+    spread: 3.2,
+  });
+  const trueFar = thunderRangeKm(3, 3.2, false).farKm;
+  expect(moved.distance).toBeCloseTo(
+    Math.sqrt(positionToKm(near + 50) * trueFar),
+    6,
   );
 });

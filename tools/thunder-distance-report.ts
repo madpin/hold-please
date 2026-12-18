@@ -171,6 +171,8 @@ const rows = [
 ];
 for (const [i, s] of strikes.entries()) {
   const onset = s.flash + s.delay;
+  // Thunder that arrives after the render ends is not in the audio: no row.
+  if (onset >= seconds - 1) continue;
   const next = strikes[i + 1]
     ? strikes[i + 1].flash + strikes[i + 1].delay
     : 1e9;
@@ -199,12 +201,6 @@ writeFileSync(join(outDir, `${name}.strikes.csv`), `${rows.join("\n")}\n`);
     top = 18;
   const hop = Math.max(1, Math.floor((frames - size) / (cols - 1)));
   const img = new Bitmap(left0 + cols + 10, top + h + 24);
-  img.text(
-    4,
-    4,
-    `${name} ${opt.sec}s spread ${opt.spread} rate ${opt.rate}`,
-    1,
-  );
   const re = new Float64Array(size),
     im = new Float64Array(size);
   const f0 = 20,

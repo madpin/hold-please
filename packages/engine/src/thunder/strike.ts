@@ -44,6 +44,8 @@ const FOLD_SPAN = log2(FAR_M / NEAR_M);
 // A wide spread pushes some strikes past the limits. Folding them back keeps
 // the mix of distances instead of piling every excess strike onto 100 m or 40 km.
 function foldDistance(meters: number) {
+  if (!(meters > 0)) return NEAR_M;
+  if (meters === Infinity) return FAR_M;
   if (meters >= NEAR_M && meters <= FAR_M) return meters;
   const x = Math.abs(log2(meters / NEAR_M)) % (2 * FOLD_SPAN);
   return NEAR_M * exp2(x > FOLD_SPAN ? 2 * FOLD_SPAN - x : x);

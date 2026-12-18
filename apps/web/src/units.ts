@@ -56,9 +56,25 @@ export function thunderRangePositions(centreKm: number, spread: number) {
   return [kmToPosition(nearKm), kmToPosition(farKm)] as [number, number];
 }
 
-/** Scene values for handles dragged to these positions. */
-export function thunderFromPositions(near: number, far: number) {
-  return thunderParamsFromRange(positionToKm(near), positionToKm(far));
+/**
+ * Scene values for handles dragged to these positions. With the current values, a handle
+ * left where it was keeps its true (possibly beyond 0.1 to 40 km) end, so a no-op drag changes nothing.
+ */
+export function thunderFromPositions(
+  near: number,
+  far: number,
+  current?: { distance: number; spread: number },
+) {
+  if (!current)
+    return thunderParamsFromRange(positionToKm(near), positionToKm(far));
+  const [p0, p1] = thunderRangePositions(current.distance, current.spread);
+  if (near === p0 && far === p1) return current;
+  const true_ = thunderRangeKm(current.distance, current.spread, false);
+  return thunderParamsFromRange(
+    near === p0 ? true_.nearKm : positionToKm(near),
+    far === p1 ? true_.farKm : positionToKm(far),
+    false,
+  );
 }
 
 export function formatKm(km: number) {
@@ -68,5 +84,5 @@ export function formatKm(km: number) {
 
 export function thunderRangeText(centreKm: number, spread: number) {
   const { nearKm, farKm } = thunderRangeKm(centreKm, spread);
-  return `90% of strikes between ${formatKm(nearKm)} and ${formatKm(farKm)} km · median ${formatKm(centreKm)} km`;
+  return `90% of strikes between ${formatKm(nearKm)} and ${formatKm(farKm)} km · centre ${formatKm(centreKm)} km`;
 }

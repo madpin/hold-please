@@ -41,7 +41,10 @@ export function ThunderRange({
         minStepsBetweenThumbs={RANGE_MIN_GAP}
         value={positions}
         onValueChange={([near, far]) => {
-          const next = thunderFromPositions(near, far);
+          const next = thunderFromPositions(near, far, {
+            distance,
+            spread,
+          });
           onChange(next.distance, next.spread);
         }}
         onDoubleClick={() =>

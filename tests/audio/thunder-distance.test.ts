@@ -54,9 +54,13 @@ test("5th to 95th percentile of strike distance follows the spread range", () =>
       distM(rng.normal(), { spread }),
     ).sort((a, b) => a - b);
     const range = thunderRangeKm(3, spread);
-    expect(quantile(d, 0.05) / 1000 / range.nearKm).toBeCloseTo(1, 0);
-    expect(quantile(d, 0.95) / 1000 / range.farKm).toBeCloseTo(1, 0);
-    expect(quantile(d, 0.5) / 3000).toBeCloseTo(1, 0);
+    expect(Math.abs(quantile(d, 0.05) / 1000 / range.nearKm - 1)).toBeLessThan(
+      0.1,
+    );
+    expect(Math.abs(quantile(d, 0.95) / 1000 / range.farKm - 1)).toBeLessThan(
+      0.1,
+    );
+    expect(Math.abs(quantile(d, 0.5) / 3000 - 1)).toBeLessThan(0.1);
   }
 });
 test("spread 0 keeps 90% of strikes within a 2.3x band around the median", () => {
@@ -64,7 +68,9 @@ test("spread 0 keeps 90% of strikes within a 2.3x band around the median", () =>
   const d = Array.from({ length: 3000 }, () =>
     distM(rng.normal(), { spread: 0 }),
   ).sort((a, b) => a - b);
-  expect(quantile(d, 0.95) / quantile(d, 0.05)).toBeLessThan(2.3);
+  expect(quantile(d, 0.95) / quantile(d, 0.05)).toBeLessThan(
+    1.1 * MIN_RANGE_RATIO,
+  );
   expect(quantile(d, 0.95) / quantile(d, 0.05)).toBeGreaterThan(
     0.9 * MIN_RANGE_RATIO,
   );
@@ -161,8 +167,21 @@ test("the scene clamps spread to 0 to 3.2 and the range helpers round trip", () 
     thunderParamsFromRange(1, 10).distance,
   );
   expect(thunderParamsFromRange(1, 1.0001).spread).toBe(0);
+  const same = thunderParamsFromRange(100, 100);
+  expect(same.distance).toBe(40);
+  expect(same.spread).toBe(0);
+  expect(thunderParamsFromRange(0.001, 0.002).distance).toBe(0.1);
   expect(thunderParamsFromRange(0.001, 1e6).spread).toBeGreaterThan(3);
   expect(thunderParamsFromRange(0.001, 1e6).spread).toBeLessThanOrEqual(3.2);
+});
+test("a zero, negative or infinite strike distance still resolves to a finite distance", () => {
+  for (const tdist of [0, -1, Infinity, NaN]) {
+    const d = distM(1, {}, tdist);
+    expect(Number.isFinite(d)).toBe(true);
+    expect(d).toBeGreaterThanOrEqual(100);
+    expect(d).toBeLessThanOrEqual(40000);
+  }
+  expect(distM(0, {}, 0)).toBe(100);
 });
 test("a wide-spread storm emits strikes both under 1 km and over 8 km", () => {
   const rate = 24000;
