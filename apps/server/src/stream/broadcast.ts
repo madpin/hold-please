@@ -1,9 +1,10 @@
 // Shared audio broadcast clocks, subscriber queues, and render admission.
 
-import type { Scene } from "@hold-please/scene";
+import type { AnyScene } from "@hold-please/scene";
 import type { TimelineCache } from "../director-timeline";
 import { OggOpusMuxer } from "../ogg";
 import { createLimiter } from "../rate-limit";
+import { sceneCost } from "./mix";
 import {
   createOpusEncoder,
   type OpusEncoder,
@@ -41,7 +42,7 @@ const ALEXA_LISTENERS = 40;
 type Subscription = {
   alexa?: boolean;
   id: string;
-  scene: Scene;
+  scene: AnyScene;
   seed: number;
   t: number;
   ip: string;
@@ -355,6 +356,8 @@ export class BroadcastLimit extends Error {
 
 type RegistryOptions = {
   maxRenders: number;
+  // Cost budget for active broadcasts; defaults to maxRenders (a rain stream is 1 unit).
+  maxRenderUnits?: number;
   maxListeners: number;
   clock?: Clock;
   renderer?: typeof createRenderer;
@@ -368,6 +371,7 @@ export class BroadcastRegistry {
   private seedLimit: ReturnType<typeof createLimiter>;
   private clock: Clock;
   private stopped = false;
+  private units = 0;
 
   constructor(private options: RegistryOptions) {
     this.clock = options.clock ?? clock;
@@ -376,6 +380,10 @@ export class BroadcastRegistry {
 
   get renders() {
     return this.broadcasts.size;
+  }
+
+  get renderUnits() {
+    return this.units;
   }
 
   get listeners() {
@@ -397,7 +405,9 @@ export class BroadcastRegistry {
     const key = `${id}:${seed}`;
     let broadcast = this.broadcasts.get(key);
     const creating = broadcast === undefined;
-    if (this.stopped || (!broadcast && this.renders >= this.options.maxRenders))
+    const cost = broadcast ? 0 : sceneCost(scene);
+    const limit = this.options.maxRenderUnits ?? this.options.maxRenders;
+    if (this.stopped || (!broadcast && this.units + cost > limit + 1e-9))
       throw new BroadcastLimit(
         503,
         "at_capacity",
@@ -442,10 +452,12 @@ export class BroadcastRegistry {
         this.clock,
         () => {
           this.broadcasts.delete(key);
+          this.units = Math.max(0, this.units - cost);
         },
         this.options.opusEncoder ?? createOpusEncoder,
       );
       this.broadcasts.set(key, broadcast);
+      this.units += cost;
     }
     // Reserve both slots before WASM initialization yields to another request.
     this.byIp.set(ip, count + 1);

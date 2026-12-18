@@ -216,11 +216,17 @@ test("a fire layer rejected with the flag off stores nothing", async () => {
   expect(db.query("SELECT count(*) FROM scenes").values()).toEqual([[0]]);
 });
 
-test("v2 rows read as missing for streams and Alexa instead of failing", async () => {
+test("flag off: a stored fire scene reads as an unknown id on streams", async () => {
   const app = build(true);
   const { id } = (await (await save(app, fireMix())).json()) as { id: string };
-  const response = await app.request(`/stream/${id}.mp3`);
-  expect(response.status).toBe(404);
+  const off = build(false);
+  for (const path of [`/stream/${id}.mp3`, `/stream/${id}?f=opus`]) {
+    const response = await off.request(path);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: { code: "not_found", message: "Scene not found" },
+    });
+  }
   const store = createSceneStore(db, Date.now);
   expect(store.load(id)).not.toBeNull();
   expect(store.loadV1(id)).toBeNull();
