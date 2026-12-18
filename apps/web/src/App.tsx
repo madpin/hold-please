@@ -1,12 +1,16 @@
 // Rain player, synchronized backdrop and global keyboard transport.
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { clock, previewStrike, toggle, visual } from "./audio/EngineHost";
+import { connectedNotice } from "./net/oauth";
+import { llm } from "./state/llm";
 import { player, prefer } from "./state/store";
 import { GlassPanel } from "./ui/GlassPanel";
 import { Icon } from "./ui/Icon";
+import connection from "./ui/Llm.module.css";
 import { Onboarding } from "./ui/Onboarding";
 import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
+import { Toast } from "./ui/Toast";
 import { fromScene } from "./visuals/params";
 
 const Stage = lazy(() =>
@@ -14,6 +18,19 @@ const Stage = lazy(() =>
 );
 export function App() {
   const { scene, begun, notice, streamNotice, prefs, preset } = player();
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    void llm.getState().refresh();
+    try {
+      if (sessionStorage.getItem(connectedNotice)) {
+        sessionStorage.removeItem(connectedNotice);
+        player.setState({ begun: true, tab: "Advanced" });
+        setConnected(true);
+        const timer = window.setTimeout(() => setConnected(false), 5500);
+        return () => clearTimeout(timer);
+      }
+    } catch {}
+  }, []);
   const params = useMemo(() => fromScene(scene), [scene]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -63,6 +80,11 @@ export function App() {
         />
       </Suspense>
       <div className={s.shade} />
+      {connected && (
+        <div className={connection.notice}>
+          <Toast message="OpenRouter connected" />
+        </div>
+      )}
       <Onboarding begun={begun} />
       {begun && (
         <>

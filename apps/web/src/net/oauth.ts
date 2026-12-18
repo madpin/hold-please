@@ -32,7 +32,7 @@ export async function authorization(
     state = randomToken();
   const url = new URL("https://openrouter.ai/auth");
   url.search = new URLSearchParams({
-    callback_url: origin + "/llm/callback",
+    callback_url: `${origin}/llm/callback`,
     code_challenge: await challenge(verifier),
     code_challenge_method: "S256",
     state,
@@ -44,7 +44,7 @@ export async function authorization(
 export function consume(storage: Storage, origin: string) {
   const raw = storage.getItem(sessionKey);
   storage.removeItem(sessionKey);
-  let data;
+  let data: { path?: unknown; verifier?: unknown; state?: unknown } | undefined;
   try {
     data = JSON.parse(raw ?? "null");
   } catch {}
@@ -85,7 +85,7 @@ export async function finishCallback(
 export function connectionError(e: unknown, exchange = false) {
   if (e instanceof ApiError) {
     if (e.code === "blocked_url")
-      return "That address isn’t allowed. " + e.message;
+      return `That address isn’t allowed. ${e.message}`;
     if (e.status === 400)
       return exchange
         ? "This connection code is invalid or has expired. Try connecting again."
