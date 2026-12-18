@@ -14,6 +14,10 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
   useEffect(() => {
     initial.current = fire;
   }, [fire]);
+  const windowRain = useRef(rain);
+  useEffect(() => {
+    windowRain.current = rain;
+  }, [rain]);
   const { seed, clock, reducedMotion } = fire;
   useEffect(() => {
     if (!node.current) return;
@@ -23,6 +27,7 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
       clock,
       reducedMotion,
     });
+    api.setWindow(windowRain.current ?? null);
     scene.current = api;
     if (fireRef) fireRef.current = api;
     const observer = new ResizeObserver(api.resize);

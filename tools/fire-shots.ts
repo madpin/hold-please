@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
@@ -56,15 +56,20 @@ async function until<T>(probe: () => Promise<T | undefined>) {
   }
   throw Error("Timed out waiting for browser or server");
 }
+const webRoot = resolve(import.meta.dir, "../apps/web");
 const available = async () =>
-  (await fetch(url).catch(() => null))?.ok || undefined;
+  (await fetch(url, { signal: AbortSignal.timeout(2000) }).catch(() => null))
+    ?.ok || undefined;
 try {
   if (!(await available())) {
     if (values.url) throw Error("Supplied Vite server unavailable");
     server = Bun.spawn(
       [
         process.execPath,
-        "node_modules/vite/bin/vite.js",
+        join(
+          dirname(Bun.resolveSync("vite/package.json", webRoot)),
+          "bin/vite.js",
+        ),
         "--host",
         url.hostname,
         "--port",
@@ -72,7 +77,7 @@ try {
         "--strictPort",
       ],
       {
-        cwd: resolve(import.meta.dir, "../apps/web"),
+        cwd: webRoot,
         stdout: "ignore",
         stderr: "inherit",
       },
@@ -102,7 +107,9 @@ try {
       ).split("\n")[0] || undefined,
   );
   const pages = (await (
-    await fetch(`http://127.0.0.1:${port}/json/list`)
+    await fetch(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(2000),
+    })
   ).json()) as { type: string; webSocketDebuggerUrl: string }[];
   const page = pages.find((p) => p.type === "page");
   if (!page) throw Error("Chrome did not create a page");
