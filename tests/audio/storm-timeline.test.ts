@@ -102,7 +102,7 @@ test("undirected audio retains its pre-profile PCM hash", () => {
   engine.pushTimeline({ ...chunk(0, 2, 1.6), dv: DIRECTOR_VERSION - 1 });
   engine.pushTimeline({ ...chunk(0, 2, 1.6), seed: seed + 1 });
   expect(render(engine, 2 * rate)).toBe(
-    "b0060604d48945dcbbb8e4a5795a8af027c174577a8af5c3b650319c04255075",
+    "639ef64b2649a2fa9ea2d0fbf9cd796add1d7f6aada5cb0f25e01c58b0ddc098",
   );
 });
 

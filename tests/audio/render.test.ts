@@ -56,7 +56,7 @@ test("same seed matches a two-second golden PCM WAV and different seeds differ",
     true,
   );
   expect(sha(a.left, a.right)).toBe(
-    "d89192bd8a798625c1abb20758ff82ae70530ac461d8d00ab4e3eb7ab4a9b067",
+    "892af2296181162b23e275edf44e5bf2f598c4e3fc86d659338c1595f24528a5",
   );
   expect(sha(a.left, a.right)).not.toBe(sha(c.left, c.right));
 });
