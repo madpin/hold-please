@@ -1,8 +1,12 @@
 // Wind noise, resonances, leaf rustle and gust envelopes.
 import type { GustCandidate, Scene } from "../../scene/src/index";
 import { Biquad } from "./dsp/biquad";
+import { exp2 } from "./dsp/math";
 import { Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
+
+const LOG2E = 1.4426950408889634;
+
 import type { EventRing } from "./events";
 
 type WindPatch = {
@@ -60,6 +64,8 @@ export class WindBus {
   private previousRustle = 0;
   private gateRate = 0;
   private gateStep = 0;
+  private gateLevel = 0;
+  private readonly gateAlpha: number;
   frequency = 120;
   q = 0.7;
   gust = 0;
@@ -78,6 +84,8 @@ export class WindBus {
     this.gate.configure(0, 0.045, 2);
     this.gainAlpha = 1 / (0.005 * rate + 1);
     this.nextCandidate = this.candidates.exponential(12 * rate);
+    // A 3 ms attack: the shot gate's instant jump was a broadband click, about 1.6 per second.
+    this.gateAlpha = 1 - exp2(-LOG2E / (0.003 * rate));
     this.air.configure("lowpass", rate, 1500);
     this.leaves.configure("highpass", rate, 2000);
   }
@@ -198,8 +206,11 @@ export class WindBus {
     const p = this.pink.next(w);
     const body = this.air.next(this.band.nextRampedBandpass(p));
     const howl = this.lowHowl.nextBandpass(p) + this.highHowl.nextBandpass(p);
-    const excitation = this.leaves.next(w) * this.gate.next(this.gateRate);
-    // Roll off the gated leaf noise toward Nyquist.
+    // A 3 ms attack on the gate (its instant jump was a broadband click), then a
+    // roll-off of the gated leaf noise toward Nyquist.
+    this.gateLevel +=
+      this.gateAlpha * (this.gate.next(this.gateRate) - this.gateLevel);
+    const excitation = this.leaves.next(w) * this.gateLevel;
     const rustle = 0.5 * (excitation + this.previousRustle);
     this.previousRustle = excitation;
     return (

@@ -8,6 +8,7 @@ import { Brown, Pink, ShotNoise, white } from "./dsp/noise";
 import { hash, Rng } from "./dsp/rng";
 import { defaultSpaces, EnvironmentChannel } from "./environment";
 import { EventRing } from "./events";
+import { AirTilt, FarField, octavesBeyond100, tiltCorner } from "./far-field";
 import {
   BED_TRIM,
   DIRECTED_HEADROOM,
@@ -96,6 +97,7 @@ class RainChannel {
     private readonly rate: number,
     private readonly bedRng: Rng,
     private readonly patterRng: Rng,
+    private readonly field: FarField,
   ) {
     this.lowCut.configure("highpass", rate, 120);
     this.highShelf.configure("highshelf", rate, 8000, undefined, -3);
@@ -151,9 +153,13 @@ class RainChannel {
       0.4 * this.band2.nextBandpass(excitation);
     this.bed = bed * bedGain;
     this.contact = grain * excitation;
-    return this.air.next(
-      this.bed + panBed + this.patterAir.next(grain * patter),
+    return this.field.next(
+      this.air.next(this.bed + panBed + this.patterAir.next(grain * patter)),
     );
+  }
+
+  updateFar(octaves: number, stereo: number): void {
+    this.field.block(octaves, stereo);
   }
 }
 
@@ -210,6 +216,12 @@ export class Engine {
   private readonly envSide: EnvironmentChannel;
   private readonly reverb: Reverb;
   private readonly solo: EngineOptions["solo"];
+  private readonly rich: boolean;
+  private readonly windAir = new Biquad();
+  private readonly windTilt = new AirTilt();
+  private readonly wetHigh = new Biquad();
+  private wetShaped = false;
+  private farTrim = 1;
   private listener: Scene["env"]["listener"] = "open";
   private space: Scene["env"]["space"] = "auto";
   private targetWet = 0.5;
@@ -310,12 +322,27 @@ export class Engine {
       sampleRate,
       new Rng(hash(seed, 1, 0)),
       new Rng(hash(seed, 2, 0)),
+      new FarField(
+        sampleRate,
+        new Rng(hash(seed, 21, 0)),
+        new Rng(hash(seed, 22, 0)),
+        quality === 2,
+        false,
+      ),
     );
     this.side = new RainChannel(
       sampleRate,
       new Rng(hash(seed, 1, 1)),
       new Rng(hash(seed, 2, 1)),
+      new FarField(
+        sampleRate,
+        new Rng(hash(seed, 21, 1)),
+        new Rng(hash(seed, 22, 1)),
+        quality === 2,
+        true,
+      ),
     );
+    this.rich = quality === 2;
     this.grains = new ShotNoise(new Rng(hash(seed, 2, 2)), sampleRate);
     this.slowAlpha = 1 - exp2(-BLOCK / (LN2 * sampleRate * COMPENSATION_SEC));
     this.wobbleAlpha = 1 - exp2(-BLOCK / (LN2 * sampleRate * WOBBLE_SEC));
@@ -439,7 +466,11 @@ export class Engine {
     // Diffuse reflections do not incur the direct bed's geometric distance loss.
     const geometricLoss = Math.sqrt(1 + 0.2 * pow(400, baseDistance));
     this.reflectionGain = Math.max(1, geometricLoss / REFERENCE_LOSS);
-    this.rainSend = 0.08 + 0.5 * baseDistance;
+    const octaves = octavesBeyond100(distance);
+    // Beyond 100 m the diffuse wash keeps falling instead of rising again.
+    this.farTrim =
+      octaves > 0 ? exp2(-1.4 * pow(octaves, 1.2) * 0.16609640474436813) : 1;
+    this.rainSend = (0.08 + 0.5 * baseDistance) * this.farTrim;
     this.thunderSend = approach(
       this.thunderSend,
       0.25 + 0.5 * this.thunderScene.thunder.roll,
@@ -515,13 +546,37 @@ export class Engine {
       this.mid.updateCutoff(cutoff);
       this.side.updateCutoff(cutoff);
     }
+    const stereo = this.rich
+      ? Math.max(0, Math.min(1, (distance - 0.4) / 0.35))
+      : 0;
+    this.wetShaped = stereo > 0.01;
+    if (this.wetShaped) {
+      this.wetHigh.configure(
+        "highshelf",
+        this.rate,
+        1300,
+        undefined,
+        3.5 * stereo,
+      );
+    }
+    this.mid.updateFar(octaves, stereo);
+    this.side.updateFar(octaves, stereo);
+    if (octaves > 0 && (!this.solo || this.solo === "wind")) {
+      if (this.dirty || cutoff !== this.cutoff)
+        this.windAir.configure("lowpass", this.rate, cutoff);
+      this.windTilt.configure(this.rate, tiltCorner(octaves));
+      for (let i = 0; i < BLOCK; i++)
+        this.windBuffer[i] =
+          this.windTilt.next(this.windAir.next(this.windBuffer[i])) *
+          this.farTrim;
+    }
     if (this.dirty || tone !== this.tone) {
       this.mid.updateTone(tone);
       this.side.updateTone(tone);
     }
 
-    const gain = (BED_TRIM * level * brightGain) / geometricLoss;
-    const spread = width * (1 - 0.4 * distance);
+    const gain = (BED_TRIM * level * brightGain * this.farTrim) / geometricLoss;
+    const spread = width * (1 - 0.4 * distance * (this.rich ? 1 - stereo : 1));
     if (initialize) {
       this.bedGain = gain;
       this.sideGain = spread;
@@ -654,7 +709,12 @@ export class Engine {
             this.dryMid[n] + thunderMid + this.windBuffer[n] + this.reverb.mid,
           );
           const side = this.side.master(
-            this.drySide[n] + thunderSide + this.reverb.side * this.width,
+            this.drySide[n] +
+              thunderSide +
+              (this.wetShaped
+                ? this.wetHigh.next(this.reverb.side)
+                : this.reverb.side) *
+                this.width,
           );
           left[offset] = limit(mid + side, headroom);
           right[offset] = limit(mid - side, headroom);
