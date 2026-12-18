@@ -30,7 +30,8 @@ export function FireDemo() {
     ["size", "size"],
   ] as const) {
     if (query.has(param)) {
-      const n = Number(query.get(param));
+      const raw = query.get(param) ?? "";
+      const n = raw.trim() ? Number(raw) : Number.NaN;
       if (!Number.isFinite(n) || n < 0 || n > 1)
         throw Error(`Invalid fire ${param}`);
       params.fire[key] = n;

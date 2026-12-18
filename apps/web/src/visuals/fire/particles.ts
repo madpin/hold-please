@@ -142,7 +142,7 @@ const createParticles: CreatePass = (gl, sources) => {
         seen.set(key, e.at + 3.3);
         active.push(...particleBirths(e));
       }
-      active = active.slice(-sparks);
+      active = sparks ? active.slice(-sparks) : [];
       if (!shader.use()) return;
       const w = gl.drawingBufferWidth,
         h = gl.drawingBufferHeight;
