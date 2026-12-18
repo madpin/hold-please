@@ -158,8 +158,8 @@ class RainChannel {
     );
   }
 
-  updateFar(octaves: number, stereo: number): void {
-    this.field.block(octaves, stereo);
+  updateFar(octaves: number, base: number, stereo: number): void {
+    this.field.block(octaves, base, stereo);
   }
 }
 
@@ -467,9 +467,13 @@ export class Engine {
     const geometricLoss = Math.sqrt(1 + 0.2 * pow(400, baseDistance));
     this.reflectionGain = Math.max(1, geometricLoss / REFERENCE_LOSS);
     const octaves = octavesBeyond100(distance);
-    // Beyond 100 m the diffuse wash keeps falling instead of rising again.
+    const baseOctaves = octavesBeyond100(baseDistance);
+    // Beyond 100 m the diffuse wash keeps falling instead of rising again. Like the rest
+    // of the level law it follows the user's distance: the director changes texture only.
     this.farTrim =
-      octaves > 0 ? exp2(-1.4 * pow(octaves, 1.2) * 0.16609640474436813) : 1;
+      baseOctaves > 0
+        ? exp2(-1.4 * pow(baseOctaves, 1.2) * 0.16609640474436813)
+        : 1;
     this.rainSend = (0.08 + 0.5 * baseDistance) * this.farTrim;
     this.thunderSend = approach(
       this.thunderSend,
@@ -559,8 +563,8 @@ export class Engine {
         3.5 * stereo,
       );
     }
-    this.mid.updateFar(octaves, stereo);
-    this.side.updateFar(octaves, stereo);
+    this.mid.updateFar(octaves, baseOctaves, stereo);
+    this.side.updateFar(octaves, baseOctaves, stereo);
     if (octaves > 0 && (!this.solo || this.solo === "wind")) {
       if (this.dirty || cutoff !== this.cutoff)
         this.windAir.configure("lowpass", this.rate, cutoff);

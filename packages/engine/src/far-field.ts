@@ -52,6 +52,10 @@ export class FarField {
   private active = false;
   private readonly near = new AirTilt();
   private readonly far = new AirTilt();
+  // The level reference follows the user's base distance, not the director's modulation.
+  private readonly refNear = new AirTilt();
+  private readonly refFar = new AirTilt();
+  private shared = true;
   private readonly shelfHigh = new Biquad();
   private shelves = false;
   private gNear = 1;
@@ -120,13 +124,22 @@ export class FarField {
     return c[3].next(c[2].next(c[0].next(n) - c[1].next(n)));
   }
 
-  /** Per block: `t` octaves beyond 100 m, stereo shaping `s` in 0..1. */
-  block(t: number, s: number): void {
-    this.active = t > 0.002;
+  /**
+   * Per block: `t` octaves beyond 100 m (director-modulated), `base` the same for the
+   * user's own distance (it sets the level), stereo shaping `s` in 0..1.
+   */
+  block(t: number, base: number, s: number): void {
+    this.active = t > 0.002 || base > 0.002;
     if (this.active) {
-      const fc = tiltCorner(t);
+      const fc = tiltCorner(Math.max(t, 1e-4));
       this.near.configure(this.rate, fc);
       this.far.configure(this.rate, fc * 0.5);
+      this.shared = Math.abs(t - base) < 1e-6;
+      if (!this.shared && this.rich) {
+        const fb = tiltCorner(Math.max(base, 1e-4));
+        this.refNear.configure(this.rate, fb);
+        this.refFar.configure(this.rate, fb * 0.5);
+      }
     }
     if (!this.rich) return;
     this.depthDb = 2.8 * Math.min(1, t / 2);
@@ -147,8 +160,8 @@ export class FarField {
     const near = exp2((common + apart) * DB_TO_OCTAVES);
     const far = exp2((-1.5 * common + apart) * DB_TO_OCTAVES);
     const target = Math.min(
-      2,
-      Math.max(0.5, Math.sqrt((this.pRef + 1e-12) / (this.pOut + 1e-12))),
+      3,
+      Math.max(0.33, Math.sqrt((this.pRef + 1e-12) / (this.pOut + 1e-12))),
     );
     this.keepStep = (target - this.keep) / BLOCK;
     this.stepNear = (near - this.gNear) / BLOCK;
@@ -190,7 +203,9 @@ export class FarField {
         const modNear = exp2(rn) * this.norm;
         const modFar = exp2(rf) * this.norm;
         y = 0.6 * this.gNear * modNear * near + 0.4 * this.gFar * modFar * far;
-        const ref = 0.6 * near + 0.4 * far;
+        const ref = this.shared
+          ? 0.6 * near + 0.4 * far
+          : 0.6 * this.refNear.next(x) + 0.4 * this.refFar.next(x);
         const wr = ref + 0.58 * (ref - this.lpRef.next(ref));
         const wo = y + 0.58 * (y - this.lpOut.next(y));
         this.pRef += this.powAlpha * (wr * wr - this.pRef);
