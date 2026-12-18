@@ -1,13 +1,13 @@
 // HTTP negotiation and subscription for saved scene broadcasts.
 
-import { upgradeScene } from "@hold-please/scene";
 import type { Context } from "hono";
-import type { createSceneStore } from "../scenes";
+import { type createSceneStore, readStoredScene } from "../scenes";
 import {
   BroadcastLimit,
   type BroadcastRegistry,
   OpusUnavailable,
 } from "./broadcast";
+import { hasFireLayer } from "./mix";
 import { validStartTime } from "./renderer";
 
 function numberParam(raw: string | undefined) {
@@ -36,6 +36,7 @@ export async function streamScene(
   ip: string,
   streamOpus: boolean,
   alexa = false,
+  fire = false,
 ) {
   const requestedId = context.req.param("id") ?? "";
   const requestedFormat = context.req.query("f") ?? "mp3";
@@ -68,13 +69,14 @@ export async function streamScene(
     );
   }
   const id = requestedId.replace(/\.mp3$/, "");
-  const json = scenes.loadV1(id);
-  if (json === null)
+  const json = scenes.load(id);
+  const scene = json === null ? null : readStoredScene(json);
+  // With the flag off a fire scene reads as an unknown id.
+  if (scene === null || (!fire && hasFireLayer(scene)))
     return context.json(
       { error: { code: "not_found", message: "Scene not found" } },
       404,
     );
-  const scene = upgradeScene(json);
   const headers: Record<string, string> = {
     "Content-Type": format === "opus" ? "audio/ogg; codecs=opus" : "audio/mpeg",
     "Cache-Control": "no-store",

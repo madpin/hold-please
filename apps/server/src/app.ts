@@ -81,6 +81,7 @@ type Options = {
   alexaSkillId?: string;
   alexaVerification?: VerificationDeps;
   maxRenders?: number;
+  maxRenderUnits?: number;
   maxListeners?: number;
   streamOpus?: boolean;
   timelineCacheEntries?: number;
@@ -190,6 +191,7 @@ export function createApp({
   alexaSkillId,
   alexaVerification,
   maxRenders = 2,
+  maxRenderUnits,
   maxListeners = 50,
   streamOpus = true,
   timelineCacheEntries,
@@ -218,6 +220,7 @@ export function createApp({
   );
   const broadcasts = new BroadcastRegistry({
     maxRenders,
+    maxRenderUnits,
     maxListeners,
     timelineCache,
   });
@@ -381,6 +384,7 @@ export function createApp({
         signed ? "alexa" : client(context).key,
         streamOpus,
         !!signed,
+        fire,
       );
     });
   });
