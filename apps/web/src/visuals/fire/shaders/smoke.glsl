@@ -25,18 +25,24 @@ void main(){
     vec2 p=(uv-origin)*screen/extent;
     if(p.y<.13||p.y>2.65||abs(p.x)>1.65||amount<.001){color=vec4(0);return;}
     float t=mod(time,1000.);
-    vec2 adv=vec2(p.x*2.3+seed,p.y*2.4-t*.66);
-    float n=fbm(adv);
-    float centre=.12*sin(p.y*3.1-t*.58)+.21*p.y*(gust+.25);
-    float spread=.31+.23*p.y;
-    float x=(p.x-centre+(n-.47)*.57)/spread;
-    float density=exp(-x*x*1.7)*smoothstep(.37,.69,n);
+    vec2 adv=vec2(2.7*p.x+seed,2.6*p.y-t*.63);
+    float billow=fbm(adv);
+    float drift=.19*p.y+gust*p.y*.24+.18*sin(3.2*p.y-t*.57);
+    float centre=.23+drift+.70*(billow-.47);
+    float spread=.14+.20*p.y;
+    float x=(p.x-centre)/spread;
+    float density=exp(-x*x)*smoothstep(.24,.63,billow);
     if(full){
-        float wisps=fbm(adv*1.55+vec2(2.8*n,-n)+21.);
-        density=.65*density+.43*exp(-1.7*(x+.48)*(x+.48))*smoothstep(.44,.67,wisps);
+        float folds=fbm(adv*1.72+vec2(billow*2.7,-billow)+21.);
+        // At grazing angles a folded sheet of soot catches more of the firelight.
+        float rim=x+.52*sin(5.5*p.y-.61*t)+1.55*(folds-.47);
+        density=density*(.52+.48*folds)+.51*exp(-4.9*rim*rim)*smoothstep(.31,.63,folds);
     }
-    float alpha=.22*amount*density*smoothstep(.13,.62,p.y)*(1.-smoothstep(1.15,2.65,p.y))
-                *(1.-smoothstep(1.36,1.65,abs(p.x)));
-    vec3 lit=mix(vec3(.077,.085,.095),vec3(.56,.235,.092),exp(-1.75*p.y)*(.43+.57*burn));
-    color=vec4(.25*lit*alpha,alpha);
+    float mask=smoothstep(.15,.55,p.y)*(1.-smoothstep(1.02,2.45,p.y))*
+               (1.-smoothstep(1.35,1.63,abs(p.x)));
+    float alpha=(1.-exp(-2.35*amount*density))*mask*(1.-.24*smoothstep(.72,1.58,p.y));
+    float light=exp(-.98*p.y)*(.53+.47*burn);
+    vec3 scatter=vec3(.123,.14,.164)+vec3(.70,.40,.19)*light;
+    float dither=(hash(gl_FragCoord.xy)-.5)/255.;
+    color=vec4(max(vec3(0.),.25*scatter*alpha+dither),alpha);
 }
