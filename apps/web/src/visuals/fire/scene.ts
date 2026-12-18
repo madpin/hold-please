@@ -20,6 +20,7 @@ import type {
   Pass,
   Room,
 } from "./types";
+import { createRainWindow, windowWeather } from "./window";
 
 const fragments = import.meta.glob<string>("./shaders/*.glsl", {
   query: "?raw",
@@ -39,6 +40,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   const controller = new QualityController();
   const clock = opts.clock ?? visualClock();
   let { params, curves, quality = "auto" } = opts;
+  const weather = windowWeather(clock);
+  let pane: ReturnType<typeof createRainWindow> | undefined;
   let rain: Partial<VisualParams> | null = null;
   let prior: number | undefined,
     raf = 0,
@@ -51,6 +54,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   const events = createEvents();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   function release() {
+    pane?.destroy();
+    pane = undefined;
     for (const pass of active.values()) pass.destroy();
     active.clear();
     textures.clear();
@@ -87,10 +92,13 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     }
     if (housing.surround === "hearth" && canvas.width < canvas.height) {
       uniforms.projection *= Math.min(1.52, canvas.height / canvas.width);
+      const showPane = rain && room === rooms.living;
+      const center = showPane ? 0.34 : 0.48;
+      if (showPane) uniforms.projection = Math.min(0.94, uniforms.projection);
       housing = {
         ...housing,
-        light: [0.48, 0.53, housing.light[2]],
-        camera: [0.48, 0.5, housing.camera[2]],
+        light: [center, 0.53, housing.light[2]],
+        camera: [center, 0.5, housing.camera[2]],
       };
     }
     const scale = controller.stats.resolutionScale;
@@ -124,6 +132,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
           active.set(name, pass);
         }
         pass.draw(frame);
+      }
+      if (rain && room === rooms.living) {
+        pane ??= createRainWindow(gl, sources, weather);
+        pane.draw(frame);
       }
     } catch (error) {
       // A failed link or incomplete target would otherwise throw every frame.
@@ -180,6 +192,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   function onLost(e: Event) {
     e.preventDefault();
     lost = true;
+    pane = undefined;
     active.clear();
     textures.clear();
     stop();
@@ -213,8 +226,13 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       curves = c;
       draw();
     },
+    windowEvents: weather as Pick<typeof weather, "flash" | "glassHit">,
     setWindow(p: Partial<VisualParams> | null) {
       rain = p;
+      if (!p) {
+        pane?.destroy();
+        pane = undefined;
+      }
       draw();
     },
     pause() {

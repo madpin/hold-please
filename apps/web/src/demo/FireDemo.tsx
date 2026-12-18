@@ -3,9 +3,13 @@ import {
   FIRE_PRESETS,
   type FirePresetId,
   type FireTimelineChunk,
+  MIX_PRESETS,
+  type MixPresetId,
+  splitMix,
 } from "@hold-please/scene";
 import { useCallback, useEffect, useRef } from "react";
 import type { FireScene } from "../visuals/fire";
+import { fromScene } from "../visuals/params";
 import type { Tier } from "../visuals/quality";
 import { Stage } from "../visuals/Stage";
 
@@ -27,8 +31,19 @@ export function FireDemo() {
   const query = new URLSearchParams(location.search);
   const id = query.get("preset") ?? "fire/wood-hearth";
   const preset = FIRE_PRESETS[id as FirePresetId];
-  if (!preset) throw Error(`Unknown fire preset: ${id}`);
-  const params = structuredClone(preset.layers[0].params);
+  const mix = MIX_PRESETS[id as MixPresetId];
+  const split = mix && splitMix(mix);
+  const fire = preset?.layers[0].params ?? split?.layers.fire?.params;
+  if (!fire) throw Error(`Unknown fire preset: ${id}`);
+  const params = structuredClone(fire);
+  const rain = split?.layers.rain ? fromScene(split.base) : undefined;
+  if (rain && query.has("rain")) {
+    const intensity = Number(query.get("rain"));
+    if (!(intensity >= 0 && intensity <= 1))
+      throw Error("Invalid rain intensity");
+    rain.intensity = intensity;
+  }
+  const flash = query.has("flash") ? Number(query.get("flash")) : undefined;
   for (const [param, key] of [
     ["burn", "intensity"],
     ["size", "size"],
@@ -81,6 +96,12 @@ export function FireDemo() {
         { kind: "collapse", frame: 0, x: 0, amp: 0.95 },
         fixed ? 2.8 : clock() + 1,
       );
+    if (flash !== undefined && Number.isFinite(flash)) {
+      const before = time.current;
+      if (fixed) time.current = Math.min(before, flash);
+      scene.current?.windowEvents.flash(0.82, fixed ? flash : clock() + flash);
+      time.current = before;
+    }
     window.__fireShot = (t) => {
       time.current = t;
       const api = scene.current;
@@ -91,7 +112,7 @@ export function FireDemo() {
     return () => {
       delete window.__fireShot;
     };
-  }, [stage, fixed, clock]);
+  }, [stage, fixed, clock, flash]);
   return (
     <main
       style={{
@@ -103,10 +124,11 @@ export function FireDemo() {
     >
       <Stage
         fireRef={scene}
+        rain={rain}
         fire={{
           params,
           curves,
-          seed: Number(query.get("seed") ?? preset.seed),
+          seed: Number(query.get("seed") ?? (preset ?? mix).seed),
           clock,
           quality: query.has("tier")
             ? (Number(query.get("tier")) as Tier)

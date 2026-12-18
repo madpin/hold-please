@@ -166,3 +166,10 @@ export default {
   reflectance: [0.2, 0.14, 0.1],
   create,
 } satisfies Room;
+
+// Pane coordinates in the room shader's back-wall plane.
+export const livingPane = {
+  center: [0.51, 0.23],
+  half: [0.119, 0.181],
+  skew: 0.075,
+} as const;
