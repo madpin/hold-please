@@ -94,7 +94,7 @@ export const PARAMS = {
   thunder: {
     rate: { ...number("Rate", 0, 12, 1, "strikes/min"), available: true },
     distance: { ...number("Distance", 0.1, 40, 3, "km"), available: true },
-    spread: { ...number("Spread", 0, 1, 0.5), available: true },
+    spread: { ...number("Spread", 0, 3.2, 0.5), available: true },
     power: { ...number("Power", 0, 1, 0.6), available: true },
     roll: { ...number("Roll", 0, 1, 0.5), available: true },
     delayMode: {

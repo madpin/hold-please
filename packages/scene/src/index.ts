@@ -23,3 +23,9 @@ export {
   upgradeScene,
 } from "./model";
 export { PARAMS, type Parameter } from "./params";
+export {
+  MIN_RANGE_RATIO,
+  thunderParamsFromRange,
+  thunderRangeKm,
+  thunderSigma,
+} from "./thunder";
