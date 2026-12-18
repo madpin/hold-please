@@ -26,6 +26,7 @@ export interface Room {
   layers: readonly string[];
   reflectance: RGB;
   create?: CreatePass;
+  factories?: Partial<Record<Pass, CreatePass>>;
 }
 export interface Frame {
   width: number;

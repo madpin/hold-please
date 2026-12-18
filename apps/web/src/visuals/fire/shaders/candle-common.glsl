@@ -72,6 +72,54 @@ vec3 turbulentFlame(vec2 q,float t,float breadth) {
     radiance=mix(radiance,vec3(.25,.49,1.45),breadth*(1.-smoothstep(.0,.17,y))*.73);
     return radiance*alpha*(.65+.35*eddies);
 }
+vec4 pebbleField(vec2 grid) {
+    vec2 base=floor(grid);
+    vec2 offset=vec2(0.);
+    float first=10.,second=10.,id=0.;
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+        vec2 cell=base+vec2(x,y);
+        vec2 centre=cell+.13+.74*vec2(hash(cell),hash(cell+181.));
+        vec2 delta=grid-centre;
+        float value=hash(cell-27.);
+        float d=dot(delta,delta)/(.73+.55*value);
+        if(d<first){
+            second=first;
+            first=d;
+            offset=delta;
+            id=value;
+        } else second=min(second,d);
+    }
+    return vec4(offset,sqrt(second)-sqrt(first),id);
+}
+// Integrate emission through a tapered volume using independent depth slices.
+vec3 flameVolume(vec2 q,float t,float gas,float turbulence) {
+    if(q.y<-.10 || q.y>1.17 || abs(q.x)>2.0) return vec3(0.);
+    float y=clamp(q.y,0.,1.);
+    float rise=smoothstep(-.075,.07,q.y);
+    float tips=1.-smoothstep(.77,1.14,q.y);
+    int slices=detail.x>1.5?5:3;
+    vec3 light=vec3(0.);
+    float transmission=1.;
+    for(int i=0;i<5;i++){
+        if(i>=slices) break;
+        float z=(float(i)+.5)/float(slices)*2.-1.;
+        vec2 flow=vec2(q.x*1.6+z*2.7,q.y*3.1-t*3.5);
+        float pressure=cloud(flow+vec2(.38*t,z*.7));
+        float shearing=noise(flow*vec2(.8,.71)+vec2(13.,z*1.7))-.5;
+        float x=q.x+shearing*turbulence*(.50+y)+z*.20;
+        float spread=.83+.24*sin(y*5.7)-.56*y;
+        float volume=1.-length(vec2(x/spread,z*(.85+.65*y)));
+        volume+=(pressure-.51)*(.78+1.67*y)*turbulence;
+        float density=smoothstep(-.22,.47,volume)*rise*tips;
+        float core=clamp(.24+.57*volume+.73*pressure-.53*y,0.,1.);
+        vec3 emission=temperature(core);
+        emission=mix(emission,vec3(.27,.54,1.59),gas*(1.-smoothstep(0.,.16,y))*.73);
+        float opacity=density*(1.9/float(slices));
+        light+=transmission*opacity*emission*(.79+.41*pressure);
+        transmission*=1.-opacity;
+    }
+    return light;
+}
 vec3 sparks(vec2 q,float speed,float spread,float shower) {
     if(q.y<-.095 || q.y>.66 || abs(q.x)>.55 || reduced>.5) return vec3(0.);
     vec3 c=vec3(0.);

@@ -1,24 +1,33 @@
 void main() {
     vec2 p=scenePoint();
     float t=motion.x;
-    float wind=.37+.46*(noise(vec2(t*1.7,28.))-.38)+motion.w*.35;
+    float whorl=noise(vec2(t*1.7,28.));
+    float wind=.15+.59*(whorl-.38)+motion.w*.35;
     vec2 lamp=vec2(wind*.081,.115);
     vec3 c=stoneHall(p,lamp,-.37);
-    vec2 soot=p-vec2(.02,.13);
+    vec2 soot=p-vec2(.055,.108);
     c*=1.-.53*exp(-sq(soot.x/(.08+.21*max(0.,soot.y)))-sq(soot.y/.36))*
-        smoothstep(-.16,.037,soot.y)*cloud(p*14.);
+        smoothstep(-.14,.045,soot.y)*(.63+.37*cloud(p*14.));
 
-    vec2 plate=p-vec2(-.063,-.188);
-    float bracket=oval(plate,vec2(.044,.094));
-    float stem=segment(p,vec2(-.065,-.313),vec2(.006,-.022));
-    float strut=segment(p,vec2(-.067,-.237),vec2(-.023,-.15))-.009;
-    float frame=min(bracket,strut);
-    float contact=cover(frame-.019,.015);
-    c*=1.-.72*contact;
-    float bolt=min(oval(plate-vec2(0.,.062),vec2(.008)),oval(plate+vec2(0.,.061),vec2(.009)));
+    vec2 plate=p-vec2(-.109,-.193);
+    float bracket=oval(plate,vec2(.054,.087));
+    float strut=segment(p,vec2(-.123,-.237),vec2(-.029,-.155))-.012;
+    float curled=abs(oval(p-vec2(-.084,-.200),vec2(.045,.037)))-.006;
+    float arm=min(strut,curled);
+    float stem=segment(p,vec2(-.070,-.307),vec2(.007,-.021));
+    float occlusion=cover(oval(plate-vec2(-.018,-.012),vec2(.068,.095)),.019);
+    occlusion=max(occlusion,cover(arm-.024,.020)*.86);
+    c*=1.-.78*occlusion;
+    vec2 rivet=p-vec2(-.110,-.191);
+    rivet.y=abs(rivet.y)-.059;
+    float bolt=length(rivet)-.008;
     float light=length(warm((p-lamp)*vec2(3.2,2.2),.38));
-    vec3 iron=metal(p,frame,light)+metal(plate,bolt,light)*cover(bolt,.002)*1.5;
-    c=mix(c,iron,cover(frame,.003));
+    vec3 iron=metal(p,bracket,light)+metal(plate,bolt,light)*cover(bolt,.002)*1.8;
+    iron+=vec3(.28,.122,.042)*light*edge(bracket+.003,227.)*
+        smoothstep(-.02,.04,plate.x+plate.y*.34);
+    c=mix(c,iron,cover(bracket,.0022));
+    vec3 forged=metal(p,arm,light)+vec3(.32,.147,.05)*light*edge(arm+.003,275.);
+    c=mix(c,forged,cover(arm,.0022));
     float stock=stem-(.016+.009*smoothstep(-.21,-.019,p.y));
     vec3 wood=timber(vec2(p.y,p.x-.242*p.y))*vec3(.31,.28,.26);
     wood*=.61+.84*light*exp(-stem*38.);
@@ -43,12 +52,24 @@ void main() {
     smoke*=cloud(vec2(plume.x*19.,rise*11.-t*.95)+noise(plume*25.))*
         (detail.y+.45*fuel.x);
     c=mix(c,vec3(.027,.024,.029)+vec3(.094,.042,.022)*exp(-rise*6.),smoke*1.22);
-    float height=(.18+.28*fire.x+.15*fire.z)*(1.-.49*fuel.z);
-    float curl=.029*sin(32.*p.y-t*4.2)*smoothstep(.018,.19,p.y);
-    vec2 flame=vec2((p.x-wind*max(0.,p.y)*.69+curl)/(.043+.044*fire.z),p.y/height);
-    vec3 glow=turbulentFlame(flame,t,fuel.y);
-    glow+=turbulentFlame(vec2(flame.x*1.8+.41,flame.y*1.65),t+.48,fuel.y)*.27;
-    c+=glow*(.71+.25*noise(flame*vec2(3.2,8.)-vec2(t,t*5.)))*min(1.0,fire.x*2.7)*(1.-.88*fuel.w);
+    float height=(.20+.24*fire.x+.11*fire.z)*(1.-.49*fuel.z)*(.91+.15*whorl);
+    float bend=smoothstep(.011,.26,p.y);
+    float curl=(noise(vec2(p.y*11.5-t*2.7,14.))-.5)*.064*bend;
+    vec2 flame=vec2((p.x-wind*max(0.,p.y)*.65+curl)/(.064+.052*fire.z),p.y/height);
+    flame.y+=(noise(vec2(flame.x*1.1,t*3.1))-.5)*.11;
+    vec3 glow=flameVolume(flame,t,fuel.y,1.14);
+    float breakup=cloud(vec2(flame.x*2.9,flame.y*5.7-t*1.36));
+    float softTip=1.-smoothstep(.48,.79,flame.y+.24*(breakup-.45));
+    float holes=smoothstep(.22,.62,breakup);
+    glow*=softTip*mix(.47,1.0,holes);
+    float splitX=.31+.23*noise(vec2(t*2.1,42.));
+    vec2 side=vec2(flame.x*1.39+splitX,flame.y*1.17+.08);
+    vec3 fork=flameVolume(side,t+1.17,fuel.y,.93)*
+        (1.-smoothstep(.68,1.02,side.y));
+    glow+=fork*(.29+.37*smoothstep(.15,.55,flame.y));
+    c+=glow*vec3(.93,.79,.60)*min(.81,fire.x*1.91)*(1.-.88*fuel.w);
+    float transition=smoke*exp(-sq((rise-.21)/.15));
+    c+=vec3(.125,.044,.014)*transition*fire.x;
     c+=vec3(.37,.121,.023)*fire.x*sq(fall((p-lamp)*vec2(9.,6.)));
     c+=sparks(p-vec2(.007,.012),.34,.40,.65+motion.w*.3)*fire.x*(1.-max(fuel.y,fuel.w));
     float pier=uv.x+.085*uv.y-.068;
