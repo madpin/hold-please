@@ -1,13 +1,17 @@
 // Gesture-owned audio graph, transport and visual synchronization.
-import type { EngineEvent } from "@hold-please/engine";
-import type { Scene } from "@hold-please/scene";
+import type { EngineEvent, FireEngineEvent } from "@hold-please/engine";
+import type { AnyScene, FireTimelineChunk, Scene } from "@hold-please/scene";
 import { debugEnabled } from "../debug";
-import { player } from "../state/store";
+import { currentMix, fireAvailable, player } from "../state/store";
 import type { RainGlass } from "../visuals/renderer";
 import { scheduleFlash } from "../visuals/schedule";
 import { BackgroundOutput } from "./background";
+import { publishFireEvents } from "./fireEvents";
+import type { FirePlayback } from "./fireTimeline";
 import { mediaSession } from "./mediaSession";
+import { FIRE_PARAM_RAMP_SEC, fireParamsOf, mixUpdates } from "./mixLayers";
 import { automate, hold } from "./outputGain";
+import type { ProcessorMessage, Tier } from "./processor";
 import { RemoteTimeline } from "./RemoteTimeline";
 import { sleep } from "./sleep";
 import {
@@ -39,6 +43,55 @@ export const clock = () =>
   background.active ? origin - sceneOffset + background.time : localClock();
 const sceneTime = () => Math.max(0, sceneOffset + localClock() - origin);
 let timeline: TimelinePlayback | undefined;
+// The mix the worklet holds (its seed changes only on restart) and the fire director that feeds it.
+let sent: AnyScene | undefined;
+let heldSeed = 0;
+let fire: FirePlayback | undefined;
+let fireLib: typeof import("./fireTimeline") | undefined;
+const post = (message: ProcessorMessage) => node?.port.postMessage(message);
+const mixNow = () => currentMix(player.getState());
+function remember(mix: AnyScene) {
+  sent = { ...mix, seed: heldSeed };
+  return sent;
+}
+const needsFire = (mix: AnyScene) =>
+  fireAvailable(player.getState()) && fireParamsOf(mix) !== null;
+// The fire director is loaded only once a fire layer exists.
+async function loadFire(mix: AnyScene) {
+  if (needsFire(mix)) fireLib ??= await import("./fireTimeline");
+}
+function sendFireChunk(chunk: FireTimelineChunk) {
+  if (chunk.seed === heldSeed) post({ type: "fireTimeline", chunk });
+}
+// A fresh fire director at `position`; returns its first chunk for a construct or restart message.
+function startFire(mix: AnyScene, position: number) {
+  fire?.dispose();
+  fire = undefined;
+  const params = needsFire(mix) ? fireParamsOf(mix) : null;
+  if (!params || !fireLib) return undefined;
+  fire = new fireLib.FirePlayback(mix.seed, params, sendFireChunk, position);
+  return fire.initialChunk();
+}
+// Keeps the fire director in step with the mix the worklet holds.
+function syncFire() {
+  if (!node || !sent) return;
+  const params = needsFire(sent) ? fireParamsOf(sent) : null;
+  if (!params) {
+    fire?.dispose();
+    fire = undefined;
+    return;
+  }
+  if (!fireLib) {
+    const mix = sent;
+    void loadFire(mix).then(() => {
+      if (fireLib) syncFire();
+    });
+    return;
+  }
+  if (fire?.seed === sent.seed) return fire.update(params);
+  const chunk = startFire(sent, sceneTime());
+  if (chunk) sendFireChunk(chunk);
+}
 const probe = {
   timelineLoads: 0,
   get handoff() {
@@ -74,10 +127,10 @@ function envelope(attack = 0.04) {
       else void pause();
     }, localRemaining() * 1000);
 }
-function preferredTier() {
+function preferredTier(): Tier {
   const pref = player.getState().prefs.quality;
   return pref === "Auto"
-    ? (probe.benchTier ?? 2)
+    ? ((probe.benchTier ?? 2) as Tier)
     : ({ High: 2, Medium: 1, Low: 0 } as const)[pref];
 }
 function quality() {
@@ -124,12 +177,16 @@ function createTimeline(
         node?.port.postMessage({ type: "timeline", chunk });
         return;
       }
-      const send = () =>
-        node?.port.postMessage({
+      const send = () => {
+        heldSeed = chunk.seed;
+        const scene = remember(mixNow());
+        post({
           type: "restart",
-          scene: { ...player.getState().scene, seed: chunk.seed },
+          scene,
           chunk,
+          fireChunk: startFire(scene, 0),
         });
+      };
       if (ctx?.state !== "running") return send();
       hold(gain.gain, ctx.currentTime);
       gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.03);
@@ -155,7 +212,9 @@ export async function play() {
     await ctx.resume();
     if (!node) {
       await ctx.audioWorklet.addModule(url);
-      const scene = player.getState().scene;
+      const { scene, layers } = player.getState();
+      const mix = currentMix({ scene, layers });
+      await loadFire(mix);
       const playback = createTimeline(
         scene,
         remoteTimeline ? new RemoteTimeline() : new LocalTimeline(),
@@ -163,10 +222,17 @@ export async function play() {
       const chunk = await playback.initialChunk();
       probe.timelineLoads++;
       const tier = preferredTier();
+      heldSeed = mix.seed;
+      const held = remember(mix);
       node = new AudioWorkletNode(ctx, "HoldPleaseProcessor", {
         numberOfInputs: 0,
         outputChannelCount: [2],
-        processorOptions: { scene, chunk, tier },
+        processorOptions: {
+          scene: held,
+          chunk,
+          fireChunk: startFire(held, 0),
+          tier,
+        },
       });
       gain = ctx.createGain();
       gain.gain.value = 0;
@@ -174,7 +240,8 @@ export async function play() {
       buffer = new Float32Array(analyser.fftSize);
       node.connect(gain).connect(analyser).connect(ctx.destination);
       timeline = playback;
-      if (scene !== player.getState().scene) loadScene();
+      const now = player.getState();
+      if (scene !== now.scene || layers !== now.layers) loadScene();
       ctx.onstatechange = () => {
         if (busy || !ctx || background.active) return;
         if (ctx.state === "running") {
@@ -192,11 +259,18 @@ export async function play() {
         }
         if (data.type === "meters") {
           timeline?.advance(data.time, data.seed);
+          if (data.seed === heldSeed) fire?.advance(data.time);
           document.documentElement.style.setProperty(
             "--peak",
             String(Math.min(1, 4 * Math.max(data.peakL, data.peakR))),
           );
         }
+        if (data.type === "fireEvents" && !background.active)
+          publishFireEvents(
+            data.events as FireEngineEvent[],
+            origin,
+            ctx?.sampleRate ?? 48000,
+          );
         if (data.type === "events" && !background.active)
           for (const e of data.events as EngineEvent[]) {
             if (e.type === "lightning") {
@@ -255,21 +329,55 @@ export async function previewStrike() {
 }
 export function params(patch: unknown) {
   timeline?.update(player.getState().scene);
-  node?.port.postMessage({
+  post({
     type: "params",
     patch,
-    scene: player.getState().scene,
+    scene: remember(mixNow()),
     rampSec: 0.1,
   });
 }
 export function loadScene() {
   timeline?.update(player.getState().scene);
-  node?.port.postMessage({
+  post({
     type: "scene",
-    scene: player.getState().scene,
+    scene: remember(mixNow()),
     rampSec: 1.5,
   });
+  syncFire();
   metadata();
+}
+/**
+ * Restarts playback at scene second `sec`: rain and fire timelines start there exactly as a
+ * player opened at `sec` would. Reads the current mix; changes no store state.
+ */
+export function seekFire(sec: number) {
+  if (!ctx || !node || background.active || !Number.isFinite(sec)) return;
+  const position = Math.max(0, sec);
+  const audio = ctx;
+  timeline = undefined;
+  fire?.dispose();
+  fire = undefined;
+  const send = () => {
+    heldSeed = player.getState().scene.seed;
+    const scene = remember(mixNow());
+    const playback = createTimeline(player.getState().scene);
+    timeline = playback;
+    post({
+      type: "restart",
+      scene,
+      position,
+      fireChunk: startFire(scene, position),
+    });
+    playback.advance(position, heldSeed);
+    if (!fire) syncFire();
+  };
+  if (audio.state !== "running") return send();
+  hold(gain.gain, audio.currentTime);
+  gain.gain.linearRampToValueAtTime(0, audio.currentTime + 0.03);
+  setTimeout(() => {
+    send();
+    envelope(0.08);
+  }, 40);
 }
 let resumeSleep: number | undefined;
 function setSleepRemaining(seconds: number) {
@@ -303,13 +411,17 @@ const background = new BackgroundOutput({
       timeline = createTimeline(scene);
       hold(gain.gain, ctx.currentTime);
       gain.gain.setValueAtTime(0, ctx.currentTime);
-      node.port.postMessage({
+      heldSeed = scene.seed;
+      const mix = remember(mixNow());
+      post({
         type: "restart",
-        scene,
+        scene: mix,
         position,
         tier: preferredTier(),
+        fireChunk: startFire(mix, position),
       });
       timeline.advance(position, scene.seed);
+      if (!fire) syncFire();
       if (playing) {
         await ctx.resume();
         setSleepRemaining(seconds);
@@ -364,4 +476,24 @@ player.subscribe((s, old) => {
     s.prefs.muted !== old.prefs.muted
   )
     envelope();
+});
+
+// Layer actions only change `layers`: add/remove rebuilds the engine mix, the rest ramps in place.
+player.subscribe((s, old) => {
+  if (s.layers === old.layers || !node || !sent || background.active) return;
+  const before = sent;
+  const scene = remember(currentMix(s));
+  for (const update of mixUpdates(before, scene)) {
+    if (update.type === "mix") post({ type: "mix", scene });
+    else if (update.type === "layer")
+      post({ type: "layer", scene, layers: update.layers });
+    else
+      post({
+        type: "fireParams",
+        scene,
+        patch: update.patch,
+        rampSec: FIRE_PARAM_RAMP_SEC,
+      });
+  }
+  syncFire();
 });
