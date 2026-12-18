@@ -124,6 +124,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
         }
         const factory =
           housing.factories?.[name] ??
+          room.factories?.[name] ??
           (name === "room" ? room.create : factories[name]);
         if (!factory) continue;
         let pass = active.get(name);

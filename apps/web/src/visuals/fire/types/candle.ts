@@ -1,18 +1,9 @@
-// candle housing: composition, camera, light and pass list.
-import type { Housing } from "../types";
-export default {
-  camera: [0.33, 0.5, 2.5],
-  light: [0.33, 0.35, 0.1],
-  flame: "wood",
-  bed: "logs",
-  surround: "candle",
-  passes: [
-    "room",
-    "log",
-    "flame",
-    "smoke",
-    "particles",
-    "haze",
-    "fire-composite",
-  ],
-} satisfies Housing;
+import { compositionHousing } from "./candle.helpers";
+
+export default compositionHousing(
+  "candle",
+  [0.37, 0.5, 0.8],
+  [0.37, 0.56, 0.1],
+  "wax",
+  "wick",
+);
