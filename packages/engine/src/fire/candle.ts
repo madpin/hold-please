@@ -13,7 +13,7 @@ export function createCandle(init: FireComponentInit): FireComponent {
   const stride = rate >= 32000 ? 2 : 1;
   const wickRate = rate / stride;
   const flutterPole = 1 - Math.exp((-BLOCK * 12) / rate);
-  const omega = (2 * Math.PI * 2550) / wickRate;
+  const omega = 2 * Math.PI * Math.min(0.45, 2550 / wickRate);
   const alpha = Math.sin(omega) / 2.8;
   const input = alpha / (1 + alpha);
   const feedback = (2 * Math.cos(omega)) / (1 + alpha);
