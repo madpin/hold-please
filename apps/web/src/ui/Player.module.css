@@ -673,3 +673,15 @@
 .effective strong {
   font-weight: 500;
 }
+@media (max-width: 720px) {
+  .panelScroll {
+    flex: 1;
+  }
+  .panel[data-snap="0"] .panelTitle,
+  .panel[data-snap="0"] .transport ~ * {
+    display: none;
+  }
+  .panel[data-snap="0"] .panelScroll {
+    padding-bottom: 0;
+  }
+}

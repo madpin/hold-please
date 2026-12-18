@@ -12,6 +12,7 @@ export type Prefs = {
   fadeSec: number;
   quality: "Auto" | "High" | "Medium" | "Low";
   visuals: "off" | "calm" | "full";
+  promptPrivacy?: "free" | "custom";
   collapsed: boolean;
 };
 type StorageLike = Pick<Storage, "getItem" | "setItem">;

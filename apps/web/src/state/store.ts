@@ -4,6 +4,7 @@ import { type Prefs, restorePrefs, restoreScene, save } from "./persist";
 export const player = create(() => ({
   ...restoreScene(),
   prefs: restorePrefs(matchMedia("(prefers-reduced-motion: reduce)").matches),
+  transitionScene: null as ReturnType<typeof restoreScene>["scene"] | null,
   playing: false,
   background: "local" as "local" | "connecting" | "stream",
   streamNotice: "",

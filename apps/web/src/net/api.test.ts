@@ -81,7 +81,7 @@ test("requests a scene preview with the current scene and cancellation signal", 
   const signal = new AbortController().signal;
   const result = {
     scene,
-    source: "server",
+    source: "server" as const,
     model: "free",
     clamped: ["thunder.distance"],
     usage: { total_tokens: 32 },

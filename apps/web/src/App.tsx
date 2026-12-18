@@ -17,7 +17,8 @@ const Stage = lazy(() =>
   import("./visuals/Stage").then((m) => ({ default: m.Stage })),
 );
 export function App() {
-  const { scene, begun, notice, streamNotice, prefs, preset } = player();
+  const { scene, begun, notice, streamNotice, prefs, preset, transitionScene } =
+    player();
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     void llm.getState().refresh();
@@ -67,7 +68,7 @@ export function App() {
         <Stage
           ref={visual}
           params={params}
-          seconds={preset ? 1.5 : 0.12}
+          seconds={preset || scene === transitionScene ? 1.5 : 0.12}
           clock={clock}
           calm={prefs.visuals === "calm"}
           quality={
