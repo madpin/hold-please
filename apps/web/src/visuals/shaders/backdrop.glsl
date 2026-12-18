@@ -247,6 +247,7 @@ vec3 skyDome(vec2 p,float line,float drift) {
 // Wet-road reflection of a light at screen x: a vertical smear broken by ripples.
 float smear(vec2 p,float x,float line,float w) {
   float z=line-p.y;
+  if(z<=0.) return 0.;
   float rip=noise(vec2(p.x*70.,p.y*260.));
   return exp(-abs(p.x-x+(rip-.5)*.02*z)/(w+.05*z))*(.35+.65*rip)*smoothstep(0.,.015,z)*exp(-z*3.);
 }
@@ -445,14 +446,14 @@ vec3 stormView(vec2 p,float hw) {
   float sd=1e3;
   for(int k=0;k<6;k++) {
     float fk=float(k);
-    vec2 cen=vec2(.025*sin(fk*2.3+1.)+.008*fk,.37+.065*fk);
-    sd=smin(sd,length((q-cen)*vec2(1.,1.2))-(.12-.008*fk),.05);
+    vec2 cen=vec2((mod(fk,2.)-.5)*.13*(1.-fk*.12)+.01*fk,.36+.06*fk);
+    sd=smin(sd,length((q-cen)*vec2(1.,1.15))-(.17-.014*fk),.07);
   }
   sd=max(sd,.3-q.y);
   // Anvil: flat top, sagging underside, tapering to a thin downwind tip; sized to stay on narrow screens.
-  float A=min(.85*hw/s,.75), xl=-.4*A;
+  float A=min(.9*hw/s,.8), xl=-.42*A;
   float t=clamp((q.x-xl)/(A-xl),0.,1.);
-  float th=.085*smoothstep(0.,.2,t)*(1.-pow(t,1.5))+.006;
+  float th=.1*smoothstep(0.,.22,t)*(1.-pow(t,1.4))+.006;
   float anvil=max(abs(q.y-.795+th*.85)-th,abs(q.x-(A+xl)*.5)-(A-xl)*.5);
   sd=smin(sd,anvil,.08);
   sd=smin(sd,length((q-vec2(.02,.79))*vec2(1.,1.4))-.05,.04);
@@ -460,7 +461,8 @@ vec3 stormView(vec2 p,float hw) {
   sd+=.035*(fbm(q*vec2(8.,7.)+vec2(time*.006,0.))-.5)+.025*(noise(q*vec2(26.,22.))-.5)*(1.-top)+.03*top*(fbm(vec2(q.x*3.,q.y*30.))-.5);
   float mass=1.-smoothstep(-.025-.02*top,.02+.015*top,sd);
   float inner=fbm(q*vec2(5.,6.)+3.);
-  vec3 body=mix(vec3(.03,.034,.048),vec3(.3,.29,.31),smoothstep(.24,.85,q.y))*(.55+.7*inner);
+  vec3 body=mix(vec3(.045,.05,.068),vec3(.3,.29,.31),smoothstep(.28,.75,q.y))*(.55+.7*inner);
+  body+=vec3(.5,.3,.2)*smoothstep(.1,-.25,q.x)*smoothstep(.3,.6,q.y)*(.3+.5*inner)*.5;
   float edge=smoothstep(-.07,0.,sd);
   body+=vec3(1.,.55,.3)*edge*(.35+.65*smoothstep(.1,-.3,q.x))*smoothstep(.3,.8,q.y)*.7;
   body+=vec3(.9,.6,.45)*top*.25*(1.-edge*.5);
