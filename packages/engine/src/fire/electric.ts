@@ -74,7 +74,26 @@ export function createElectric(init: FireComponentInit): FireComponent {
   }
   let noisePosition = 0,
     blocksLeft = 0;
-  let rotorPhase = 0;
+  const motor = init.rng(0, 3);
+  const phaseOffset = motor.uniform() * CYCLE;
+  const stereoPhase = Math.round(CYCLE * (0.03 + 0.02 * motor.uniform()));
+  const stereoLevel = 0.85 + 0.1 * motor.uniform();
+  // Store the two pickups in mid/side form with equal total motor power.
+  const motorMid = new Float32Array(CYCLE),
+    motorSide = new Float32Array(CYCLE);
+  // The calibrated low motor has mean-square power 0.6642, including the blade.
+  const bladeLevel = 0.045;
+  const pickupGain = Math.sqrt(
+    (0.6642 - bladeLevel ** 2 / 2) / ((0.625 * (1 + stereoLevel ** 2)) / 2),
+  );
+  for (let i = 0; i < CYCLE; i++) {
+    const left = bass[i],
+      right = stereoLevel * bass[(i + stereoPhase) & (CYCLE - 1)];
+    motorMid[i] = 0.5 * pickupGain * (left + right);
+    motorSide[i] = 0.5 * pickupGain * (left - right);
+  }
+  let rotorPhase = motor.uniform() * CYCLE,
+    motorLevel = 1;
   let tickAt = -Infinity,
     relayAt = -Infinity,
     tickAmp = 0;
@@ -96,13 +115,16 @@ export function createElectric(init: FireComponentInit): FireComponent {
       const body = burn.roar * exp2(fire.size);
       const rotorStep =
         ((125 * CYCLE) / rate) * (1 + 0.022 * sin(TAU * 0.37 * d.timeSec));
-      let phase = (d.frame * motorStep) % CYCLE,
+      // Small changes in motor load broaden the envelope around the mains lines.
+      const nextLevel = 0.68 + 0.64 * motor.uniform();
+      const levelStep = (nextLevel - motorLevel) / BLOCK;
+      let phase = (d.frame * motorStep + phaseOffset) % CYCLE,
         rotor = rotorPhase;
       const low = bus.low.mid,
         bed = bus.bed.mid,
         airMid = bus.air.mid,
         airSide = bus.air.side;
-      const flicker = 0.08 * burn.flicker,
+      const flicker = 0.025 * burn.flicker,
         hiss = 0.13 * burn.hiss,
         width = burn.width;
       const gains = gate.gain,
@@ -133,27 +155,35 @@ export function createElectric(init: FireComponentInit): FireComponent {
       noisePosition += BLOCK;
       for (let i = 0; i < BLOCK; i++) {
         const index = phase & (CYCLE - 1);
-        const hum = bass[index],
+        const hum = motorMid[index],
           upper = harmonics[index];
         const rotorSample = blade[rotor & (CYCLE - 1)];
         phase += motorStep;
         rotor += rotorStep;
         const g = gain * gains[i] * (1 + flicker * (gust[i] - 1));
-        low[i] += g * body * (hum + 0.28 * rotorSample);
+        const motorGain = g * body * motorLevel;
+        motorLevel += levelStep;
+        low[i] += motorGain * (hum + bladeLevel * rotorSample);
+        bus.bed.side[i] += motorGain * width * motorSide[index];
         const fan = fanSource[start + i];
         const vent = hiss * ventSource[start + i];
-        bed[i] += g * (fan + body * upper);
+        bed[i] += g * fan + motorGain * upper;
         airMid[i] += g * vent;
         airSide[i] += g * width * (0.28 * fan - 0.5 * vent);
       }
       rotorPhase = rotor % CYCLE;
-      // Integer subdivisions of a second stay locked to the grid when controls change.
+      // One speaker tick per cell, quantised to 10 ms inside its jitter window.
       const speed = burn.crackle * (0.7 + 0.3 * d.I);
       const ticksPerSecond =
         speed > 0.72 ? 4 : speed > 0.32 ? 3 : speed > 0.15 ? 2 : 1;
-      const grid = Math.ceil(((d.frame - 0.5) * ticksPerSecond) / rate);
-      const onset = Math.round((grid * rate) / ticksPerSecond);
-      if (burn.crackle > 0 && onset < d.frame + BLOCK) {
+      const cell = Math.floor((d.frame * ticksPerSecond) / rate);
+      const jitter = hash(seed, ticksPerSecond, cell) / 4294967296;
+      const onset = Math.round(
+        (Math.round((100 * (cell + 0.17 + 0.66 * jitter)) / ticksPerSecond) *
+          rate) /
+          100,
+      );
+      if (burn.crackle > 0 && onset >= d.frame && onset < d.frame + BLOCK) {
         tickAt = onset;
         tickAmp =
           (0.5 + (0.5 * hash(seed, 0, onset)) / 4294967296) * 4 * burn.crackle;
