@@ -320,3 +320,24 @@ test("active stove and flue reuse the engine's render storage", () => {
   expect(heap).toBeLessThan(512 * 1024);
   expect(buffers).toBeLessThan(64 * 1024);
 });
+
+test("sauna stone transmission holds steady after an isolated strike fades", () => {
+  const { c, d, bus } = stove();
+  d.p.fire.housing = "sauna";
+  d.d.metal = 0.8;
+  d.p.stove.air = d.p.stove.iron = 0;
+  d.I = 0.5;
+  d.excite.count = 1;
+  d.excite.amp[0] = 0.2;
+  for (; d.frame < rate * 3; d.frame += 128) {
+    c.block(d);
+    bus.low.mid.fill(1);
+    bus.events.mid.fill(0);
+    if (c.gate.active) {
+      c.gate.step();
+      c.render(d, bus);
+    }
+    d.excite.count = 0;
+    if (d.frame >= rate / 10) expect(bus.low.mid[0]).toBeCloseTo(0.6, 8);
+  }
+});

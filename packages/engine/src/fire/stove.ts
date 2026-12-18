@@ -127,6 +127,7 @@ export function createStove(init: FireComponentInit): FireComponent {
           : 0;
       if (!cavityPole) cavityBand = cavityLow = 0;
       gate.target =
+        (housing === "sauna" && d.I > 0) ||
         d.excite.count ||
         bank.active ||
         ventGain ||
@@ -148,7 +149,13 @@ export function createStove(init: FireComponentInit): FireComponent {
       if (bank.active || struck) {
         ring.fill(0);
         bank.render(ring, 0, BLOCK, struck ? impulses : undefined);
-      } else if (!ventGain && !cavityBand && !closed) return;
+      } else if (
+        !ventGain &&
+        !cavityBand &&
+        !closed &&
+        d.p.fire.housing !== "sauna"
+      )
+        return;
       else ring.fill(0);
       let shut = previousClosed;
       const step = (closed - shut) / BLOCK;
