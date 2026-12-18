@@ -55,8 +55,12 @@ export class ModalBank {
       housing === "forge" ? anvil : housing === "sauna" ? stones : plate;
     if (profile === this.profile) return;
     this.profile = profile;
-    this.clear();
     for (let m = 0; m < this.count; m++) {
+      // Preserve oscillator phase and amplitude when a live housing edit retunes the plate.
+      const y = this.current[m];
+      const quadrature =
+        (this.loss[m] * this.previous[m] - 0.5 * this.feedback[m] * y) *
+        this.inverseSine[m];
       const hz = profile.hz[m] * this.detune[m];
       this.frequencies[m] = hz;
       const w = (2 * Math.PI * hz) / this.rate;
@@ -66,6 +70,8 @@ export class ModalBank {
       this.loss[m] = r * r;
       this.feed[m] = r * sine * profile.weight[m];
       this.inverseSine[m] = 1 / (r * sine);
+      this.previous[m] =
+        (quadrature * r * sine + 0.5 * this.feedback[m] * y) / this.loss[m];
     }
   }
 

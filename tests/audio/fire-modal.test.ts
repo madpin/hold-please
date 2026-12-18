@@ -89,3 +89,15 @@ test("retired modal processing takes less than one percent of ringing cost", () 
     });
   expect(idle / ringing).toBeLessThan(0.0125);
 });
+
+test("changing the housing preserves energy in a ringing plate", () => {
+  const bank = new ModalBank(rate, 2, 101);
+  const buffer = new Float64Array(256);
+  bank.excite(1);
+  bank.render(buffer, 0, 128);
+  bank.configure("forge");
+  expect(bank.active).toBe(true);
+  bank.render(buffer, 128, 256);
+  expect(Math.abs(buffer[128] - buffer[127])).toBeLessThan(0.1);
+  expect(buffer.subarray(128).some((y) => Math.abs(y) > 0.1)).toBe(true);
+});
