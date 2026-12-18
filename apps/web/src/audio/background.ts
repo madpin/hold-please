@@ -196,15 +196,9 @@ export class BackgroundOutput {
 
   private metadata() {
     const { scene, playing } = player.getState();
-    mediaSession(
-      scene.name,
-      playing,
-      this.play,
-      this.pause,
-      () => {
-        if (this.active) void this.returnLocal(false);
-      },
-    );
+    mediaSession(scene.name, playing, this.play, this.pause, () => {
+      if (this.active) void this.returnLocal(false);
+    });
   }
 
   play = () => {
