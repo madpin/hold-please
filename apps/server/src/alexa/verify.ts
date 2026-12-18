@@ -123,23 +123,30 @@ export function createVerifier(skillId: string, deps: VerificationDeps = {}) {
       }) !== "echo-api.amazon.com"
     )
       reject(403, "cert_leaf");
+    // Walk up from the leaf until a certificate is anchored in the root store.
+    // Amazon's chains end in a cross-signed Starfield certificate whose
+    // self-signed twin is the store entry, so the last element need not be a root.
+    const anchored = (c: X509Certificate) =>
+      roots.find(
+        (r) =>
+          r.ca &&
+          valid(r) &&
+          (c.raw.equals(r.raw) || (c.checkIssued(r) && c.verify(r.publicKey))),
+      );
     let current = leaf;
-    for (const issuer of chain.slice(1)) {
+    let root = anchored(current);
+    for (let i = 1; !root; i++) {
+      const issuer = chain[i];
       if (
+        !issuer ||
         !issuer.ca ||
         !current.checkIssued(issuer) ||
         !current.verify(issuer.publicKey)
       )
         reject(403, "cert_chain");
       current = issuer;
+      root = anchored(current);
     }
-    const root = roots.find(
-      (r) =>
-        r.ca &&
-        valid(r) &&
-        (current.raw.equals(r.raw) ||
-          (current.checkIssued(r) && current.verify(r.publicKey))),
-    );
     if (!root) reject(403, "cert_chain");
     if (cache.size >= CACHE_SIZE)
       cache.delete(cache.keys().next().value as string);
