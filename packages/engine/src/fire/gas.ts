@@ -68,10 +68,11 @@ export function createGas(init: FireComponentInit): FireComponent {
   return {
     gate,
     block(d) {
-      const gas = d.p.fuel.gas;
-      gate.target = d.p.fire.housing !== "candle" && gas > 0.02 ? 1 : 0;
+      const gas = d.p.fuel.gas,
+        candle = d.p.fire.housing === "candle";
+      gate.target = !candle && gas > 0.02 ? 1 : 0;
       crossing = false;
-      if (d.p.fire.housing === "candle") {
+      if (candle) {
         armed = false;
         age = duration;
       } else if (gas <= 0.45 || (firstBlock && gas <= 0.5)) armed = true;

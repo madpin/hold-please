@@ -7,6 +7,7 @@ import {
   DIRECTOR_KINDS,
 } from "../packages/engine/src/fire/drive";
 import { FireEventRing } from "../packages/engine/src/fire/events";
+import { Gate } from "../packages/engine/src/fire/gate";
 import { FIRE_BASE } from "../packages/engine/src/fire/ids";
 import { ModalBank } from "../packages/engine/src/fire/modal";
 import {
@@ -222,6 +223,16 @@ export function fireBench(runs = 3, rainSeconds = 20) {
     components.flueClosed = report(timed(component(flue, false), blocks * 16));
     components.modalRinging = report(modalCost(true, blocks * 4));
     components.modalRetired = report(modalCost(false, blocks * 128));
+    // A component whose block() only closes its gate: the harness call overhead.
+    const idle: FireComponentSpec = {
+      id: "idle",
+      code: 0,
+      create: () => {
+        const gate = new Gate(rate);
+        return { gate, block: () => void (gate.target = 0), render() {} };
+      },
+    };
+    components.closedFloor = report(timed(component(idle, false), blocks * 16));
     const blended = [];
     for (const spec of FIRE_COMPONENTS.filter(({ id }) =>
       ["gas", "coal", "electric", "candle"].includes(id),
@@ -299,6 +310,21 @@ export function fireBench(runs = 3, rainSeconds = 20) {
       0.01,
     ],
     closedFraction: [median(results.map((r) => r.closedFraction)), 0.01],
+    closedFuelFraction: [
+      Math.max(
+        ...["gas", "coal", "electric", "candle"].map((id) =>
+          median(
+            results.map(
+              (r) =>
+                (r.components[`${id}Closed`].nsPerSample -
+                  r.components.closedFloor.nsPerSample) /
+                r.components[id].nsPerSample,
+            ),
+          ),
+        ),
+      ),
+      0.01,
+    ],
   };
   const checks = Object.fromEntries(
     Object.entries(limits).map(([key, [actual, limit]]) => [
