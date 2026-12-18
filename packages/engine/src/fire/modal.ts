@@ -89,33 +89,83 @@ export class ModalBank {
     impulses?: Float64Array,
   ) {
     if ((!this.active && !impulses) || from >= to) return;
-    let ringing = false;
-    for (let m = 0; m < this.count; m++) {
-      const a = this.feedback[m],
-        b = this.loss[m],
-        feed = this.feed[m];
-      let y = this.current[m],
-        z = this.previous[m];
+    // Both quality tiers use groups of four. Independent recurrences share an
+    // output write and keep the CPU busy through the feedback latency.
+    for (let m = 0; m < this.count; m += 4) {
+      const a0 = this.feedback[m],
+        a1 = this.feedback[m + 1],
+        a2 = this.feedback[m + 2],
+        a3 = this.feedback[m + 3];
+      const b0 = this.loss[m],
+        b1 = this.loss[m + 1],
+        b2 = this.loss[m + 2],
+        b3 = this.loss[m + 3];
+      let y0 = this.current[m],
+        y1 = this.current[m + 1],
+        y2 = this.current[m + 2],
+        y3 = this.current[m + 3];
+      let z0 = this.previous[m],
+        z1 = this.previous[m + 1],
+        z2 = this.previous[m + 2],
+        z3 = this.previous[m + 3];
       if (impulses) {
+        const f0 = this.feed[m],
+          f1 = this.feed[m + 1],
+          f2 = this.feed[m + 2],
+          f3 = this.feed[m + 3];
         for (let i = from; i < to; i++) {
-          const next = a * y - b * z + impulses[i] * feed;
-          output[i] += next;
-          z = y;
-          y = next;
+          const x = impulses[i];
+          const n0 = a0 * y0 - b0 * z0 + f0 * x,
+            n1 = a1 * y1 - b1 * z1 + f1 * x,
+            n2 = a2 * y2 - b2 * z2 + f2 * x,
+            n3 = a3 * y3 - b3 * z3 + f3 * x;
+          output[i] += n0 + n1 + n2 + n3;
+          z0 = y0;
+          y0 = n0;
+          z1 = y1;
+          y1 = n1;
+          z2 = y2;
+          y2 = n2;
+          z3 = y3;
+          y3 = n3;
         }
       } else {
         for (let i = from; i < to; i++) {
-          const next = a * y - b * z;
-          output[i] += next;
-          z = y;
-          y = next;
+          const n0 = a0 * y0 - b0 * z0,
+            n1 = a1 * y1 - b1 * z1,
+            n2 = a2 * y2 - b2 * z2,
+            n3 = a3 * y3 - b3 * z3;
+          output[i] += n0 + n1 + n2 + n3;
+          z0 = y0;
+          y0 = n0;
+          z1 = y1;
+          y1 = n1;
+          z2 = y2;
+          y2 = n2;
+          z3 = y3;
+          y3 = n3;
         }
       }
-      this.current[m] = y;
-      this.previous[m] = z;
+      this.current[m] = y0;
+      this.current[m + 1] = y1;
+      this.current[m + 2] = y2;
+      this.current[m + 3] = y3;
+      this.previous[m] = z0;
+      this.previous[m + 1] = z1;
+      this.previous[m + 2] = z2;
+      this.previous[m + 3] = z3;
+    }
+    let ringing = false;
+    for (let m = 0; m < this.count; m++) {
+      const y = this.current[m];
       // Recover the quadrature component to distinguish quiet tails from zero crossings.
-      const quadrature = (b * z - 0.5 * a * y) * this.inverseSine[m];
-      if (y * y + quadrature * quadrature > 1e-14) ringing = true;
+      const quadrature =
+        (this.loss[m] * this.previous[m] - 0.5 * this.feedback[m] * y) *
+        this.inverseSine[m];
+      if (y * y + quadrature * quadrature > 1e-14) {
+        ringing = true;
+        break;
+      }
     }
     if (ringing) this.active = true;
     else this.clear();
