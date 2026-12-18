@@ -5,7 +5,7 @@ import { handleAlexa } from "./handler";
 import { parseToken } from "./playback";
 
 import { envelope } from "./verify";
-import { names } from "./vocabulary";
+import { fireKeys, fireSlotId, names } from "./vocabulary";
 
 const fixtures: Record<string, { type: string }> = await Bun.file(
   new URL("./requests.json", import.meta.url),
@@ -238,10 +238,15 @@ test("all locale models agree with the handler and runtime vocabulary", async ()
         .every((s) => s.trim() !== "{query}"),
     ).toBe(true);
     const values = m.types[0].values;
-    expect(values.map((v: { id: string }) => v.id)).toEqual(
+    // Rain ids first, then the fire ids from the generated vocabulary (F11).
+    const rainValues = values.slice(0, Object.keys(PRESETS).length);
+    expect(rainValues.map((v: { id: string }) => v.id)).toEqual(
       Object.keys(PRESETS),
     );
-    for (const v of values)
+    expect(
+      values.slice(rainValues.length).map((v: { id: string }) => v.id),
+    ).toEqual(fireKeys.map(fireSlotId));
+    for (const v of rainValues)
       for (const spoken of [v.name.value, ...v.name.synonyms])
         expect(
           names[v.id as keyof typeof names] as readonly string[],

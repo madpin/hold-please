@@ -1,6 +1,6 @@
 // Natural-language scene handler and shared-key quotas.
 import type { Database } from "bun:sqlite";
-import { type Scene, SceneSchema } from "@hold-please/scene";
+import { type AnyScene, MixSchema, SceneSchema } from "@hold-please/scene";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { createSessionCookies } from "../llm/cookie";
@@ -10,14 +10,18 @@ import { createLimiter } from "../rate-limit";
 import { boundedText } from "./body";
 import { generate, type Mode, NlError } from "./client";
 
-const request = z
-  .strictObject({
-    prompt: z.string().trim().min(1).max(500),
-    base: SceneSchema.optional(),
-    scene: SceneSchema.optional(),
-  })
-  .refine((v) => !(v.base && v.scene));
+const requestFor = <S extends z.ZodType>(scene: S) =>
+  z
+    .strictObject({
+      prompt: z.string().trim().min(1).max(500),
+      base: scene.optional(),
+      scene: scene.optional(),
+    })
+    .refine((v) => !(v.base && v.scene));
+const request = requestFor(SceneSchema);
+const mixRequest = requestFor(z.union([SceneSchema, MixSchema]));
 export function createNlRoute(options: {
+  fire?: boolean;
   db: Database;
   now: () => number;
   cookies: ReturnType<typeof createSessionCookies>;
@@ -30,6 +34,9 @@ export function createNlRoute(options: {
   key?: string;
 }) {
   const { now, cookies, models } = options;
+  const fire = options.fire === true;
+  // A mix with a fire layer is larger than a v1 scene.
+  const bodyLimit = fire ? 16384 : 4096;
   const fallbackIp = createLimiter(5, 3600000, now);
   const site = createLimiter(15, 60000, now);
   let mode: Mode = "json_schema";
@@ -60,7 +67,7 @@ export function createNlRoute(options: {
   });
   async function complete(
     prompt: string,
-    base: Scene | undefined,
+    base: AnyScene | undefined,
     ip: string,
     session?: ReturnType<typeof cookies.openSession>,
     signal?: AbortSignal,
@@ -84,6 +91,7 @@ export function createNlRoute(options: {
     let firstCall = true;
     const result = await generate(prompt, base, {
       ...options,
+      fire,
       connection,
       signal,
       shared: !session,
@@ -109,18 +117,20 @@ export function createNlRoute(options: {
       try {
         let body: unknown;
         try {
-          if (Number(context.req.header("content-length")) > 4096)
+          if (Number(context.req.header("content-length")) > bodyLimit)
             throw new RangeError();
-          body = JSON.parse(await boundedText(context.req.raw.body, 4096));
+          body = JSON.parse(await boundedText(context.req.raw.body, bodyLimit));
         } catch (e) {
           if (e instanceof RangeError)
             throw new NlError(
               413,
               "body_too_large",
-              "Request body exceeds 4 KB",
+              `Request body exceeds ${bodyLimit / 1024} KB`,
             );
         }
-        const parsed = request.safeParse(body);
+        const parsed = fire
+          ? mixRequest.safeParse(body)
+          : request.safeParse(body);
         if (!parsed.success)
           throw new NlError(
             400,
@@ -148,6 +158,9 @@ export function createNlRoute(options: {
           model: result.model,
           usage: result.usage,
           source: session ? "user" : "server",
+          ...("notes" in result && result.notes?.length
+            ? { notes: result.notes }
+            : {}),
         });
       } catch (e) {
         if (!(e instanceof NlError)) throw e;

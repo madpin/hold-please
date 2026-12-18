@@ -420,6 +420,7 @@ export function createApp({
 
   const nlLimit = createLimiter(20, 3600000, now);
   const nl = createNlRoute({
+    fire,
     db,
     now,
     cookies,
@@ -445,6 +446,7 @@ export function createApp({
   if (alexaLimit && signer && alexaSkillId) {
     const handle = alexaRoute({
       skillId: alexaSkillId,
+      fire,
       verification: { now, ...alexaVerification },
       scenes,
       origin: publicUrl,

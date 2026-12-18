@@ -1,14 +1,24 @@
 // Completion transports, capability negotiation and one validation repair.
-import type { Scene } from "@hold-please/scene";
+import type { AnyScene } from "@hold-please/scene";
 import type { ExchangeFetch } from "../llm/exchange";
 import { callCustomEndpoint, type EndpointDeps } from "../llm/safe-fetch";
 import { EndpointError } from "../llm/ssrf";
 import { boundedText } from "./body";
-import { groups, sceneOutputSchema } from "./llm-schema";
+import {
+  fireGroups,
+  groups,
+  mixOutputSchema,
+  rainGroups,
+  sceneOutputSchema,
+  sharedGroups,
+} from "./llm-schema";
 import {
   completionText,
+  FIRE_DROPPED,
+  hasFireLayer,
   InvalidSceneOutput,
   normalize,
+  normalizeMix,
   parseObject,
   record,
 } from "./parse";
@@ -45,6 +55,7 @@ type Options = {
   endpoint?: EndpointDeps;
   timeoutMs?: number;
   shared?: boolean;
+  fire?: boolean;
   signal?: AbortSignal;
   beforeCall?: (mode: Mode) => void | Promise<void>;
 };
@@ -132,11 +143,13 @@ function tokenUsage(value: unknown) {
 }
 export async function generate(
   prompt: string,
-  base: Scene | undefined,
+  base: AnyScene | undefined,
   options: Options,
 ) {
   const { connection: c, models } = options;
-  const conversation = messages(prompt, base);
+  const fire = options.fire === true;
+  const outputSchema = fire ? mixOutputSchema : sceneOutputSchema;
+  const conversation = messages(prompt, base, fire);
   let repaired = false;
   for (let i = MODES.indexOf(c.mode); i < MODES.length; ) {
     const mode = MODES[i];
@@ -151,7 +164,7 @@ export async function generate(
               json_schema: {
                 name: "scene",
                 strict: true,
-                schema: sceneOutputSchema,
+                schema: outputSchema,
               },
             },
           }
@@ -199,7 +212,12 @@ export async function generate(
       const raw = parseObject(
         completionText(data?.choices?.[0]?.message?.content),
       );
-      const result = normalize(raw);
+      const result = fire
+        ? normalizeMix(raw, true)
+        : {
+            ...normalize(raw),
+            ...(hasFireLayer(raw) ? { notes: [FIRE_DROPPED] } : {}),
+          };
       const model =
         typeof data.model === "string" &&
         data.model.length <= 200 &&
@@ -213,17 +231,33 @@ export async function generate(
         )
       )
         throw upstreamError();
-      const complete =
-        Object.keys(raw).length === sceneOutputSchema.required.length &&
-        raw.name === result.scene.name &&
-        Object.entries(groups).every(([group, params]) => {
-          const fields = raw[group];
+      const hasAll = (
+        values: unknown,
+        source: Record<string, Record<string, unknown>>,
+      ) =>
+        Object.entries(source).every(([group, params]) => {
+          const fields = record(values) ? values[group] : undefined;
           return (
             record(fields) &&
             Object.keys(fields).length === Object.keys(params).length &&
             Object.keys(params).every((k) => Object.hasOwn(fields, k))
           );
         });
+      const complete = fire
+        ? Object.keys(raw).length === mixOutputSchema.required.length &&
+          raw.name === result.scene.name &&
+          hasAll(raw.shared, sharedGroups) &&
+          (["rain", "fire"] as const).every((type) => {
+            const layer = raw[type];
+            return (
+              layer === null ||
+              (record(layer) &&
+                hasAll(layer.params, type === "rain" ? rainGroups : fireGroups))
+            );
+          })
+        : Object.keys(raw).length === sceneOutputSchema.required.length &&
+          raw.name === result.scene.name &&
+          hasAll(raw, groups);
       return { ...result, model, usage, mode, complete };
     } catch (e) {
       if (e instanceof NlError) throw e;

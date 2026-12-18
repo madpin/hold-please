@@ -135,6 +135,166 @@
                 "value": "summer porch storm",
                 "synonyms": ["porch"]
               }
+            },
+            {
+              "id": "fire-wood-hearth",
+              "name": {
+                "value": "wood hearth",
+                "synonyms": [
+                  "fireplace",
+                  "a fireplace",
+                  "log fire",
+                  "crackling log fire",
+                  "crackling fire"
+                ]
+              }
+            },
+            {
+              "id": "fire-wood-stove",
+              "name": {
+                "value": "wood stove",
+                "synonyms": ["stove", "cast iron stove"]
+              }
+            },
+            {
+              "id": "fire-stove-open",
+              "name": {
+                "value": "stove with the door open",
+                "synonyms": ["open stove"]
+              }
+            },
+            {
+              "id": "fire-gas-log",
+              "name": {
+                "value": "gas fire",
+                "synonyms": ["gas log", "gas fireplace"]
+              }
+            },
+            {
+              "id": "fire-coal-grate",
+              "name": {
+                "value": "coal fire",
+                "synonyms": ["coal", "coal grate"]
+              }
+            },
+            {
+              "id": "fire-electric-flame",
+              "name": {
+                "value": "electric fire",
+                "synonyms": ["electric fireplace", "electric flame"]
+              }
+            },
+            {
+              "id": "fire-campfire",
+              "name": {
+                "value": "campfire",
+                "synonyms": ["cozy campfire", "camp fire"]
+              }
+            },
+            {
+              "id": "fire-bonfire",
+              "name": {
+                "value": "bonfire",
+                "synonyms": ["big bonfire"]
+              }
+            },
+            {
+              "id": "fire-fire-pit",
+              "name": {
+                "value": "fire pit",
+                "synonyms": ["backyard fire pit"]
+              }
+            },
+            {
+              "id": "fire-chiminea",
+              "name": {
+                "value": "chiminea",
+                "synonyms": ["patio fire"]
+              }
+            },
+            {
+              "id": "fire-candle",
+              "name": {
+                "value": "candle",
+                "synonyms": ["a candle", "candle flame"]
+              }
+            },
+            {
+              "id": "fire-torch",
+              "name": {
+                "value": "torch",
+                "synonyms": ["burning torch"]
+              }
+            },
+            {
+              "id": "fire-forge",
+              "name": {
+                "value": "forge",
+                "synonyms": ["blacksmith forge"]
+              }
+            },
+            {
+              "id": "fire-sauna-stove",
+              "name": {
+                "value": "sauna stove",
+                "synonyms": ["sauna"]
+              }
+            },
+            {
+              "id": "fire-leaf-pile",
+              "name": {
+                "value": "burning leaves",
+                "synonyms": ["leaf fire"]
+              }
+            },
+            {
+              "id": "fire-embers",
+              "name": {
+                "value": "last embers",
+                "synonyms": ["embers", "glowing embers"]
+              }
+            },
+            {
+              "id": "fire-yule-log",
+              "name": {
+                "value": "yule log",
+                "synonyms": ["christmas fire"]
+              }
+            },
+            {
+              "id": "mix-hearth-rain",
+              "name": {
+                "value": "hearth and rain",
+                "synonyms": ["fireplace and rain", "fireplace with rain"]
+              }
+            },
+            {
+              "id": "mix-cabin-storm",
+              "name": {
+                "value": "cabin in a storm",
+                "synonyms": ["wood stove with rain", "cabin storm"]
+              }
+            },
+            {
+              "id": "mix-hall-thunder",
+              "name": {
+                "value": "stone hall thunderstorm",
+                "synonyms": ["hall thunder", "fire and thunder"]
+              }
+            },
+            {
+              "id": "mix-campfire-drizzle",
+              "name": {
+                "value": "campfire in the drizzle",
+                "synonyms": ["campfire with rain", "campfire and drizzle"]
+              }
+            },
+            {
+              "id": "mix-sleepy-embers",
+              "name": {
+                "value": "sleepy embers",
+                "synonyms": ["embers and rain", "sleep fire"]
+              }
             }
           ]
         }
