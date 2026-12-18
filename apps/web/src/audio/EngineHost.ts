@@ -371,14 +371,17 @@ export function seekFire(sec: number) {
     playback.advance(position, heldSeed);
     if (!fire) syncFire();
   };
+  const mine = ++seekToken;
   if (audio.state !== "running") return send();
   hold(gain.gain, audio.currentTime);
   gain.gain.linearRampToValueAtTime(0, audio.currentTime + 0.03);
   setTimeout(() => {
+    if (mine !== seekToken) return;
     send();
     envelope(0.08);
   }, 40);
 }
+let seekToken = 0;
 let resumeSleep: number | undefined;
 function setSleepRemaining(seconds: number) {
   if (!ctx) return;
