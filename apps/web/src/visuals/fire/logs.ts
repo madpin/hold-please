@@ -23,7 +23,8 @@ void main(){
     float n=noise(uv*vec2(8.,3.)+seed);
     float pockets=.55+.47*n+.17*noise(uv*vec2(17.,8.)+vec2(phase*.15,seed));
     float core=1.-smoothstep(.08,.58,length((uv-vec2(.48,.43))*vec2(1.,.51)));
-    float radiant=clamp((.14+.92*sqrt(heat))*pockets*(.55+.48*core),0.,1.);
+    float breath=.94+.09*sin(phase*1.37+n*7.)+.045*sin(phase*.73+uv.x*9.);
+    float radiant=clamp((.12+.92*sqrt(heat))*pockets*(.55+.48*core)*breath,0.,1.);
     float charred=clamp(.19+.52*heat+.55*(1.-mass)+.23*n,0.,1.);
     float ash=clamp((1.-mass)*.85+(1.-radiant)*.22+.25*n-.14,0.,1.);
     color=vec4(radiant,charred,ash,1.);
