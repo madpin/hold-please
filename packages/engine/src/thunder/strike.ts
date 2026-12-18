@@ -1,6 +1,6 @@
 // Lightning candidate thinning and strike resolution.
 import type { Scene } from "../../../scene/src/index";
-import { exp2, LN2, pow } from "../dsp/math";
+import { exp2, LN2, log2, pow } from "../dsp/math";
 import { Rng } from "../dsp/rng";
 import { ThunderPlan } from "./plan";
 
@@ -38,6 +38,18 @@ export function acceptStrike(
     ((scene.thunder.rate / 12) * intensityGain(intensity * m)) / 2.5
   );
 }
+const NEAR_M = 100;
+const FAR_M = 40000;
+const FOLD_SPAN = log2(FAR_M / NEAR_M);
+// A wide spread pushes some strikes past the limits. Folding them back keeps
+// the mix of distances instead of piling every excess strike onto 100 m or 40 km.
+function foldDistance(meters: number) {
+  if (!(meters > 0)) return NEAR_M;
+  if (meters === Infinity) return FAR_M;
+  if (meters >= NEAR_M && meters <= FAR_M) return meters;
+  const x = Math.abs(log2(meters / NEAR_M)) % (2 * FOLD_SPAN);
+  return NEAR_M * exp2(x > FOLD_SPAN ? 2 * FOLD_SPAN - x : x);
+}
 export function cutoff(meters: number) {
   return 6000 / (1 + 1.3 * pow(meters / 1000, 1.1)) + 90;
 }
@@ -68,10 +80,8 @@ export function resolveStrike(
 ) {
   const { distance, spread, power, roll, delayMode } = scene.thunder;
   rng.reset(candidate.seed);
-  const distM = clamp(
+  const distM = foldDistance(
     distance * 1000 * tdist * exp2(((0.25 + 0.5 * spread) * candidate.z) / LN2),
-    100,
-    40000,
   );
   const energy = 0.3 + 0.7 * candidate.beta;
   const L = clamp(

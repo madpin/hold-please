@@ -23,6 +23,7 @@ import { PromptBar } from "./PromptBar";
 import { SheetHandle } from "./SheetHandle";
 import { Slider } from "./Slider";
 import { SurfaceTile } from "./SurfaceMixer";
+import { ThunderRange } from "./ThunderRange";
 import { TransportBar } from "./TransportBar";
 
 const controls = groups();
@@ -35,6 +36,12 @@ function setValue(path: ParameterPath, value: string | number | boolean) {
   const patch = key
     ? { [group]: { ...Reflect.get(scene, group), [key]: value } }
     : { [group]: value };
+  player.setState({ scene: clampScene({ ...scene, ...patch }), preset: "" });
+  params(patch);
+}
+function setThunderRange(distance: number, spread: number) {
+  const scene = player.getState().scene;
+  const patch = { thunder: { ...scene.thunder, distance, spread } };
   player.setState({ scene: clampScene({ ...scene, ...patch }), preset: "" });
   params(patch);
 }
@@ -184,6 +191,16 @@ export function GlassPanel() {
                     const value = key
                       ? Reflect.get(Reflect.get(scene, group), key)
                       : scene.seed;
+                    if (path === "thunder.spread") return null;
+                    if (path === "thunder.distance")
+                      return (
+                        <ThunderRange
+                          key={path}
+                          distance={scene.thunder.distance}
+                          spread={scene.thunder.spread}
+                          onChange={setThunderRange}
+                        />
+                      );
                     if (path === "seed")
                       return (
                         <div key={path}>

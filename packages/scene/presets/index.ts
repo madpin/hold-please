@@ -25,7 +25,7 @@ export const PRESETS = {
     env: { listener: "indoors" },
     surfaces: { window: 0.9 },
     rain: { intensity: 0.65 },
-    thunder: { distance: 2, rate: 1.5 },
+    thunder: { distance: 2, spread: 1.6, rate: 1.5 },
     director: { evolution: "building" },
   }),
   "distant-thunderstorm": SceneSchema.parse({
@@ -33,7 +33,12 @@ export const PRESETS = {
     visual: { timeOfDay: 18.5 },
     seed: 4,
     rain: { distance: 0.8 },
-    thunder: { distance: 8, delayMode: "compressed", roll: 0.9 },
+    thunder: {
+      distance: 8,
+      spread: 1.2,
+      delayMode: "compressed",
+      roll: 0.9,
+    },
     director: { evolution: "passing" },
   }),
   "tent-downpour": SceneSchema.parse({
