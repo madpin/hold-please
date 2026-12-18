@@ -5,6 +5,7 @@ import type { RainGlass } from "../visuals/renderer";
 import { scheduleFlash } from "../visuals/schedule";
 import { mediaSession } from "./mediaSession";
 import { automate, hold } from "./outputGain";
+import { RemoteTimeline } from "./RemoteTimeline";
 import { sleep } from "./sleep";
 import { LocalTimeline, TimelinePlayback } from "./timeline";
 import { bead } from "./timing";
@@ -25,6 +26,7 @@ export const clock = () =>
   ctx
     ? ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0)
     : performance.now() / 1000;
+const remoteTimeline = true;
 let timeline: TimelinePlayback | undefined;
 const probe = {
   timelineLoads: 0,
@@ -100,9 +102,9 @@ export async function play() {
     if (!node) {
       await ctx.audioWorklet.addModule(url);
       const scene = player.getState().scene;
-      timeline = new TimelinePlayback(
+      const playback = new TimelinePlayback(
         scene,
-        new LocalTimeline(),
+        remoteTimeline ? new RemoteTimeline() : new LocalTimeline(),
         (chunk, restart) => {
           probe.timelineLoads++;
           if (!restart) {
@@ -125,7 +127,7 @@ export async function play() {
         },
         (time) => node?.port.postMessage({ type: "dropAfter", time }),
       );
-      const chunk = timeline.initialChunk();
+      const chunk = await playback.initialChunk();
       probe.timelineLoads++;
       const pref = player.getState().prefs.quality;
       const tier = pref === "Auto" ? 2 : { High: 2, Medium: 1, Low: 0 }[pref];
@@ -139,6 +141,8 @@ export async function play() {
       analyser = ctx.createAnalyser();
       buffer = new Float32Array(analyser.fftSize);
       node.connect(gain).connect(analyser).connect(ctx.destination);
+      timeline = playback;
+      if (scene !== player.getState().scene) loadScene();
       ctx.onstatechange = () => {
         if (busy || !ctx) return;
         if (ctx.state === "running") {

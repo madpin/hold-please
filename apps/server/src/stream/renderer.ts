@@ -1,6 +1,7 @@
 // Shared render path for timed broadcasts and offline measurements.
 import { Engine } from "@hold-please/engine";
 import type { Scene } from "@hold-please/scene";
+import type { TimelineCache } from "../director-timeline";
 import { DirectorEventSource, type EventSource } from "./events";
 import { createMp3Encoder, type Mp3Encoder, SAMPLE_RATE } from "./mp3";
 
@@ -17,6 +18,7 @@ type PcmSink = (left: Float32Array, right: Float32Array) => void;
 
 export interface StreamRenderer {
   render(frames: number, pcm?: PcmSink): Uint8Array;
+  prepare?(frames: number): void;
   startMp3?(): Promise<void>;
   close(): Uint8Array;
 }
@@ -26,6 +28,7 @@ export class SceneRenderer implements StreamRenderer {
   private readonly left = new Float32Array(TICK_FRAMES);
   private readonly right = new Float32Array(TICK_FRAMES);
   private frames = 0;
+  private preparedThrough = 0;
   private mp3Start?: Promise<void>;
 
   constructor(
@@ -56,15 +59,23 @@ export class SceneRenderer implements StreamRenderer {
     return this.mp3Start;
   }
 
+  prepare(frames: number): void {
+    if (!this.engine) throw new Error("Renderer is closed");
+    const through = this.frames + frames;
+    if (through <= this.preparedThrough) return;
+    this.events.feed(
+      this.startSec + this.frames / SAMPLE_RATE,
+      this.startSec + through / SAMPLE_RATE,
+      this.engine,
+    );
+    this.preparedThrough = through;
+  }
+
   render(frames: number, pcm?: PcmSink): Uint8Array {
     if (!this.engine) throw new Error("Renderer is closed");
     if (!Number.isInteger(frames) || frames < 1 || frames > TICK_FRAMES)
       throw new RangeError("Invalid render size");
-    this.events.feed(
-      this.startSec + this.frames / SAMPLE_RATE,
-      this.startSec + (this.frames + frames) / SAMPLE_RATE,
-      this.engine,
-    );
+    if (this.frames + frames > this.preparedThrough) this.prepare(frames);
     this.engine.render(this.left, this.right, frames);
     this.frames += frames;
     const left =
@@ -87,10 +98,13 @@ export async function createRenderer(
   seed: number,
   startSec: number,
   mp3 = true,
+  timelineCache?: TimelineCache,
 ): Promise<StreamRenderer> {
+  const seededScene = { ...scene, seed };
   return new SceneRenderer(
-    { ...scene, seed },
+    seededScene,
     startSec,
     mp3 ? await createMp3Encoder() : undefined,
+    new DirectorEventSource(seededScene, startSec, timelineCache),
   );
 }

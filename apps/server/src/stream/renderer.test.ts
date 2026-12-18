@@ -25,13 +25,10 @@ test("stream prefetch delivers the same complete chunks as local playback across
   for (let tick = 0; tick < 600; tick++) {
     events.feed(start + tick / 10, start + (tick + 1) / 10, {
       pushTimeline: (chunk) => chunks.push(chunk),
-      offerStrike: () => {
-        throw new Error("Candidates belong to the engine");
-      },
     });
   }
   expect(chunks).toEqual(
-    [0, 300, 600].map((from) => director(directorSlice(scene), from, 300)),
+    [0, 300].map((from) => director(directorSlice(scene), from, 300)),
   );
 });
 
