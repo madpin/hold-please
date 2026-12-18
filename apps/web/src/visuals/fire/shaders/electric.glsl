@@ -111,7 +111,7 @@ vec3 crystals(vec3 c, vec2 p, float power, float loop) {
     float flash=step(.73,stone)*twinkle*exp(-13.*dot(toward+vec2(.065,-.045),toward+vec2(.065,-.045)));
     vec3 glass=vec3(.089,.113,.132)*(.52+.85*facet);
     glass+=power*led*(.10+1.50*stone*facet+flash*1.9);
-    glass+=vec3(.83,.88,1.)*flash*(.10+power*.77);
+    glass+=vec3(.83,.88,1.)*flash*power*(.10+.77*power);
     glass*=.65+.35*smoothstep(-.10,-.04,p.y);
     return mix(c,mix(vec3(.016,.020,.025)+led*power*.095,glass,edge),bed);
 }

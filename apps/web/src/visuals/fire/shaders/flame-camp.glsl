@@ -162,10 +162,13 @@ vec4 camp(vec2 p) {
     float leaves=smoothstep(.47,.83,moisture);
     h*=1.-.40*leaves;
     c=over(c,tongues(p-vec2(-.009,.022),vec2(.244+.026*size,h)));
-    if(leaves<.98) {
+    float logFade=1.-smoothstep(.55,.98,leaves);
+    if(logFade>.001) {
+        vec4 before=c;
         c=laidLog(c,p,vec2(-.247,-.058),vec2(-.032,.164),.039,6.,light*1.4);
         c=laidLog(c,p,vec2(.188,-.062),vec2(.028,.114),.046,11.,light*1.5);
         c=laidLog(c,p,vec2(.035,-.086),vec2(-.052,.077),.033,16.,light*1.2);
+        c=mix(before,c,logFade);
     }
     if(leaves>.01) {
         vec2 mound=p-vec2(-.012,.013);

@@ -63,7 +63,8 @@ export function compositionPass(
         gl.uniform2f(loc("origin"), x, y);
         gl.uniform2f(loc("lightOffset"), light.x - x, light.y - y);
         gl.uniform1f(loc("zoom"), scale);
-        gl.uniform1f(loc("time"), time * (frame.reducedMotion ? 0.32 : 1));
+        const noiseTime = ((frame.time % 16384) + 16384) % 16384;
+        gl.uniform1f(loc("time"), noiseTime * (frame.reducedMotion ? 0.32 : 1));
         gl.uniform1f(loc("seed"), (frame.seed >>> 0) % 997);
         gl.uniform1f(loc("burn"), u.burn);
         gl.uniform1f(loc("heat"), u.heat);
