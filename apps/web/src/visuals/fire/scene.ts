@@ -1,0 +1,192 @@
+// Fire scene: canvas, quality tiers, pass orchestration and context loss.
+import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
+import type { VisualParams } from "../params";
+import { type Quality, QualityController } from "../quality";
+import bloom from "../shaders/bloom.glsl?raw";
+import finish from "../shaders/composite.glsl?raw";
+import vertex from "../shaders/screen.glsl?raw";
+import { visualClock } from "../VisualClock";
+import { createEvents, type FireVisualEvent } from "./events";
+import { fallback } from "./fallback";
+import { passes as flame } from "./flame";
+import { passes as logs } from "./logs";
+import { fireParams } from "./params";
+import { passes as particles } from "./particles";
+import { housingFor, rooms } from "./registry";
+import type {
+  CreatePass,
+  FireOptions,
+  Frame,
+  Housing,
+  Pass,
+  Room,
+} from "./types";
+
+const fragments = import.meta.glob<string>("./shaders/*.glsl", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const sources = {
+  ...Object.fromEntries(
+    Object.entries(fragments).map(([path, src]) => [path.slice(10, -5), src]),
+  ),
+  vertex,
+  bloom,
+  finish,
+};
+const factories = { ...flame, ...logs, ...particles };
+export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
+  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+  const controller = new QualityController();
+  const clock = opts.clock ?? visualClock();
+  let { params, curves, quality = "auto" } = opts;
+  let rain: Partial<VisualParams> | null = null;
+  let prior: number | undefined,
+    raf = 0,
+    paused = false,
+    dead = false,
+    lost = false;
+  const active = new Map<Pass, ReturnType<CreatePass>>();
+  const textures = new Map<Pass, WebGLTexture>();
+  const events = createEvents();
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  function release() {
+    for (const pass of active.values()) pass.destroy();
+    active.clear();
+    textures.clear();
+  }
+  function draw() {
+    const tier = controller.stats.tier;
+    canvas.hidden = tier === 0;
+    if (!tier || lost || dead) return;
+    const time = clock();
+    const uniforms = fireParams(params, curves, time);
+    if (!gl) {
+      fallback(canvas, uniforms.clear);
+      return;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(...uniforms.clear, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const room: Room = rooms[params.room.kind];
+    const housing: Housing = housingFor(params);
+    const frame: Frame = {
+      events: events.sample(time),
+      textures,
+      time,
+      seed: opts.seed ?? 1,
+      tier,
+      uniforms,
+      housing,
+      room,
+      window: rain,
+      reducedMotion: opts.reducedMotion ?? motion.matches,
+    };
+    for (const name of housing.passes) {
+      const factory =
+        housing.factories?.[name] ??
+        (name === "room" ? room.create : factories[name]);
+      if (!factory) continue;
+      let pass = active.get(name);
+      if (!pass) {
+        pass = factory(gl, sources);
+        active.set(name, pass);
+      }
+      pass.draw(frame);
+    }
+  }
+  function resize() {
+    const scale = controller.stats.tier === 1 ? 0.6 : 1;
+    controller.stats.resolutionScale = controller.stats.tier ? scale : 0;
+    const width = Math.max(1, Math.round(canvas.clientWidth * scale));
+    const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    draw();
+  }
+  function tick(stamp: number) {
+    raf = 0;
+    if (paused || dead || lost) return;
+    const before = controller.stats.tier;
+    if (prior !== undefined)
+      controller.sample(stamp - prior, quality === "auto");
+    prior = stamp;
+    if (before !== controller.stats.tier) resize();
+    else draw();
+    if (controller.stats.tier) raf = requestAnimationFrame(tick);
+  }
+  function stop() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    prior = undefined;
+    controller.reset();
+  }
+  function start() {
+    if (!raf && !paused && !dead && !lost && controller.stats.tier)
+      raf = requestAnimationFrame(tick);
+  }
+  function setQuality(q: Quality) {
+    quality = q;
+    controller.settle(q === "auto" ? 2 : q);
+    canvas.hidden = !controller.stats.tier;
+    resize();
+    stop();
+    start();
+  }
+  function onLost(e: Event) {
+    e.preventDefault();
+    lost = true;
+    active.clear();
+    textures.clear();
+    stop();
+    fallback(canvas, fireParams(params, curves, clock()).clear);
+  }
+  function restore() {
+    lost = false;
+    resize();
+    start();
+  }
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", restore);
+  setQuality(quality);
+  return {
+    stats: controller.stats,
+    event(e: FireVisualEvent, at = clock()) {
+      events.event(e, at);
+    },
+    setQuality,
+    resize,
+    setParams(p: FireParams, c?: FireTimelineChunk["curves"]) {
+      if (
+        params.room.kind !== p.room.kind ||
+        housingFor(params) !== housingFor(p)
+      )
+        release();
+      params = p;
+      curves = c;
+      draw();
+    },
+    setWindow(p: Partial<VisualParams> | null) {
+      rain = p;
+      draw();
+    },
+    pause() {
+      paused = true;
+      stop();
+    },
+    resume() {
+      paused = false;
+      start();
+    },
+    destroy() {
+      dead = true;
+      stop();
+      release();
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", restore);
+    },
+  };
+}
+export type FireScene = ReturnType<typeof createFireScene>;

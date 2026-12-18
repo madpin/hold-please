@@ -1,0 +1,257 @@
+// Fixed-clock Chromium screenshots for the fire scaffold and rain regression.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+const { values } = parseArgs({
+  args: Bun.argv.slice(2),
+  options: {
+    out: { type: "string" },
+    url: { type: "string" },
+    chrome: { type: "string" },
+    preset: { type: "string", default: "fire/wood-hearth" },
+    seed: { type: "string", default: "101" },
+    t: { type: "string", default: "3" },
+    w: { type: "string", default: "640" },
+    h: { type: "string", default: "360" },
+    tier: { type: "string", default: "2" },
+    sheet: { type: "boolean" },
+    rain: { type: "boolean" },
+  },
+});
+const width = Number(values.w),
+  height = Number(values.h),
+  time = Number(values.t),
+  tier = Number(values.tier);
+if (
+  ![width, height].every((x) => Number.isSafeInteger(x) && x > 0) ||
+  ![0, 1, 2].includes(tier) ||
+  !Number.isFinite(time) ||
+  !Number.isSafeInteger(Number(values.seed))
+)
+  throw Error("Invalid dimensions, time, seed or tier");
+const out = resolve(values.out ?? process.env.HP_OUT_DIR ?? ".out");
+const url = new URL(values.url ?? "http://127.0.0.1:5186");
+const chrome =
+  values.chrome ??
+  process.env.CHROME_BIN ??
+  [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    Bun.which("google-chrome"),
+    Bun.which("chromium"),
+  ].find((p) => p && existsSync(p));
+if (!chrome) throw Error("Set CHROME_BIN to a Chromium executable");
+const profile = mkdtempSync(join(tmpdir(), "fire-shots-"));
+let server: Bun.Subprocess | undefined,
+  browser: Bun.Subprocess | undefined,
+  socket: WebSocket | undefined;
+async function until<T>(probe: () => Promise<T | undefined>) {
+  const deadline = performance.now() + 30000;
+  while (performance.now() < deadline) {
+    const value = await probe();
+    if (value !== undefined) return value;
+    await Bun.sleep(100);
+  }
+  throw Error("Timed out waiting for browser or server");
+}
+const available = async () =>
+  (await fetch(url).catch(() => null))?.ok || undefined;
+try {
+  if (!(await available())) {
+    if (values.url) throw Error("Supplied Vite server unavailable");
+    server = Bun.spawn(
+      [
+        process.execPath,
+        "node_modules/vite/bin/vite.js",
+        "--host",
+        url.hostname,
+        "--port",
+        url.port,
+        "--strictPort",
+      ],
+      {
+        cwd: resolve(import.meta.dir, "../apps/web"),
+        stdout: "ignore",
+        stderr: "inherit",
+      },
+    );
+    await until(available);
+  }
+  browser = Bun.spawn(
+    [
+      chrome,
+      "--headless=new",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--disable-background-networking",
+      "--no-first-run",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "about:blank",
+    ],
+    { stdout: "ignore", stderr: "ignore" },
+  );
+  const port = await until(
+    async () =>
+      (
+        await Bun.file(join(profile, "DevToolsActivePort"))
+          .text()
+          .catch(() => "")
+      ).split("\n")[0] || undefined,
+  );
+  const pages = (await (
+    await fetch(`http://127.0.0.1:${port}/json/list`)
+  ).json()) as { type: string; webSocketDebuggerUrl: string }[];
+  const page = pages.find((p) => p.type === "page");
+  if (!page) throw Error("Chrome did not create a page");
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  socket = ws;
+  await new Promise<void>((ok, fail) => {
+    ws.onopen = () => ok();
+    ws.onerror = fail;
+  });
+  let seq = 0;
+  type Reply = {
+    data?: string;
+    result?: { value?: unknown };
+    exceptionDetails?: unknown;
+  };
+  const pending = new Map<
+    number,
+    { ok: (r: Reply) => void; fail: (e: Error) => void }
+  >();
+  const errors: string[] = [];
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(String(e.data));
+    if (msg.id) {
+      const job = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) job?.fail(Error(msg.error.message));
+      else job?.ok(msg.result);
+    } else if (
+      msg.method === "Runtime.exceptionThrown" ||
+      (msg.method === "Runtime.consoleAPICalled" &&
+        msg.params.type === "error") ||
+      (msg.method === "Log.entryAdded" && msg.params.entry.level === "error")
+    )
+      errors.push(JSON.stringify(msg.params));
+  };
+  async function call(method: string, params: Record<string, unknown> = {}) {
+    const id = ++seq;
+    const reply = new Promise<Reply>((ok, fail) =>
+      pending.set(id, { ok, fail }),
+    );
+    ws.send(JSON.stringify({ id, method, params }));
+    const timer = setTimeout(
+      () => pending.get(id)?.fail(Error(`CDP timeout: ${method}`)),
+      30000,
+    );
+    try {
+      return await reply;
+    } finally {
+      clearTimeout(timer);
+      pending.delete(id);
+    }
+  }
+  async function evaluate(expression: string) {
+    const reply = await call("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (reply.exceptionDetails)
+      throw Error(JSON.stringify(reply.exceptionDetails));
+    return reply.result?.value;
+  }
+  for (const domain of ["Page", "Runtime", "Log"])
+    await call(`${domain}.enable`);
+  await call("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  if (values.rain)
+    await call("Page.addScriptToEvaluateOnNewDocument", {
+      source: `
+  let stamp=0,next=0; const frames=new Map();
+  performance.now=()=>stamp;
+  requestAnimationFrame=fn=>{frames.set(++next,fn); return next};
+  cancelAnimationFrame=id=>frames.delete(id);
+  window.stepRain=t=>{stamp=t;const batch=[...frames.values()];frames.clear();for(const fn of batch)fn(stamp)};
+ `,
+    });
+  url.pathname = values.rain ? "/visuals" : "/visuals/fire";
+  url.search = new URLSearchParams({
+    preset: values.preset,
+    seed: values.seed,
+    t: values.t,
+    w: values.w,
+    h: values.h,
+    tier: values.tier,
+    panel: "0",
+    quality: values.tier,
+  }).toString();
+  await call("Page.navigate", { url: url.href });
+  await until(async () => {
+    if (errors.length) throw Error(errors.join("\n"));
+    return (
+      (await evaluate(
+        values.rain ? "!!window.__hpVisuals" : "!!window.__fireShot",
+      )) || undefined
+    );
+  });
+  await Bun.sleep(2300);
+  const frames: string[] = [];
+  let stats: unknown;
+  for (let i = 0; i < (values.sheet ? 10 : 1); i++) {
+    const t = time + i / 10;
+    stats = await evaluate(
+      values.rain
+        ? `stepRain(${t * 1000});window.__hpVisuals.stats`
+        : `window.__fireShot(${t})`,
+    );
+    const shot = await call("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+    });
+    if (!shot.data) throw Error("Empty screenshot");
+    frames.push(shot.data);
+  }
+  let data = frames[0];
+  if (values.sheet)
+    data = String(
+      await evaluate(
+        `(async()=>{const c=document.createElement("canvas");c.width=${width * 5};c.height=${height * 2};const ctx=c.getContext("2d");const frames=${JSON.stringify(frames)};for(const [i,src] of frames.entries()){const im=new Image();im.src="data:image/png;base64,"+src;await im.decode();ctx.drawImage(im,(i%5)*${width},Math.floor(i/5)*${height});}return c.toDataURL().split(",")[1]})()`,
+      ),
+    );
+  const png = Buffer.from(data, "base64");
+  mkdirSync(out, { recursive: true });
+  const file = join(
+    out,
+    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}-tier${tier}${values.sheet ? "-sheet" : ""}.png`,
+  );
+  await Bun.write(file, png);
+  console.log(
+    JSON.stringify({
+      file,
+      sha256: createHash("sha256").update(png).digest("hex"),
+      stats,
+      errors,
+    }),
+  );
+  if (errors.length) process.exitCode = 1;
+} finally {
+  socket?.close();
+  browser?.kill();
+  server?.kill();
+  await Promise.all([browser?.exited, server?.exited]);
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 3,
+    retryDelay: 100,
+  });
+}

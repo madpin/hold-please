@@ -1,11 +1,14 @@
 // React lifecycle and CSS fallback for the visual stage.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { debugEnabled } from "../debug";
+import { type FireProps, FireStage } from "./fire/FireStage";
+import { stageSelection } from "./fire/registry";
 import { defaults, palette, type VisualParams } from "./params";
 import type { Quality } from "./quality";
 import { createRainGlass, type RainGlass } from "./renderer";
 import "./stage.css";
-export const Stage = forwardRef<
+
+const RainStage = forwardRef<
   RainGlass,
   {
     params: Partial<VisualParams>;
@@ -148,3 +151,12 @@ export const Stage = forwardRef<
     </div>
   );
 });
+
+type RainProps = React.ComponentPropsWithoutRef<typeof RainStage>;
+export const Stage = forwardRef<RainGlass, RainProps | FireProps>(
+  function Stage(props, ref) {
+    const layer = stageSelection<RainProps, FireProps>(props);
+    if (layer.kind === "rain") return <RainStage {...layer.props} ref={ref} />;
+    return <FireStage {...layer.props} />;
+  },
+);
