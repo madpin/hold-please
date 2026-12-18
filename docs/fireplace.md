@@ -631,7 +631,7 @@ All foley comes from the director events (section 5.4) plus a few continuous voi
 | CI assertion | ratio ≤ 1.25 (noise margin) in a `bun test` run over a 20 s render; the PR evidence reports the stricter 1.0 number from three runs |
 | Inventory | per-component ns/sample in `tools/fire-bench.ts`, built in F1, extended by each audio job |
 | Component caps (in `rainUnit`, worst case of the component alone) | shell, distance and housing (F1) 0.05; bed, gust and noise (F3) 0.30; crackle and voices (F4) 0.20; gas, coal, electric, candle (F5) 0.15 (the three fuels blended at once count together); stove, modal and flue (F6) 0.20; foley, all on (F7) 0.10. The caps sum to 1.0; F8a measures the total for every preset and for an everything-on scene |
-| Measured overruns | The everything-on stress scene (all fuels, all foley, every parameter at maximum; not a preset) measures about 1.05 against 1.0, and mix/cabin-storm about 2.0 against 2.0 (within ±10 % machine noise). The quality governor (4.10) and the capacity accounting in `MAX_RENDER_UNITS` cover them |
+| Measured overruns | The everything-on stress scene (all fuels, all foley, every parameter at maximum; not a preset) measures about 1.05 against 1.0, and mix/cabin-storm about 2.0 against 2.0 (within ±10 % machine noise). The audio quality tiers (4.10) and the capacity accounting in `MAX_RENDER_UNITS` cover them |
 
 ### 4.10 Quality tiers
 
