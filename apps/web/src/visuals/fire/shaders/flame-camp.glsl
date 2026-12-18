@@ -34,29 +34,36 @@ vec4 tongues(vec2 p, vec2 extent) {
         taper*=.67+.55*growth+.32*roll;
         float offset=(x-center)/max(.02,taper);
         float eddy=noise(samplePoint*vec2(2.4,1.43)+vec2(roll*3.,phase));
-        float shell=1.-abs(offset+.36*(eddy-.5));
         float base=y+.13*(eddy-.5)+.10*sin(f.x*9.+phase);
-        float ignition=smoothstep(-.19,.18,base)*mask(y-1.08,.245);
-        float ribbon=offset+.20+roll*1.49+(curl-.5)*.78;
-        float core=exp(-1.9*ribbon*ribbon);
-        float back=exp(-1.73*sq(offset-.46+(eddy-.5)*1.06));
-        float edges=exp(-1.88*sq(offset+.08));
-        float torn=smoothstep(.27,.73,.23+roll*.68+curl*.37+eddy*.41);
-        // Integrate a hot fold, a cooler back surface, and the translucent envelope.
-        float column=ignition*(.32*edges+.43*back+.65*core)*(.29+.79*torn);
-        float hot=clamp(.19+.55*core+.28*torn+.20*shell-.38*y,0.,1.);
-        vec3 light=mix(vec3(1.08,.145,.030),vec3(2.59,.78,.126),smoothstep(.17,.62,hot));
-        light=mix(light,vec3(3.55,1.78,.65),smoothstep(.57,1.,hot));
+        float ignition=smoothstep(-.19,.18,base)*(1.-smoothstep(.59,1.35,y+.18*(eddy-.5)));
+        float thickness=0.;
+        float warmth=0.;
+        for(int j=0;j<4;j++) {
+            if(!full && j==2) break;
+            float z=(float(j)+.5)*(full?.50:1.)-1.;
+            float bend=roll*1.53+z*(.51+.65*eddy)+(curl-.5)*.81;
+            float section=offset+.20+bend;
+            float core=exp(-1.59*section*section-.96*z*z);
+            float turbulence=noise(samplePoint*vec2(1.7,1.32)+vec2(5.5*z+phase,2.4*z));
+            float pocket=smoothstep(.22,.74,turbulence+.26*curl);
+            float rho=core*(.14+.62*pocket+.29*eddy);
+            thickness+=rho;
+            warmth+=rho*clamp(.24+.43*core+.28*pocket-.32*y,0.,1.);
+        }
+        float column=ignition*thickness*(full?.43:.86);
+        float hot=warmth/max(thickness,.001);
+        vec3 light=mix(vec3(.85,.093,.017),vec3(2.40,.61,.094),smoothstep(.16,.66,hot));
+        light=mix(light,vec3(3.62,1.8,.53),smoothstep(.51,.91,hot));
         emission+=light*column;
         depth+=column;
     }
     float foot=smoothstep(.005,.135,h);
     float separation=grain(vec2(x*7.7,h*3.9-t*3.1)+seed*.16);
     float broken=smoothstep(.21,.60,separation+(.37-.48*h));
-    float coverage=(1.-exp(-depth*1.31))*(.27+.73*broken)*smoothstep(.008,.20,burn);
+    float coverage=(1.-exp(-depth*1.51))*(.34+.66*broken)*smoothstep(.008,.20,burn);
     vec3 c=emission/max(depth,.001)*mix(vec3(.51,.32,.38),vec3(1),foot);
     float veil=mix(.59,1.05,smoothstep(.22,.66,curl+.11*sin(x*12.+curl*5.)));
-    return surface(c*veil*(.38+.35*flicker+.18*glow),coverage);
+    return surface(c*veil*(.40+.41*flicker+.23*glow),coverage);
 }
 
 vec4 plume(vec2 p, float narrow) {
@@ -66,13 +73,18 @@ vec4 plume(vec2 p, float narrow) {
     float x=p.x-p.y*(.14+.50*gust)-shift*(.08+.5*p.y);
     float width=narrow+p.y*.23;
     vec2 q=vec2(x*5.2,p.y*5.1-t*3.)+seed*.12;
-    float n=grain(q+vec2(3.2*shift,shift*2.));
-    if(full) n=.78*n+.22*noise(q*5.1+4.*n);
-    float column=exp(-1.6*sq(x/max(.012,width*(.61+1.00*n))));
-    float opacity=column*smoothstep(.17,.72,n)*smoothstep(0.,style==3?.068:.17,p.y)*mask(p.y-.91,.31);
+    float n=grain(q+vec2(2.5*shift,shift*2.));
+    float inner=exp(-1.7*sq(x/max(.012,width*(.58+.91*n))));
+    float outer=exp(-1.39*sq((x+width*.50*(n-.37))/(max(.012,width)*1.46)));
+    float density=inner*smoothstep(.19,.81,n);
+    if(full) {
+        float roll=grain(q*.76+vec2(17.2,-time*.33));
+        density=.83*density+.27*outer*smoothstep(.28,.83,roll);
+    }
+    float opacity=(1.-exp(-density*1.36))*smoothstep(0.,style==3?.068:.17,p.y)*mask(p.y-.91,.29);
     opacity*=min(.72,smoke*(style==3?1.64:.89))*smoothstep(.008,.30,burn);
     float lit=exp(-3.2*p.y)*lightPower();
-    vec3 fog=vec3(.16,.205,.251)+lit*vec3(.72,.46,.25);
+    vec3 fog=vec3(.11,.148,.192)+lit*vec3(.63,.39,.21)+vec3(.055,.058,.061)*n;
     return surface(fog,opacity);
 }
 
@@ -92,9 +104,11 @@ vec4 stone(vec2 p, vec2 center, vec2 r, float k) {
     float face=smoothstep(-.62,.76,facing+.30*(layers-.5));
     float rim=exp(-abs(d+.06)*23.)*smoothstep(.19,.84,facing);
     float soot=smoothstep(.36,.79,face*.33+grain(q*vec2(2.3,3.8)+k)*.64);
-    vec3 mineral=mix(vec3(.112,.13,.145),vec3(.205,.153,.116),n);
+    vec3 mineral=mix(vec3(.118,.151,.174),vec3(.238,.149,.106),n);
+    mineral=mix(mineral,vec3(.195,.204,.144),.73*hash(vec2(k,74.)));
+    mineral*=.68+.54*hash(vec2(k,39.));
     mineral=mix(mineral,vec3(.29,.26,.204),smoothstep(.72,.96,hash(vec2(k,41.))));
-    mineral*= (.27+.89*face+.27*layers+.23*small)*(1.-.63*soot);
+    mineral*= (.13+1.18*face+.33*layers+.16*small)*(1.-.59*soot);
     float glint=pow(max(0.,small),4.)*.83;
     float warm=lightPower()*(.09+.78*face+.71*rim+glint)*(1.-.53*soot);
     return surface(mineral+warm*vec3(.76,.33,.109),mask(d,.044));
@@ -109,7 +123,7 @@ vec4 ring(vec4 base, vec2 p, bool front) {
                     vec2(.020*(n-.5),-.014+.017*n);
         vec2 extent=vec2(.047+.039*n,.031+.028*hash(vec2(k,13.)));
         vec2 footprint=(p-center+vec2(0,.026))/(extent*vec2(1.16,.52));
-        base=over(base,surface(vec3(.019,.014,.013),.55*exp(-dot(footprint,footprint)*1.6)));
+        base=over(base,surface(vec3(.012,.009,.009),.79*exp(-dot(footprint,footprint)*1.34)));
         base=over(base,stone(p,center,extent,k));
     }
     return base;
@@ -175,9 +189,10 @@ vec4 camp(vec2 p) {
 
 vec4 pit(vec2 p) {
     float light=lightPower();
-    float leg=min(line(p,vec2(-.218,-.004),vec2(-.246,-.115)),
-                  line(p,vec2(.206,-.004),vec2(.218,-.115)));
-    leg=min(leg,line(p,vec2(-.009,-.043),vec2(-.003,-.128)));
+    vec2 left=vec2(-.267,-.151), right=vec2(.258,-.144), middle=vec2(-.027,-.17);
+    vec2 leftJoint=vec2(-.201,.001), rightJoint=vec2(.199,.003), centerJoint=vec2(.01,-.015);
+    float leg=min(line(p,left,leftJoint),line(p,right,rightJoint));
+    leg=min(leg,line(p,middle,centerJoint));
     vec4 c=vec4(0);
     for(int i=0;i<11;i++) {
         float k=float(i);
@@ -186,46 +201,56 @@ vec4 pit(vec2 p) {
         vec2 center=vec2(cos(a)*.459,.043+sin(a)*.046);
         c=over(c,stone(p,center,vec2(.042+.018*n,.021+.013*n),k+31.));
     }
-    c=over(c,surface(vec3(.04,.047,.052)+light*vec3(.13,.061,.025),mask(leg-.011,.003)));
-    float rim=ellipse(p-vec2(0,.098),vec2(.342,.101));
-    float outer=ellipse(p-vec2(0,.074),vec2(.343,.153));
-    float opening=mask(rim,.003);
-    c=over(c,surface(vec3(.031,.024,.024)+light*vec3(.115,.033,.011),opening));
-    vec2 grate=p-vec2(0,.071);
-    float bars=mask(abs(fract(grate.x*26.+grate.y*7.)-.5)-.095,.037);
-    float rail=exp(-abs(grate.y+.019)*480.);
-    c=over(c,surface(vec3(.11,.10,.10)+light*vec3(.38,.151,.044),opening*max(bars,rail)));
-    c=over(c,coals(p-vec2(.002,.063),vec2(.266,.05))*.83);
-    c=laidLog(c,p,vec2(-.245,.085),vec2(.164,.12),.036,4.,light*1.5);
-    c=laidLog(c,p,vec2(.202,.063),vec2(-.12,.135),.035,2.,light*1.6);
-    vec4 flame=tongues(p-vec2(.003,.086),vec2(.274,(.148+.13*size)*(.62+.53*flameScale)));
-    float access=smoothstep(.041,.130,p.y+.020*grain(p*vec2(41.,17.))+p.x*p.x*.15);
-    c=over(c,flame*access);
-    float face=mask(outer,.003)*mask(p.y-.098,.003)*(1.-opening);
-    float rimFront=exp(-abs(rim)*240.)*mask(p.y-.091,.016);
-    float brushed=grain(p*vec2(16.,166.));
-    float patina=grain(p*vec2(29.,41.));
-    vec2 normal=(p-vec2(0.,.072))/vec2(.344,.155);
-    float roll=clamp(1.-dot(normal,normal),0.,1.);
-    float reflectedY=-.032+.046*normal.x*normal.x+.009*noise(vec2(p.x*12.,time*1.1));
-    float streak=exp(-abs(p.y-reflectedY)*36.);
-    float flare=grain(vec2(p.x*9.+lightOffset.x*63.,p.y*28.+time*.42));
-    float hotBand=streak*(.32+.68*flare)*(.62+.52*brushed);
-    float oxide=smoothstep(.015,.058,p.y-.042*normal.x*normal.x);
-    vec3 steel=mix(vec3(.068,.082,.101),vec3(.030,.035,.041),oxide)*
-        (.60+.50*brushed+.49*roll);
-    steel+=light*vec3(1.69,.67,.193)*hotBand*(.55+.45*patina);
-    steel+=vec3(.075,.090,.108)*exp(-abs(outer+.015)*105.)*(.60+.40*patina);
+    float contact=exp(-dot((p-left)*vec2(34.,74.),(p-left)*vec2(34.,74.)));
+    contact=max(contact,exp(-dot((p-right)*vec2(34.,74.),(p-right)*vec2(34.,74.))));
+    contact=max(contact,exp(-dot((p-middle)*vec2(34.,74.),(p-middle)*vec2(34.,74.))));
+    c=over(c,surface(vec3(.010,.008,.007),.77*contact));
+    vec3 iron=vec3(.029,.032,.037)+light*vec3(.12,.059,.022)*exp(-leg*97.)*
+              smoothstep(-.163,-.032,p.y);
+    c=over(c,surface(iron,mask(leg-.014,.0021)));
+
+    vec2 cup=p-vec2(0.,.104);
+    float outer=ellipse(p-vec2(0,.084),vec2(.352,.176));
+    float rim=ellipse(cup,vec2(.352,.097));
+    float opening=ellipse(cup,vec2(.336,.084));
+    float flare=grain(vec2(p.x*11.+lightOffset.x*63.,p.y*23.+time*.42));
+    float brushed=grain(p*vec2(17.,174.));
+    float patina=grain(p*vec2(31.,41.));
+    float cupDepth=exp(-sq((cup.y-.035-.055*sq(cup.x*2.8))*18.));
+    vec3 inner=vec3(.035,.035,.038)*(1.+.45*brushed)+
+        light*vec3(.93,.31,.071)*cupDepth*(.52+.58*flare);
+    inner*=.56+.44*smoothstep(-.084,.078,cup.y);
+    c=over(c,surface(inner,mask(rim-.006,.0028)));
+
+    vec2 grate=p-vec2(0,.068);
+    float grateMask=mask(ellipse(grate,vec2(.285,.048)),.002);
+    c=over(c,coals(p-vec2(.002,.057),vec2(.259,.045)));
+    float bars=abs(fract(grate.x*27.+grate.y*6.)-.5);
+    float rails=abs(fract(grate.y*36.+.45)-.5);
+    float metal=mask(min(bars,rails)-.117,.044)*grateMask;
+    vec3 grateTint=vec3(.037,.042,.047)+light*vec3(.47,.205,.065)*(.40+.60*flare);
+    c=over(c,surface(grateTint,metal));
+    c=laidLog(c,p,vec2(-.237,.081),vec2(.150,.115),.036,4.,light*1.4);
+    c=laidLog(c,p,vec2(.202,.063),vec2(-.113,.126),.031,2.,light*1.53);
+    vec4 fire=tongues(p-vec2(.003,.084),vec2(.273,(.152+.13*size)*(.62+.53*flameScale)));
+    c=over(c,fire*smoothstep(.039,.112,p.y+.024*grain(p*vec2(40.,18.))));
+
+    float face=mask(outer,.0027)*mask(cup.y,.002)*(1.-mask(opening-.004,.002));
+    vec2 normal=(p-vec2(0.,.084))/vec2(.352,.176);
+    float roll=sqrt(max(0.,1.-dot(normal,normal)));
+    float reflectedY=-.047+.066*normal.x*normal.x;
+    float streak=exp(-abs(p.y-reflectedY)*27.);
+    float oxide=smoothstep(.017,.077,p.y-.042*normal.x*normal.x);
+    vec3 steel=mix(vec3(.057,.066,.080),vec3(.022,.023,.027),oxide)*
+        (.46+.62*brushed+.52*roll);
+    steel+=light*vec3(.82,.31,.088)*streak*(.32+.41*flare+.30*patina)*roll;
+    steel+=vec3(.082,.097,.117)*exp(-abs(outer+.009)*155.)*(.46+.47*patina);
     c=over(c,surface(steel,face));
-    vec3 lip=mix(vec3(.091,.105,.118),vec3(.20,.24,.28),brushed);
-    lip+=light*vec3(.93,.51,.23)*(.28+.72*flare);
-    c=over(c,surface(lip,rimFront));
-    for(int i=0;i<6;i++) {
-        float x=(float(i)-2.5)*.098;
-        vec2 q=p-vec2(x,.003+.023*sq(x*3.));
-        float rivet=mask(length(q)-.006,.002);
-        c=over(c,surface(steel*(.63+.87*smoothstep(-.005,.004,q.y)),rivet*face));
-    }
+    float rimFront=mask(abs(rim)-.0047,.0023)*mask(cup.y,.021);
+    float rimBack=mask(abs(rim)-.0024,.0020)*smoothstep(.0,.062,cup.y);
+    vec3 lip=vec3(.113,.122,.136)*(.72+.62*brushed)+
+        light*vec3(1.12,.51,.188)*(.40+.60*flare);
+    c=over(c,surface(lip,max(rimFront,rimBack*(1.-fire.a))));
     for(int i=0;i<10;i++) {
         float k=float(i);
         float a=(k+.5)*.314;
@@ -235,7 +260,7 @@ vec4 pit(vec2 p) {
         c=over(c,surface(vec3(.014,.013,.012),.52*exp(-dot(contact,contact))));
         c=over(c,stone(p,center,vec2(.047+.016*n,.025+.016*n),k+14.));
     }
-    return over(c,plume(p-vec2(.02,.17),.10)*.54);
+    return over(c,plume(p-vec2(.032,.16),.095)*.66);
 }
 
 vec4 chiminea(vec2 p) {
@@ -256,25 +281,32 @@ vec4 chiminea(vec2 p) {
     soot+=.41*exp(-abs(p.y-.617)*74.)*(.46+.64*clay);
     float bands=.5+.5*sin(p.y*331.+p.x*p.x*97.+.8*noise(p*31.));
     float curve=1.-clamp(abs(p.x)/max(.08,throatWidth+max(0.,.21-p.y)*.49),0.,1.);
-    float thrown=exp(-sq(abs(opening)*2.65))*light*.83;
-    float footLight=exp(-sq((p.y-.04)*19.))*light*.44;
-    float edgeLight=exp(-abs(solid+.005)*166.)*(.045+.085*light)*(1.-.49*curve);
-    float specular=exp(-abs(opening-.08)*18.)*
-                   exp(-sq((p.x+.087)*11.))*smoothstep(-.075,.055,q.y);
-    vec3 kiln=mix(vec3(.103,.043,.033),vec3(.30,.105,.055),smoothstep(.26,.73,glaze));
-    vec3 earth=kiln*(.43+.64*curve+.44*clay+.10*bands)*(1.-.83*min(.92,soot));
-    earth+=vec3(.65,.232,.085)*(thrown+footLight)*(.49+.71*clay)*(1.-.64*soot);
-    earth+=light*vec3(.73,.40,.188)*specular+edgeLight*vec3(.89,.55,.39);
+    vec2 source=q-vec2(-.035,-.032)-lightOffset*aspect*.84;
+    float distance=length(source*vec2(1.07,1.24));
+    float wrap=clamp(1.02-abs(source.x+.03)*3.61,0.,1.);
+    float hotRim=exp(-abs(opening-.042)*11.);
+    float thrown=light*exp(-distance*4.85)*wrap*(.68+hotRim*.89);
+    float bounce=exp(-abs(p.y-.010)*30.)*exp(-sq((p.x+.035)*5.7))*light*.44;
+    float turned=clamp(curve*.86+.16*sign(-p.x),0.,1.);
+    float edgeLight=exp(-abs(solid+.005)*166.)*(.025+.055*light)*(1.-.49*curve);
+    float specular=exp(-abs(opening-.095)*19.)*
+                   exp(-sq((p.x+.097)*14.))*smoothstep(-.081,.002,q.y);
+    vec3 kiln=mix(vec3(.075,.030,.023),vec3(.224,.077,.037),smoothstep(.26,.73,glaze));
+    vec3 earth=kiln*(.32+.64*turned+.44*clay+.10*bands)*(1.-.81*min(.92,soot));
+    earth+=vec3(.96,.338,.123)*(thrown+bounce)*(.52+.70*clay)*(1.-.59*soot);
+    earth+=light*vec3(.78,.45,.211)*specular+edgeLight*vec3(.89,.55,.39);
     float trim=max(exp(-abs(p.y-.591)*210.),exp(-abs(p.y-.028)*240.));
     earth*=.77+.32*smoothstep(0.,.024,p.y)+trim*.31;
-    vec4 c=surface(earth,mask(solid,.0029));
+    vec2 footprint=(p-vec2(.012,-.015))*vec2(4.9,49.);
+    vec4 c=surface(vec3(.015,.010,.008),.76*exp(-dot(footprint,footprint)*1.5));
+    c=over(c,surface(earth,mask(solid,.0029)));
     float mouth=mask(opening,.026);
     vec3 inner=vec3(.028,.014,.013)+light*vec3(.20,.059,.015)*(1.-smoothstep(-.105,.06,q.y));
     inner+=vec3(.33,.077,.018)*light*exp(-abs(opening+.13)*8.)*(.46+.47*clay);
     c=over(c,surface(inner,mouth));
     vec4 fire=coals(p-vec2(-.016,.098),vec2(.105,.022));
     fire=over(fire,tongues(p-vec2(-.011,.092),vec2(.112,.173*(.65+.37*flameScale))));
-    fire=laidLog(fire,p,vec2(-.085,.087),vec2(.07,.111),.023,8.,light*1.8);
+    fire=laidLog(fire,p,vec2(-.081,.079),vec2(.069,.095),.019,8.,light*1.5);
     c=over(c,fire*mouth);
     float top=mask(ellipse(p-vec2(0,.635),vec2(.071,.011)),.003);
     c=over(c,surface(vec3(.026,.023,.024)+vec3(.057,.025,.013)*light,top));
@@ -283,7 +315,7 @@ vec4 chiminea(vec2 p) {
 
 void main() {
     vec2 p=localPoint(uv);
-    if(abs(p.x)>.83 || p.y<-.203 || p.y>1.62) { color=vec4(0); return; }
+    if(abs(p.x)>.83 || p.y<-.203 || p.y>(style==3?1.86:1.62)) { color=vec4(0); return; }
     vec4 c=style==3 ? chiminea(p) : style==2 ? pit(p) : camp(p);
     color=vec4(c.rgb*.25,c.a);
 }
