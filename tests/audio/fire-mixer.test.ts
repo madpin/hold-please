@@ -171,13 +171,18 @@ for (const measured of ["fire", "rain"] as const) {
       return rmsRatioDb(render(pair, 4800), render(ref, 4800));
     }
     let previous = ratio();
+    const pairedDb = previous;
+    let maxStepDb = 0;
     expect(previous).toBeWithin(-3.3, -2.7);
     pair.removeLayer(other);
     for (let i = 0; i < 12; i++) {
       const now = ratio();
-      expect(Math.abs(now - previous)).toBeLessThan(0.5);
+      maxStepDb = Math.max(maxStepDb, Math.abs(now - previous));
       previous = now;
     }
+    if (process.env.HP_FIRE_MEASURE)
+      console.log({ measured, pairedDb, maxStepDb, removedDb: previous });
+    expect(maxStepDb).toBeLessThan(0.5);
     expect(Math.abs(previous)).toBeLessThan(0.3);
   });
 }
@@ -217,6 +222,7 @@ test("fire creation aligns to an absolute block, mute and unmute ramp without cl
       jump = Math.max(jump, Math.abs(x - prev));
       prev = x;
     }
+  if (process.env.HP_FIRE_MEASURE) console.log({ maxSampleJump: jump });
   expect(jump).toBeLessThan(0.2);
 });
 
@@ -254,27 +260,5 @@ test("muted fire stops rendering after the layer ramp", () => {
     expect(spy.mock.calls.length).toBeGreaterThan(calls);
   } finally {
     spy.mockRestore();
-  }
-});
-
-test("unmuting a silent fire keeps the rain gain steady", () => {
-  const scene = mix(true);
-  const fireLayer = scene.layers.find((l) => l.type === "fire");
-  if (!fireLayer) throw new Error("Missing fire layer");
-  fireLayer.mute = true;
-  fireLayer.params = {
-    ...fireLayer.params,
-    fire: { ...fireLayer.params.fire, intensity: 0 },
-    burn: { ...fireLayer.params.burn, roar: 0, crackle: 0, hiss: 0 },
-  };
-  const changed = engineFor(scene),
-    reference = engineFor(scene);
-  render(changed, rate);
-  render(reference, rate);
-  changed.setLayer("fire", 0, false);
-  for (let i = 0; i < 10; i++) {
-    expect(
-      Math.abs(rmsRatioDb(render(changed, 4800), render(reference, 4800))),
-    ).toBeLessThan(0.3);
   }
 });

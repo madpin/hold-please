@@ -8,7 +8,17 @@ import {
   OUTDOOR_CUTOFF,
   OUTDOOR_SEND,
   SECOND_POLE_METRES,
+  SEND_FAR_DB,
+  SEND_FAR_METRES,
+  SEND_NEAR_DB,
+  SEND_NEAR_METRES,
 } from "./trims";
+
+const nearSend = 10 ** (SEND_NEAR_DB / 20);
+const sendExponent =
+  (SEND_FAR_DB - SEND_NEAR_DB) /
+  (20 * Math.log10(SEND_FAR_METRES / SEND_NEAR_METRES));
+
 export class Distance {
   gain = 1;
   send = 0;
@@ -27,8 +37,12 @@ export class Distance {
     this.gain = exp2(d.distanceDb / 6.020599913279624);
     d.eventFloor = EVENT_FLOOR / this.gain;
     this.send =
-      0.31622776601683794 *
-      pow(Math.max(1, Math.min(10, d.distance)), 0.75) *
+      nearSend *
+      pow(
+        Math.max(SEND_NEAR_METRES, Math.min(SEND_FAR_METRES, d.distance)) /
+          SEND_NEAR_METRES,
+        sendExponent,
+      ) *
       (outdoors ? OUTDOOR_SEND : 1);
   }
   filter(channel: number, input: number) {

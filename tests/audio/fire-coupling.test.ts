@@ -1,6 +1,10 @@
 // Shared wind and rain-only transmission stay independent of the fire signal path.
 import { expect, test } from "bun:test";
-import { Engine, type EngineEvent } from "../../packages/engine/src/index";
+import {
+  Engine,
+  type EngineEvent,
+  type FireVoice,
+} from "../../packages/engine/src/index";
 import {
   createDefaultScene,
   FIRE_PRESETS,
@@ -62,3 +66,83 @@ test("unmuting a silent fire keeps the existing rain trim sample-exact", () => {
   expect(el).toEqual(l);
   expect(er).toEqual(r);
 });
+
+test("the rain duck tracks distance-attenuated bed gain over one second", () => {
+  const mix = liftV1(createDefaultScene(9));
+  const rain = mix.layers[0];
+  if (rain.type !== "rain") throw new Error("Missing rain");
+  rain.params.rain.distance = 0;
+  rain.params.rain.intensity = 0.9;
+  mix.layers.push(structuredClone(FIRE_PRESETS["fire/wood-hearth"].layers[0]));
+  const engine = new Engine({ sampleRate: rate, seed: mix.seed });
+  engine.setMix(mix, 0);
+  const buffer = new Float32Array(2 * rate),
+    right = buffer.slice();
+  const state = engine as unknown as { fire: FireVoice };
+  const level = () => state.fire.drive.rain.level;
+  engine.render(buffer, right, buffer.length);
+  const near = level();
+  engine.setParams({ rain: { distance: 1 } }, 0);
+  engine.render(buffer, right, 128);
+  expect(level()).toBeGreaterThan(near * 0.99);
+  engine.render(buffer, right, buffer.length);
+  expect(level()).toBeLessThan(near / 2);
+});
+
+for (const action of ["mute", "remove"] as const) {
+  test(`window transmission fades with the fire on ${action}`, () => {
+    const mix = liftV1(createDefaultScene(9));
+    mix.shared.env.listener = "indoors";
+    const fire = structuredClone(FIRE_PRESETS["fire/wood-hearth"].layers[0]);
+    fire.params.room.windowOpen = 1;
+    mix.layers.push(fire);
+    fire.params.burn.roar = 0;
+    mix.shared.env.space = "room";
+    mix.shared.env.reverb = 0;
+    mix.shared.master.tone = 0;
+    mix.layers[0].gain = -12;
+    const source = () => {
+      const engine = new Engine({
+        sampleRate: rate,
+        seed: mix.seed,
+        pairTrimDb: 0,
+      });
+      engine.setMix(mix, 0);
+      return engine;
+    };
+    const edited = source(),
+      open = source(),
+      closed = source();
+    closed.setFireParams({ room: { windowOpen: 0 } }, 0);
+    const frames = 128,
+      l = new Float32Array(frames),
+      r = l.slice(),
+      a = l.slice(),
+      b = l.slice();
+    function block() {
+      edited.render(l, r, frames);
+      open.render(a, r, frames);
+      closed.render(b, r, frames);
+    }
+    block();
+    expect(l).toEqual(a);
+    if (action === "mute") edited.setLayer("fire", 0, true);
+    else edited.removeLayer("fire");
+    const blocks = Math.ceil((0.2 * rate) / frames);
+    let excursion = 0,
+      error = 0;
+    for (let n = 1; n <= blocks; n++) {
+      block();
+      const openness = 1 - n / blocks;
+      for (let i = 0; i < frames; i++) {
+        excursion = Math.max(excursion, Math.abs(a[i] - b[i]));
+        error = Math.max(
+          error,
+          Math.abs(l[i] - (b[i] + openness * (a[i] - b[i]))),
+        );
+      }
+    }
+    expect(excursion).toBeGreaterThan(0.001);
+    expect(error).toBeLessThan(1e-7);
+  });
+}

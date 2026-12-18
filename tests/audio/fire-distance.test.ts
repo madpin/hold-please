@@ -57,7 +57,7 @@ test("fire-only roar is finite and grows quieter and darker with distance", () =
     const l = left.subarray(rate);
     const r = right.subarray(rate);
     const row = { distance, ...levels(l, r), ...spectralLevels(l, r) };
-    // Default-distance non-silence is tested separately; the far bed is attenuated.
+    expect(row.rms).toBeGreaterThan(-60);
     expect(row.peak).toBeLessThan(-1);
     return row;
   });
@@ -71,7 +71,10 @@ test("fire-only roar is finite and grows quieter and darker with distance", () =
     expect(far.centroid).toBeLessThan(near.centroid);
     expect(far.lowShare).toBeGreaterThan(near.lowShare);
   }
-  writeFileSync(join(dir, "distance.json"), JSON.stringify(rows, null, 2));
+  writeFileSync(
+    join(dir, "distance.json"),
+    `${JSON.stringify(rows, null, 2)}\n`,
+  );
 });
 
 test("auto space follows the audible fire room and explicit space takes priority", () => {

@@ -10,7 +10,7 @@ import { Housing } from "./housing";
 import { FIRE_BASE } from "./ids";
 import { FIRE_COMPONENTS, type FireComponentSpec } from "./registry";
 import { FireTimeline } from "./timeline";
-import { BLOCK, BURN_REFERENCE } from "./trims";
+import { BLOCK, BURN_REFERENCE, RAIN_DUCK_SECONDS } from "./trims";
 
 type Patch = { [K in keyof FireParams]?: Partial<FireParams[K]> };
 export interface FireBlockContext {
@@ -72,7 +72,7 @@ export class FireVoice {
     this.ring = init.ring ?? new FireEventRing();
     this.timeline = init.timeline ?? new FireTimeline(seed);
     this.housing = new Housing(rate);
-    this.rainAlpha = 1 - exp2(-BLOCK / (LN2 * rate));
+    this.rainAlpha = 1 - exp2(-BLOCK / (LN2 * rate * RAIN_DUCK_SECONDS));
     this.components = specs.map((spec) => ({
       id: spec.id,
       component: spec.create({
@@ -235,14 +235,15 @@ export class FireVoice {
             foley.side[i] +
             h.filter(1, h.airGain * air.side[i] + events.side[i]),
         );
+      const send = mid * d.send;
+      if (this.drive.debug) {
+        if (!Number.isFinite(mid)) throw new Error("non-finite fire mid bus");
+        if (!Number.isFinite(side)) throw new Error("non-finite fire side bus");
+        if (!Number.isFinite(send)) throw new Error("non-finite fire send bus");
+      }
       this.fireMid[i] = bound(mid);
       this.fireSide[i] = bound(side);
-      this.fireSend[i] = bound(mid * d.send);
-    }
-    if (this.drive.debug) {
-      check(this.fireMid, "mid");
-      check(this.fireSide, "side");
-      check(this.fireSend, "send");
+      this.fireSend[i] = bound(send);
     }
   }
 }

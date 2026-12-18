@@ -220,6 +220,7 @@ export class Engine {
   private readonly pairGain = new BlockRamp(1);
   private readonly rainGain = new BlockRamp(1);
   private readonly fireGain = new BlockRamp(0);
+  private readonly firePresence = new BlockRamp(0);
   private rainPresent = true;
   private firePresent = false;
   private rainMul = 1;
@@ -524,6 +525,7 @@ export class Engine {
         if (this.fireParams) this.fire.setParams(this.fireParams, 0);
       }
       this.fireGain.set(target, blocks);
+      this.firePresence.set(Number(!mute), blocks);
       this.resolveSpace();
     }
     this.refreshPairGain();
@@ -535,7 +537,9 @@ export class Engine {
       this.rainGain.set(0, this.rampBlocks(rampSec));
     } else {
       this.firePresent = false;
-      this.fireGain.set(0, this.rampBlocks(rampSec));
+      const blocks = this.rampBlocks(rampSec);
+      this.fireGain.set(0, blocks);
+      this.firePresence.set(0, blocks);
       if (!this.fireGain.value) this.fire = null;
       this.resolveSpace();
     }
@@ -713,23 +717,6 @@ export class Engine {
     const previousRainMul = this.rainMul;
     const pair = this.pairGain.step();
     this.rainMul = this.rainGain.step() * pair;
-    const fireMul = this.fireGain.step() * pair;
-    const fire = this.fire;
-    this.windowOpen = 0;
-    if (fire !== null) {
-      if (fireMul > 0) {
-        const ctx = this.fireContext;
-        ctx.frame = this.frame;
-        ctx.timeSec = t;
-        ctx.windGust = this.wind.gust;
-        ctx.rainPresent = this.rainPresent;
-        ctx.rainLevel = Math.min(1, intensity * this.rainMul);
-        ctx.layerGain = fireMul;
-        fire.block(ctx);
-        if (this.listener === "indoors")
-          this.windowOpen = fire.drive.p.room.windowOpen;
-      } else if (!this.firePresent) this.fire = null;
-    }
     this.stormGain *= this.rainMul;
     if (this.rainMul && this.solo !== "wind")
       this.drops.block(
@@ -857,6 +844,24 @@ export class Engine {
     this.tone = tone;
     this.cutoff = cutoff;
     this.dirty = false;
+    const fireMul = this.fireGain.step() * pair;
+    const presence = this.firePresence.step();
+    const fire = this.fire;
+    this.windowOpen = 0;
+    if (fire !== null) {
+      if (fireMul > 0) {
+        const ctx = this.fireContext;
+        ctx.frame = this.frame;
+        ctx.timeSec = t;
+        ctx.windGust = this.wind.gust;
+        ctx.rainPresent = this.rainPresent;
+        ctx.rainLevel = this.solo ? 0 : Math.min(1, gain / BED_TRIM);
+        ctx.layerGain = fireMul;
+        fire.block(ctx);
+        if (this.listener === "indoors")
+          this.windowOpen = presence * fire.drive.p.room.windowOpen;
+      } else if (!this.firePresent) this.fire = null;
+    }
     if (this.solo === "wind") return;
     if (this.rainMul) this.prepareRain();
     else {

@@ -170,3 +170,24 @@ test("finite guards name the offending component, including control and excitati
     expect(() => new FireVoice(init, [spec]).block(context())).toThrow(spec.id);
   }
 });
+test("finite component samples that overflow the final fire mix identify the output bus", () => {
+  const component: FireComponentSpec = {
+    id: "hot",
+    code: 0,
+    create({ rate }) {
+      const gate = new Gate(rate);
+      return {
+        gate,
+        block() {
+          gate.target = 1;
+        },
+        render(_, buses) {
+          buses.low.mid[0] = Number.MAX_VALUE;
+        },
+      };
+    },
+  };
+  expect(() => new FireVoice(init, [component]).block(context())).toThrow(
+    "fire mid bus",
+  );
+});

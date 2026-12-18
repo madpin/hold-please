@@ -1,10 +1,12 @@
 /**
  * Factories allocate state once. rng(offset,index) selects FIRE_BASE + spec.code + offset.
- * Each absolute 128-frame block calls block(drive), then step() and render() for open
+ * block(drive) sets gate.target (0 or 1) from the current controls; it runs even
+ * when closed. Each absolute 128-frame block calls step() and render() for open
  * or fading gates, in registry order. Components multiply by gate.gain[i] and their
- * own trim and add to buses (low.mid is mono). Gust writes drive.gust; crackle and
+ * own trim and add to buses (low.mid is mono). Gust writes drive.gust. Crackle and
  * foley may publish visual events via ring.emit. Excitation producers append at/amp
- * before the stove reads them. drive and bus arrays are borrowed for one block.
+ * before the stove reads them. Drive and bus arrays are borrowed for one block.
+ * Curves outside a chunk use burn/heat 0.7, mass 1 and gust/draft 0.5.
  */
 import type { Rng } from "../dsp/rng";
 import { createBed } from "./bed";
