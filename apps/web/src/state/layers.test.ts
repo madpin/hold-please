@@ -156,6 +156,21 @@ describe("capabilities", () => {
     expect(next.layers.fire?.type).toBe("fire");
   });
 
+  test("a scene replaced during the wait discards the stash", () => {
+    const s = initialMixState(restored, OFF);
+    const scene = PRESETS["car-rain"];
+    const replaced = { ...s, scene, preset: "car-rain" };
+    expect(persistedMix(replaced)).toEqual({ mix: scene, preset: "car-rain" });
+    for (const caps of [ON, OFF]) {
+      const next = apply(replaced, applyCapabilitiesPatch(replaced, caps));
+      expect(next.layers).toEqual(RAIN_ONLY);
+      expect(next.stash).toBeNull();
+      expect(next.preset).toBe("car-rain");
+      expect(next.notice).toBe("");
+      expect(next.keepSaved).toBe(false);
+    }
+  });
+
   test("a v1 restore is untouched by either answer", () => {
     const s = initialMixState(
       { scene, preset: "drizzle-leaves", layers: RAIN_ONLY },

@@ -67,13 +67,17 @@ export function currentMix(s: Pick<MixState, "scene" | "layers">): AnyScene {
   return isV1Layers(s.layers) ? s.scene : composeMix(s.scene, s.layers);
 }
 
+// A stash only counts while the scene is still the one it was stashed with
+// (setParam carries it along); any other scene replacement discards it.
+function pendingStash(s: MixState) {
+  return s.stash && s.stash.scene === s.scene ? s.stash : null;
+}
+
 // What storage holds: a pending stash is kept so an early edit cannot lose it.
 export function persistedMix(s: MixState): { mix: AnyScene; preset: string } {
-  if (!s.stash) return { mix: currentMix(s), preset: s.preset };
-  return {
-    mix: composeMix(s.scene, s.stash.layers),
-    preset: s.scene === s.stash.scene ? s.stash.preset : s.preset,
-  };
+  const pending = pendingStash(s);
+  if (!pending) return { mix: currentMix(s), preset: s.preset };
+  return { mix: composeMix(s.scene, pending.layers), preset: pending.preset };
 }
 
 export function shouldPersist(s: MixState, old: MixState, begun: boolean) {
@@ -137,23 +141,17 @@ export function applyCapabilitiesPatch(
   s: MixState,
   capabilities: Capabilities,
 ): Partial<MixState> {
-  const patch = { capabilities, capabilitiesReady: true };
-  const pending = s.stash;
+  const patch = { capabilities, capabilitiesReady: true, stash: null };
+  const pending = pendingStash(s);
   if (capabilities.fire) {
     if (!pending) return patch;
-    return {
-      ...patch,
-      stash: null,
-      layers: pending.layers,
-      preset: s.scene === pending.scene ? pending.preset : s.preset,
-    };
+    return { ...patch, layers: pending.layers, preset: pending.preset };
   }
   const active = isV1Layers(s.layers) ? null : s.layers;
   const lost = pending?.layers ?? active;
   if (!lost) return patch;
   return {
     ...patch,
-    stash: null,
     keepSaved: pending !== null,
     ...(active ? { layers: RAIN_ONLY, preset: "" } : {}),
     ...(lost.fire ? { notice: FIRE_DROPPED } : {}),
@@ -213,7 +211,11 @@ export function setParamPatch(
   const patch = key
     ? { [group]: { ...Reflect.get(s.scene, group), [key]: value } }
     : { [group]: value };
-  return { scene: clampScene({ ...s.scene, ...patch }), preset: "" };
+  const scene = clampScene({ ...s.scene, ...patch });
+  const pending = pendingStash(s);
+  return pending
+    ? { scene, preset: "", stash: { ...pending, scene, preset: "" } }
+    : { scene, preset: "" };
 }
 
 function otherLayer(type: LayerKind): LayerKind {
