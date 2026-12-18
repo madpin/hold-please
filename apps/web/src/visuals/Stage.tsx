@@ -15,6 +15,7 @@ export const Stage = forwardRef<
   }
 >(function Stage({ params, quality = "auto", clock, seconds, calm }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null),
+    ghost = useRef<HTMLCanvasElement>(null),
     engine = useRef<RainGlass | null>(null),
     options = useRef({ quality, params });
   const enabled = quality !== 0;
@@ -63,6 +64,7 @@ export const Stage = forwardRef<
       try {
         engine.current = createRainGlass(node, {
           quality: options.current.quality,
+          ghost: ghost.current,
           clock,
           reducedMotion: calm || undefined,
         });
@@ -132,6 +134,7 @@ export const Stage = forwardRef<
       <div className="hp-shore" />
       <div className="rain" />
       <canvas ref={canvas} />
+      <canvas ref={ghost} className="hp-ghost" />
     </div>
   );
 });

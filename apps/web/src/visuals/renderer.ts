@@ -112,6 +112,7 @@ export function createRainGlass(
   canvas: HTMLCanvasElement,
   opts: {
     quality?: Quality;
+    ghost?: HTMLCanvasElement | null;
     reducedMotion?: boolean;
     clock?: () => number;
   } = {},
@@ -172,14 +173,16 @@ export function createRainGlass(
     frame = 0,
     dead = false,
     seed = 1489;
-  let benchmark = mode === "auto",
+  let pending: Tier | undefined,
+    benchmark = mode === "auto",
     benchMs = 0,
     benchFrames = 0,
     benchStart = 0;
   const benchmarkTarget = benchmark ? target(gl, false) : null;
   const events: { x: number; y: number; size: number; born: number }[] = [];
   const buffer = new Float32Array(24 * 4);
-  function resize() {
+  let sized = "";
+  function resize(redraw = true) {
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight);
     const scale = Math.min(
@@ -189,8 +192,13 @@ export function createRainGlass(
     stats.resolutionScale = stats.tier ? scale : 0;
     canvas.style.opacity = stats.tier && !benchmark ? "1" : "0";
     if (!stats.tier) return;
-    canvas.width = Math.max(2, Math.round(w * scale));
-    canvas.height = Math.max(2, Math.round(h * scale));
+    const width = Math.max(2, Math.round(w * scale)),
+      height = Math.max(2, Math.round(h * scale));
+    const key = `${stats.tier}:${width}x${height}:${benchmark}`;
+    if (key === sized) return;
+    sized = key;
+    canvas.width = width;
+    canvas.height = height;
     background.size(canvas.width >> 1, canvas.height >> 1);
     surface.size(canvas.width, canvas.height);
     for (let i = 0; i < levels.length; i++) {
@@ -201,6 +209,29 @@ export function createRainGlass(
       );
     }
     if (benchmark) benchmarkTarget?.size(canvas.width, canvas.height);
+    // Assigning canvas.width clears the buffer; draw before this frame paints.
+    if (redraw && !benchmark && last !== undefined) render(0, clock());
+  }
+  const ghost = opts.ghost ?? null;
+  function snapshot() {
+    if (!ghost) return;
+    ghost.width = canvas.width;
+    ghost.height = canvas.height;
+    ghost.getContext("2d")?.drawImage(canvas, 0, 0);
+    ghost.style.transition = "none";
+    ghost.style.opacity = "1";
+    void ghost.offsetWidth;
+    ghost.style.transition = "";
+    ghost.style.opacity = "0";
+  }
+  function switchTier(from: Tier, to: Tier) {
+    if (from && to && !benchmark) {
+      stats.tier = from;
+      render(0, clock());
+      snapshot();
+    }
+    stats.tier = to;
+    resize(false);
   }
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   const blended = [
@@ -324,7 +355,6 @@ export function createRainGlass(
       Math.min(dt, Math.max(0, now - (lastClock ?? now))) *
       (reduced() ? 0.5 : 1);
     lastClock = now;
-    const prev = stats.tier;
     if (benchmark) {
       if (!benchFrames) benchStart = stamp;
       const start = performance.now();
@@ -338,14 +368,22 @@ export function createRainGlass(
           benchMs / benchFrames > (navigator.hardwareConcurrency <= 4 ? 10 : 15)
             ? 1
             : 2;
-        stats.tier = autoTier;
+        controller.settle(autoTier);
         benchmarkTarget?.dispose();
-        resize();
+        resize(false);
       }
     } else {
+      if (pending !== undefined) {
+        const to = pending;
+        pending = undefined;
+        if (to !== stats.tier) switchTier(stats.tier, to);
+        else resize(false);
+        controller.settle(to);
+      }
+      const before = stats.tier;
       if (delta) controller.sample(delta, mode === "auto");
       if (mode === "auto") autoTier = stats.tier;
-      if (stats.tier !== prev) resize();
+      if (stats.tier !== before) switchTier(before, stats.tier);
       if (stats.tier) render(dt, clock());
     }
 
@@ -404,9 +442,8 @@ export function createRainGlass(
       mode = q;
       if (benchmark) benchmarkTarget?.dispose();
       benchmark = false;
-      stats.tier = q === "auto" ? autoTier : q;
+      pending = q === "auto" ? autoTier : q;
       controller.reset();
-      resize();
     },
     destroy() {
       if (dead) return;

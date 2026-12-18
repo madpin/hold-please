@@ -53,7 +53,13 @@ export function App() {
           seconds={preset ? 1.5 : 0.12}
           clock={clock}
           calm={prefs.visuals === "calm"}
-          quality={prefs.visuals === "off" ? 0 : "auto"}
+          quality={
+            prefs.visuals === "off"
+              ? 0
+              : ({ Auto: "auto", High: 2, Medium: 1, Low: 0 } as const)[
+                  prefs.quality
+                ]
+          }
         />
       </Suspense>
       <div className={s.shade} />
