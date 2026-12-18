@@ -22,7 +22,7 @@ export async function challenge(verifier: string) {
 export async function authorization(
   origin: string,
   path: string,
-  storage: Storage,
+  storage: Pick<Storage, "setItem">,
 ) {
   if (!crypto.subtle)
     throw new Error(
@@ -41,7 +41,10 @@ export async function authorization(
   storage.setItem(sessionKey, JSON.stringify({ verifier, state, path }));
   return url.href;
 }
-export function consume(storage: Storage, origin: string) {
+export function consume(
+  storage: Pick<Storage, "getItem" | "removeItem">,
+  origin: string,
+) {
   const raw = storage.getItem(sessionKey);
   storage.removeItem(sessionKey);
   let data: { path?: unknown; verifier?: unknown; state?: unknown } | undefined;
