@@ -70,6 +70,11 @@ vec3 shelterFore(vec3 wet,vec2 f,float hw) {
     float near=exp(-length(f-bulb)*2.2);
     vec3 wood=vec3(.008,.006,.005)+warm*near*(.5*exp(-abs(f.y-.283)*300.)*band(f.y-.27,.013)+.08);
     lit=mix(lit,wood,sil);
+    // Wet porch boards below the rail mirror the bulb.
+    float boards=1.-smoothstep(.035,.04,f.y);
+    float seam=band(fract((f.x+.4*(.04-f.y))*9.)-.5,.03);
+    vec3 deck=vec3(.01,.008,.006)*(1.-.5*seam)+warm*(.5*exp(-abs(f.x-bulb.x)*(6.+90.*(.04-f.y)))*(.6+.4*noise(vec2(f.x*30.,f.y*200.)))+.08*near);
+    lit=mix(lit,deck,boards);
     lit=mix(lit,vec3(4.,3.2,2.2),1.-smoothstep(.006,.01,r));
     lit+=warm*1.2*exp(-r*70.);
     wet=mix(wet,lit,shelter.x);

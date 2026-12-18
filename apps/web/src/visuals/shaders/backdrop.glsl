@@ -108,7 +108,7 @@ float conifers(vec2 p, float base, float spacing, float height, float seed, floa
 vec3 forestView(vec2 p, float hw) {
   vec2 sun=vec2(-.5*hw,1.04);
   float toSun=length((p-sun)*vec2(1.,1.25));
-  vec3 haze=mix(vec3(.42,.56,.44),vec3(1.5,1.22,.76),exp(-toSun*2.));
+  vec3 haze=mix(vec3(.4,.53,.44),vec3(1.12,.98,.72),exp(-toSun*2.2));
   vec3 c=mix(haze,vec3(.3,.42,.42),smoothstep(.55,1.,p.y)*.5);
   float ang=atan(p.x-sun.x,sun.y-p.y);
   float rays=smoothstep(.3,.95,noise(vec2(ang*4.5+.6,time*.03)))*(.55+.45*noise(vec2(ang*11.,1.)));
@@ -129,7 +129,7 @@ vec3 forestView(vec2 p, float hw) {
   float bandL=1.-fract(p.y*6.+.3), bandR=1.-fract(p.y*5.+.7);
   float trunkL=abs(p.x+hw*.97)-nearW*(1.15-p.y)*(.6+.5*bandL*bandL);
   float trunkR=abs(p.x-hw*1.04)-nearW*.9*(1.25-p.y)*(.6+.5*bandR*bandR);
-  float near=1.-smoothstep(-.012,.012,min(trunkL,trunkR));
+  float near=(1.-smoothstep(-.03,.03,min(trunkL,trunkR)))*.92;
   float ferns=.07+.05*fbm(vec2(p.x*7.,1.))+.03*noise(vec2(p.x*40.,3.));
   float under=1.-smoothstep(ferns-.02,ferns+.03,p.y);
   c=mix(c,mix(vec3(.02,.045,.025),haze*.35,.35*smoothstep(0.,ferns,p.y)),under);
@@ -140,7 +140,9 @@ vec3 meadowView(vec2 p, float hw) {
   float line=.35;
   vec3 c=mix(vec3(.84,.86,.84),vec3(.42,.48,.55),smoothstep(line,1.05,p.y));
   float billows=fbm(p*vec2(1.3,3.2)+vec2(time*.003,0.));
-  c*=.72+.4*smoothstep(.25,.75,billows);
+  float layers=fbm(vec2(p.x*.9+time*.002,p.y*9.));
+  c*=.74+.3*smoothstep(.25,.75,billows)+.12*(layers-.5)*smoothstep(line,.7,p.y);
+  c=mix(c,vec3(.6,.64,.68),.25*smoothstep(.55,.95,p.y)*(1.-billows));
   float ridge=line+.03+.035*fbm(vec2(p.x*5.+variant*9.,1.));
   vec3 aerial=mix(c,vec3(.36,.46,.42),.45);
   c=mix(c,aerial,1.-smoothstep(ridge-.004,ridge+.004,p.y));
@@ -274,8 +276,11 @@ vec3 cityView(vec2 p,float hw) {
     vec3 face=mix(c*.6+sodium*.06*lit,vec3(.004,.005,.008),.3+.65*fj);
     // Window cells stay several pixels wide at half resolution so they never alias into a lattice.
     vec2 w=vec2(fx*floor(3.+3.*h),(p.y-line)*mix(34.,22.,fj)), cell=floor(w);
-    float shape=(1.-smoothstep(.2,.38,abs(fract(w.x)-.5)))*(1.-smoothstep(.16,.36,abs(fract(w.y)-.5)));
-    float on=step(mix(.6,.72,fj),hash(cell+id*13.+fj));
+    float hx=hash(vec2(id,fj+9.)), hy=hash(vec2(id,fj+11.));
+    vec2 wf=abs(fract(w)-.5);
+    float shape=(1.-smoothstep(.12+.2*hx,.2+.22*hx,wf.x))*(1.-smoothstep(.1+.2*hy,.18+.22*hy,wf.y));
+    shape+=.18*exp(-length(wf)*6.);
+    float on=step(mix(.55,.7,fj)+.15*hash(vec2(id,4.)),hash(cell+id*13.+fj));
     vec3 wc=mix(vec3(1.,.64,.3),vec3(.6,.78,1.),step(.8,hash(cell+id)));
     face+=wc*on*shape*mix(1.4,3.2,fj)*(.4+hash(cell.yx+id))*lit*step(line+.006,p.y)*step(p.y,top-.012);
     c=mix(c,face,1.-smoothstep(top-.002,top+.002,p.y));
@@ -370,7 +375,16 @@ vec3 porchView(vec2 p,float hw) {
   c+=vec3(.6,.7,.95)*strike*.6*smoothstep(line,.85,p.y);
   float far=line+.06+.13*fbm(vec2(p.x*3.+variant*5.,3.))+.04*noise(vec2(p.x*12.,1.));
   c=mix(c,vec3(.01,.016,.014)+c*.2,1.-smoothstep(far-.004,far+.004,p.y));
+  vec2 win=vec2(-.35*hw,line+.045);
+  float house=max(abs(p.x-win.x)-.07,p.y-line-.07+abs(p.x-win.x)*.5);
+  c=mix(c,vec3(.008,.012,.012)+c*.15,1.-smoothstep(-.003,.003,house));
+  vec2 wd=p-win;
+  c+=vec3(1.,.62,.3)*(2.*(1.-smoothstep(-.002,.002,max(abs(wd.x)-.012,abs(wd.y)-.009)))+.25*exp(-length(wd)*40.));
   c=mix(c,horizon*.3+vec3(.02,.03,.03),mistBank(p,line+.02,.05)*.55);
+  // Garden shrubs one value step darker than the far trees, then the hedge darker still.
+  float shrubs=line+.035+.04*fbm(vec2(p.x*9.+variant*2.,6.))*smoothstep(.2,.6,noise(vec2(p.x*3.,2.)));
+  c=mix(c,vec3(.006,.01,.009)+c*.35,1.-smoothstep(shrubs-.005,shrubs+.005,p.y));
+  c=mix(c,horizon*.25+vec3(.015,.02,.02),mistBank(p,line,.035)*.35);
   vec2 yl=vec2(.4*hw,.37);
   vec3 warm=vec3(1.,.62,.3);
   float lawn=1.-smoothstep(line-.004,line+.002,p.y);
@@ -391,7 +405,7 @@ vec3 porchView(vec2 p,float hw) {
     float blink=smoothstep(.55,1.,sin(time*(.5+h)+fk*3.));
     c+=vec3(.8,1.,.3)*(2.*exp(-length(p-at)*260.)+.25*exp(-length(p-at)*50.))*blink*(1.-day);
   }
-  c+=bokeh(p,line,.7,.8,71.,.8)*.4;
+  c+=bokeh(p*2.,line*2.,.3,.8,71.,.6)*.25;
   return c;
 }
 vec3 carView(vec2 p,float hw) {
@@ -540,8 +554,10 @@ void main() {
   vec3 c=vec3(0.);
   if(street>.001) c+=street*cityView(p,hw);
   if(roof>.001) c+=roof*roofView(p,hw);
-  if(forest>.001) c+=forest*forestView(p,hw);
-  if(meadow>.001) c+=meadow*meadowView(p,hw);
+  // Daylight compositions fall to a moonlit grade after dusk.
+  vec3 night=mix(vec3(.09,.11,.17)+horizon*.12,vec3(1.),day);
+  if(forest>.001) c+=forest*forestView(p,hw)*night;
+  if(meadow>.001) c+=meadow*meadowView(p,hw)*night;
   if(storm>.001) c+=storm*stormView(p,hw);
   if(shelter.x>.001) c+=shelter.x*porchView(p,hw);
   if(shelter.y>.001) c+=shelter.y*windowView(p,hw);
