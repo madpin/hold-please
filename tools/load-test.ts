@@ -321,10 +321,8 @@ function plan(opts: Options) {
     throw new LoadError("--spoof-ips requires a local or RFC1918 base");
   if (Boolean(opts["burst-rps"]) !== Boolean(opts["burst-seconds"]))
     throw new LoadError("Set both burst options");
-  if (opts["burst-rps"] && !local && !opts["i-know-this-hits-production"]) {
-    throw new LoadError(
-      "A public burst requires --i-know-this-hits-production",
-    );
+  if (!local && !opts["i-know-this-hits-production"]) {
+    throw new LoadError("A public base requires --i-know-this-hits-production");
   }
   const offset = opts["scene-offset"];
   if (
