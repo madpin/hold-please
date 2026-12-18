@@ -1,10 +1,17 @@
-// Versioned scene and preference storage with validated defaults.
+// Versioned scene, mix and preference storage with validated defaults.
 import {
+  type AnyScene,
   clampScene,
   createDefaultScene,
   getPreset,
+  listPresets,
+  lowerToV1,
   SceneSchema,
+  upgradeAnyScene,
 } from "@hold-please/scene";
+import { type Layers, RAIN_ONLY, splitAny } from "./layers";
+
+export type LayerType = "rain" | "fire";
 export type Prefs = {
   volume: number;
   muted: boolean;
@@ -14,8 +21,12 @@ export type Prefs = {
   visuals: "off" | "calm" | "full";
   promptPrivacy?: "free" | "custom";
   collapsed: boolean;
+  // Absent in prefs written before layers; read through advancedFor().
+  advanced?: Partial<Record<LayerType, boolean>>;
 };
-type StorageLike = Pick<Storage, "getItem" | "setItem">;
+export type StorageLike = Pick<Storage, "getItem" | "setItem"> &
+  Partial<Pick<Storage, "removeItem">>;
+
 export function read(key: string, storage?: StorageLike) {
   try {
     const item = JSON.parse(
@@ -34,6 +45,12 @@ export function save(key: string, data: unknown, storage?: StorageLike) {
     );
   } catch {}
 }
+export function remove(key: string, storage?: StorageLike) {
+  try {
+    (storage ?? localStorage).removeItem?.(`hp.v1.${key}`);
+  } catch {}
+}
+
 export function restoreScene(storage?: StorageLike) {
   const data = read("scene", storage);
   const parsed = SceneSchema.safeParse(data?.scene);
@@ -47,6 +64,60 @@ export function restoreScene(storage?: StorageLike) {
       }
     : { scene: createDefaultScene(), preset: "" };
 }
+
+let presetIds: Set<string> | undefined;
+export function knownPreset(id: unknown): string {
+  presetIds ??= new Set(listPresets().map((preset) => preset.id));
+  return typeof id === "string" && presetIds.has(id) ? id : "";
+}
+
+// Scene, layers and preset: `scene2` (v2) first, then the v1 `scene` key, then defaults.
+export function restoreMix(storage?: StorageLike) {
+  const data = read("scene2", storage);
+  if (
+    typeof data?.scene === "object" &&
+    data.scene !== null &&
+    !Array.isArray(data.scene)
+  ) {
+    try {
+      return {
+        ...splitAny(upgradeAnyScene(data.scene)),
+        preset: knownPreset(data.preset),
+      };
+    } catch {}
+  }
+  const layers: Layers = RAIN_ONLY;
+  return { ...restoreScene(storage), layers };
+}
+
+// v1-representable mixes go to `scene` exactly as before; others to `scene2`.
+export function saveMix(mix: AnyScene, preset: string, storage?: StorageLike) {
+  const scene = mix.v === 1 ? mix : lowerToV1(mix);
+  if (scene) {
+    save("scene", { scene, preset }, storage);
+    remove("scene2", storage);
+  } else {
+    save("scene2", { scene: mix, preset }, storage);
+    remove("scene", storage);
+  }
+}
+
+export function advancedFor(prefs: Prefs, type: LayerType): boolean {
+  return prefs.advanced?.[type] ?? false;
+}
+
+function validAdvanced(value: unknown) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(
+      ([key, on]) =>
+        (key === "rain" || key === "fire") && typeof on === "boolean",
+    )
+  );
+}
+
 export function restorePrefs(reduced: boolean, storage?: StorageLike): Prefs {
   const defaults: Prefs = {
     volume: 0.85,
@@ -71,5 +142,9 @@ export function restorePrefs(reduced: boolean, storage?: StorageLike): Prefs {
     !["off", "calm", "full"].includes(p.visuals)
   )
     return defaults;
+  if ("advanced" in p && !validAdvanced(p.advanced)) {
+    const { advanced: _, ...rest } = p;
+    return rest;
+  }
   return p;
 }
