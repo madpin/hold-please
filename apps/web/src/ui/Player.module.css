@@ -653,12 +653,6 @@
 .cards button:active {
   transform: scale(0.95);
 }
-.cards button:first-child {
-  margin-inline-start: calc((100% - var(--card-width)) / 2);
-}
-.cards button:last-child {
-  margin-inline-end: calc((100% - var(--card-width)) / 2);
-}
 .cards button::before {
   content: "";
   position: absolute;

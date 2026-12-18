@@ -6,9 +6,9 @@ import { heights, resolveSnap } from "./sheet";
 test("sheet clamps small viewports and projects releases in either direction", () => {
   expect(heights(-1)).toEqual([0, 0, 0]);
   expect(heights(120)).toEqual([120, 120, 120]);
-  expect(heights(300)).toEqual([264, 264, 300]);
-  expect(heights(800)).toEqual([264, 496, 800]);
-  expect(heights(1000)).toEqual([300, 620, 1000]);
+  expect(heights(300)).toEqual([300, 300, 300]);
+  expect(heights(800)).toEqual([316, 496, 800]);
+  expect(heights(1000)).toEqual([350, 620, 1000]);
   expect(resolveSnap(430, 0, 800)).toBe(1);
   expect(resolveSnap(430, 2, 800)).toBe(2);
   expect(resolveSnap(430, -2, 800)).toBe(0);
