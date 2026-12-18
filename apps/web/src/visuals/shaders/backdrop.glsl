@@ -31,7 +31,7 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) {
   float v=0., a=.5;
-  for(int i=0;i<OCT;i++) { v+=a*noise(p); p=p*2.03+vec2(17.1,3.7); a*=.5; }
+  for(int i=0;i<OCT;i++) { v+=a*noise(p); p=mat2(.8,.6,-.6,.8)*p*2.03+vec2(17.1,3.7); a*=.5; }
   return v;
 }
 vec3 lampTint(float n) {
@@ -208,17 +208,17 @@ vec3 stormView(vec2 p, float hw) {
   c+=vec3(.95,.55,.32)*exp(-(p.y-line)*10.)*(.3+.45*smoothstep(.2,-.8,p.x/hw));
   float deck=fbm(p*vec2(1.6,5.)+vec2(time*.004,2.));
   c*=.75+.4*deck;
-  float sc=mix(.8,1.,hw/.8);
+  float sc=mix(.6,1.,smoothstep(.2,.8,hw));
   float x0=-.18*hw;
   float dx=p.x-x0-.04*(p.y-line);
-  float t=smoothstep(.56,.84,p.y);
+  float t=smoothstep(mix(.7,.56,smoothstep(.2,.8,hw)),.84,p.y);
   float waist=(.2-.08*sin(3.1416*clamp((p.y-line)/.42,0.,1.)))*sc;
   float w=mix(waist,(dx<0. ? .6 : 1.08)*hw,pow(t,dx<0. ? 1.8 : 1.4));
   float top=.86+.025*exp(-pow(dx/(.12*sc),2.))+.012*dx/hw;
   float sdf=max(abs(dx)-w,max(line+.045-p.y,p.y-top));
   vec2 q=p-vec2(x0,0.);
   float lumpy=fbm(q*vec2(10.,8.)+vec2(0.,time*.008));
-  sdf+=.09*(lumpy-.5)*(1.-.6*t)-.03*(1.-abs(2.*noise(q*vec2(26.,20.))-1.))*(1.-t);
+  sdf+=(.05+.04*sc)*(lumpy-.5)*(1.-.6*t)-.03*sc*(1.-abs(2.*noise(q*vec2(26.,20.))-1.))*(1.-t);
   float mass=1.-smoothstep(-.01,.01,sdf);
   float inner=fbm(q*vec2(6.,7.)+3.);
   vec3 body=mix(vec3(.05,.055,.075),vec3(.24,.24,.27),inner*smoothstep(line,.66,p.y));
