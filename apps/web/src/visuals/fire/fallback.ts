@@ -1,5 +1,6 @@
 // No-WebGL2, failed-pass and context-loss path: the stage behind the canvas shows a flat CSS colour from the fire palette.
 import type { RGB } from "./types";
+
 const shown = new WeakMap<HTMLCanvasElement, string>();
 export function fallback(canvas: HTMLCanvasElement, color: RGB) {
   const layer = canvas.parentElement;
