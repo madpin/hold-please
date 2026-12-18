@@ -9,6 +9,7 @@ import {
   Asphalt,
   arrivalRate,
   diameter,
+  dropEnergy,
   Ground,
   GutterSurface,
   lambda,
@@ -175,6 +176,14 @@ export class DropBus {
     }
     this.pool[this.live++].start(surface, d, gain, pan, this.wet);
     this.peakVoices = Math.max(this.peakVoices, this.live);
+  }
+
+  /** Relative power of the close drops at an intensity and distance. */
+  power(i: number, distance: number) {
+    return (
+      Math.max(1e-3, arrivalRate(i, 1, distance)) *
+      dropEnergy(lambda(i, this.size))
+    );
   }
 
   block(

@@ -40,6 +40,26 @@ export function impact(d: number) {
   return d * Math.sqrt(d) * (9.65 - 10.3 * exp2((-0.6 * d) / LN2));
 }
 
+// Mean impact² of a drop for slopes 2^(k/4 − 1), k = 0…20 (0.5 to 16 per mm).
+const energies = Array.from({ length: 21 }, (_, k) => {
+  const slope = exp2(k / 4 - 1);
+  let sum = 0,
+    weight = 0;
+  for (let n = 0; n < 256; n++) {
+    const x = (4.5 * (n + 0.5)) / 256;
+    const p = exp2((-slope * x) / LN2);
+    sum += p * impact(0.5 + x) ** 2;
+    weight += p;
+  }
+  return sum / weight;
+});
+
+export function dropEnergy(slope: number) {
+  const k = Math.max(0, Math.min(19.999, 4 * (log2(slope) + 1)));
+  const n = Math.floor(k);
+  return energies[n] + (energies[n + 1] - energies[n]) * (k - n);
+}
+
 export class SurfaceMix {
   readonly weights = new Float64Array([0.3, 0.4, 0.2, 0, 0, 0, 0, 0, 0]);
   readonly targets = this.weights.slice();
