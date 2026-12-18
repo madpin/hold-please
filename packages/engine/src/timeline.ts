@@ -1,7 +1,7 @@
 // Scene-clock automation segments and the pending director candidate queue.
 import type { DIRECTOR_VERSION, TimelineChunk } from "../../scene/src/index";
 
-const version: typeof DIRECTOR_VERSION = 2;
+const version: typeof DIRECTOR_VERSION = 3;
 type Curves = TimelineChunk["curves"];
 type Name = keyof Curves;
 const neutral = {

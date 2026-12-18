@@ -92,7 +92,7 @@ export const PARAMS = {
     gutter: { ...number("Gutter", 0, 1, 0, "weight"), available: true },
   },
   thunder: {
-    rate: { ...number("Rate", 0, 12, 1, "strikes/min"), available: true },
+    rate: { ...number("Rate", 0, 60, 1, "strikes/min"), available: true },
     distance: { ...number("Distance", 0.1, 40, 3, "km"), available: true },
     spread: { ...number("Spread", 0, 3.2, 0.5), available: true },
     power: { ...number("Power", 0, 1, 0.6), available: true },

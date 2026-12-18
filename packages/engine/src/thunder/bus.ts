@@ -1,6 +1,9 @@
 // Sample-clock thunder playback, pending flashes and lightning notifications.
 // Quiet windows and voice lifetimes are half-open scene-time intervals. Sound starts
 // at the rounded first arrival and ends after the plan duration plus its 3 s tail.
+// At most MAX_ACTIVE voices sound at once. When a ninth strike arrives the quietest
+// voice (the oldest on a tie) is stolen: it keeps rendering under a raised-cosine
+// fade-out of FADE_SEC and returns to the pool afterwards, so nothing is cut.
 import { Rng } from "../dsp/rng";
 import type { EngineEvent } from "../engine";
 import {
@@ -36,6 +39,10 @@ function lightningEvent(): LightningEvent {
     delaySec: 0,
   };
 }
+export const MAX_ACTIVE = 8;
+export const FADE_SEC = 0.1;
+const PENDING = 64;
+const EVENTS = 128;
 type Pending = {
   flash: number;
   onset: number;
@@ -44,7 +51,7 @@ type Pending = {
 };
 export class ThunderBus {
   private readonly pending = Array.from(
-    { length: 16 },
+    { length: PENDING },
     (): Pending => ({
       flash: Infinity,
       onset: Infinity,
@@ -52,8 +59,13 @@ export class ThunderBus {
       voice: null,
     }),
   );
-  private readonly active = Array<ThunderVoice | null>(3).fill(null);
-  private readonly events = Array.from({ length: 32 }, lightningEvent);
+  private readonly active = Array<ThunderVoice | null>(MAX_ACTIVE).fill(null);
+  private readonly fading = Array<ThunderVoice | null>(2 * MAX_ACTIVE).fill(
+    null,
+  );
+  private readonly events = Array.from({ length: EVENTS }, lightningEvent);
+  private readonly ramp: Float64Array;
+  private readonly rampLength: number;
   private readonly free: ThunderVoice[];
   private readonly rng = new Rng(0);
   private readonly strike: ReturnType<typeof strikeResult>;
@@ -61,16 +73,19 @@ export class ThunderBus {
   private write = 0;
   private wake = Infinity;
   private activeCount = 0;
-  private fadeLeft = 0;
-  private fadeRight = 0;
-  private fade = 0;
+  private fadingCount = 0;
   readonly left = new Float64Array(128);
   readonly right = new Float64Array(128);
   constructor(
     private readonly rate: number,
     private readonly mono: boolean,
-    voices = 19,
+    voices = PENDING + MAX_ACTIVE + 16,
+    private readonly maxActive = MAX_ACTIVE,
   ) {
+    this.rampLength = Math.max(2, Math.round(FADE_SEC * rate));
+    this.ramp = new Float64Array(this.rampLength + 1);
+    for (let i = 0; i <= this.rampLength; i++)
+      this.ramp[i] = 0.5 + 0.5 * Math.cos((Math.PI * i) / this.rampLength);
     this.free = Array.from({ length: voices }, () => new ThunderVoice(rate));
     this.strike = strikeResult(this.free[0].plan);
   }
@@ -155,34 +170,54 @@ export class ThunderBus {
       const p = this.pending[i];
       if (!p.voice) continue;
       if (p.flash === frame) {
-        const slot = this.write++ % this.events.length;
+        const slot = this.write++ % EVENTS;
         const spare = this.events[slot];
         this.events[slot] = p.event;
         p.event = spare;
-        this.read = Math.max(this.read, this.write - 32);
+        this.read = Math.max(this.read, this.write - EVENTS);
         p.flash = Infinity;
       }
       if (p.onset === frame) {
-        let slot = this.active.indexOf(null);
-        if (slot < 0) {
-          slot = 0;
-          for (let j = 1; j < 3; j++)
-            if ((this.active[j]?.age ?? 0) > (this.active[slot]?.age ?? 0))
-              slot = j;
-          const old = this.active[slot];
-          if (old) {
-            this.fadeLeft =
-              (this.fadeLeft * this.fade) / 128 + old.last * old.left;
-            this.fadeRight =
-              (this.fadeRight * this.fade) / 128 + old.last * old.right;
-            this.fade = 128;
-            this.free.push(old);
+        let slot = -1;
+        for (let j = 0; j < this.maxActive; j++)
+          if (!this.active[j]) {
+            slot = j;
+            break;
           }
+        if (slot < 0) {
+          // Quietest voice now; the one that started earliest if equally quiet.
+          slot = 0;
+          for (let j = 1; j < this.maxActive; j++) {
+            const a = this.active[j] as ThunderVoice;
+            const b = this.active[slot] as ThunderVoice;
+            if (
+              a.loudness < b.loudness ||
+              (a.loudness === b.loudness && a.age > b.age)
+            )
+              slot = j;
+          }
+          this.fadeOut(this.active[slot] as ThunderVoice);
         } else this.activeCount++;
         this.active[slot] = p.voice;
         p.voice = null;
       } else this.wake = Math.min(this.wake, p.flash, p.onset);
     }
+  }
+  private fadeOut(voice: ThunderVoice) {
+    let slot = this.fading.indexOf(null);
+    if (slot < 0) {
+      // Every fade slot is busy: recycle the one nearest its end, already almost silent.
+      slot = 0;
+      for (let j = 1; j < this.fading.length; j++)
+        if (
+          (this.fading[j] as ThunderVoice).fadeAge >
+          (this.fading[slot] as ThunderVoice).fadeAge
+        )
+          slot = j;
+      this.free.push(this.fading[slot] as ThunderVoice);
+    } else this.fadingCount++;
+    voice.fadeAge = 0;
+    this.fading[slot] = voice;
   }
   render(frame: number, position: number, count: number, crackGain: number) {
     const end = position + count;
@@ -208,10 +243,26 @@ export class ThunderBus {
           }
         }
       }
-      const fadeEnd = position + Math.min(n, this.fade);
-      for (let i = position; i < fadeEnd; i++) {
-        this.left[i] += (this.fadeLeft * this.fade) / 128;
-        this.right[i] += (this.fadeRight * this.fade--) / 128;
+      if (this.fadingCount) {
+        for (let j = 0; j < this.fading.length; j++) {
+          const voice = this.fading[j];
+          if (!voice) continue;
+          const stop = Math.min(
+            n,
+            this.rampLength - voice.fadeAge,
+            voice.life - voice.age,
+          );
+          for (let i = 0; i < stop; i++) {
+            const x = voice.next(crackGain) * this.ramp[voice.fadeAge++];
+            this.left[position + i] += x * voice.left;
+            this.right[position + i] += x * voice.right;
+          }
+          if (voice.fadeAge >= this.rampLength || voice.age >= voice.life) {
+            this.fading[j] = null;
+            this.fadingCount--;
+            this.free.push(voice);
+          }
+        }
       }
       position += n;
       frame += n;
@@ -220,7 +271,7 @@ export class ThunderBus {
   drain(out: EngineEvent[]) {
     let n = 0;
     while (this.read < this.write) {
-      const i = this.read++ % 32;
+      const i = this.read++ % EVENTS;
       const e = this.events[i];
       out.push({ ...e });
       n++;

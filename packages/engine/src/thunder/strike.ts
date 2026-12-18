@@ -24,8 +24,13 @@ const clamp = (x: number, lo: number, hi: number) =>
 function intensityGain(i: number) {
   return clamp((clamp(i, 0, 1) / 0.6) ** 2, 0.05, 2.5);
 }
+/** Candidate strikes per minute the director generates; also the cap on accepted strikes. */
+export const MAX_STRIKES_PER_MIN = 60;
+function strikesPerMin(rate: number, intensity: number) {
+  return Math.min(MAX_STRIKES_PER_MIN, rate * intensityGain(intensity));
+}
 export function effectiveThunderRate(scene: ThunderScene, m: number) {
-  return scene.thunder.rate * intensityGain(scene.rain.intensity * m);
+  return strikesPerMin(scene.thunder.rate, scene.rain.intensity * m);
 }
 export function acceptStrike(
   candidate: LightningCandidate,
@@ -35,7 +40,7 @@ export function acceptStrike(
 ) {
   return (
     candidate.u <
-    ((scene.thunder.rate / 12) * intensityGain(intensity * m)) / 2.5
+    strikesPerMin(scene.thunder.rate, intensity * m) / MAX_STRIKES_PER_MIN
   );
 }
 const NEAR_M = 100;
