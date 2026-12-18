@@ -5,9 +5,12 @@ export function program(
   fragment: string,
 ) {
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
-  const handle = gl.createProgram()!;
+  const handle = gl.createProgram();
+  if (!handle) throw Error("Fire program allocation failed");
+  const bindProgram = () => gl.useProgram(handle);
   const shaders = [vertex, fragment].map((source, i) => {
-    const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)!;
+    const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+    if (!shader) throw Error("Fire shader allocation failed");
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     gl.attachShader(handle, shader);
@@ -34,7 +37,7 @@ export function program(
         }
         ready = true;
       }
-      gl.useProgram(handle);
+      bindProgram();
       return true;
     },
     loc(name: string) {
@@ -50,8 +53,9 @@ export function program(
 }
 
 export function target(gl: WebGL2RenderingContext) {
-  const texture = gl.createTexture()!;
-  const framebuffer = gl.createFramebuffer()!;
+  const texture = gl.createTexture();
+  const framebuffer = gl.createFramebuffer();
+  if (!texture || !framebuffer) throw Error("Fire target allocation failed");
   let width = 0,
     height = 0;
   return {

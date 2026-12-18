@@ -24,6 +24,25 @@ export function FireDemo() {
   const id = query.get("preset") ?? "fire/wood-hearth";
   const preset = FIRE_PRESETS[id as FirePresetId];
   if (!preset) throw Error(`Unknown fire preset: ${id}`);
+  const params = structuredClone(preset.layers[0].params);
+  for (const [param, key] of [
+    ["burn", "intensity"],
+    ["size", "size"],
+  ] as const) {
+    if (query.has(param)) {
+      const n = Number(query.get(param));
+      if (!Number.isFinite(n) || n < 0 || n > 1)
+        throw Error(`Invalid fire ${param}`);
+      params.fire[key] = n;
+    }
+  }
+  const fuel = query.get("fuel");
+  if (fuel) {
+    if (!["gas", "coal", "wood", "electric"].includes(fuel))
+      throw Error("Unknown fuel");
+    for (const kind of ["gas", "coal", "electric"] as const)
+      params.fuel[kind] = Number(fuel === kind);
+  }
   const fixed = query.has("t") || query.has("freeze");
   const time = useRef(Number(query.get("t") ?? 0));
   const clock = useCallback(
@@ -55,7 +74,7 @@ export function FireDemo() {
       <Stage
         fireRef={scene}
         fire={{
-          params: preset.layers[0].params,
+          params,
           seed: Number(query.get("seed") ?? preset.seed),
           clock,
           quality: query.has("tier")
