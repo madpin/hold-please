@@ -10,6 +10,7 @@ import {
   director,
   directorSlice,
   FIRE_PRESETS,
+  type FireTimelineChunk,
   fireDirector,
   fireSlice,
   type LayerMeta,
@@ -19,6 +20,7 @@ import {
   PRESETS,
   type Scene,
 } from "@hold-please/scene";
+import { FirePlayback } from "./fireTimeline";
 import { engineLayers, fireParamsOf } from "./mixLayers";
 import {
   Processor,
@@ -247,4 +249,50 @@ test("a restart at 3600 s reports scene time from there and renders deterministi
   });
   again.render(RATE);
   expect(again.render(RATE)).toEqual([left, right]);
+});
+
+test("a seek to 3600 s drives the processor with the chunks a continuous player has there", () => {
+  const mix = FIRE_PRESETS["fire/wood-hearth"];
+  const params = fireParamsOf(mix);
+  if (!params) throw new Error("Expected a fire layer");
+  const continuous: number[] = [];
+  const player = new FirePlayback(mix.seed, params, (c) =>
+    continuous.push(c.t0),
+  );
+  player.initialChunk();
+  for (let t = 0; t <= 3900; t++) player.advance(t);
+
+  const seekSent: FireTimelineChunk[] = [];
+  const seek = new FirePlayback(
+    mix.seed,
+    params,
+    (c) => seekSent.push(c),
+    3600,
+  );
+  const run = harness({ scene: mix, tier: 0 });
+  run.send({
+    type: "restart",
+    scene: mix,
+    position: 3600,
+    fireChunk: seek.initialChunk(),
+  });
+  let metered = 0;
+  for (let s = 0; s < 250; s++) {
+    run.render(RATE);
+    for (const { message } of run.posted.slice(metered))
+      if (message.type === "meters") seek.advance(message.time);
+    metered = run.posted.length;
+    for (const chunk of seekSent.splice(0))
+      run.send({ type: "fireTimeline", chunk });
+  }
+  expect(run.processor.time).toBeCloseTo(3850, 1);
+  expect(continuous.filter((t0) => t0 >= 3600)).toEqual([3600, 3900]);
+  // The prefetched chunk is the one the continuous player would have sent: it is now held for replay.
+  const held = (run.processor as unknown as { fireOps: FireTimelineChunk[] })
+    .fireOps;
+  expect(held.map((op) => op.t0)).toEqual([3600, 3900]);
+  expect(held[1]).toEqual(fireDirector(fireSlice(mix.seed, params), 3900, 300));
+  // Sample-level equality with a run advanced from 0 is not asserted: the voices carry noise state
+  // from the first second on, so only the director input (chunks, scene time) is comparable.
+  expect(run.posted.some((p) => p.message.type === "fireEvents")).toBe(true);
 });
