@@ -70,6 +70,9 @@ export class WindBus {
   q = 0.7;
   gust = 0;
   u = 0;
+  get baseSpeed(): number {
+    return this.speed;
+  }
   bedPan = 0;
 
   constructor(

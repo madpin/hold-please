@@ -23,6 +23,7 @@ function run(wind: boolean, muted: boolean, seconds: number) {
   fire.params.burn.hiss = 0;
   fire.params.fuel.moisture = 0;
   fire.params.burn.crackle = 0;
+  fire.params.flue.moan = 0;
   fire.mute = muted;
   mix.layers.push(fire);
   const engine = new Engine({ sampleRate: rate, seed: mix.seed });
@@ -54,6 +55,7 @@ test("unmuting a silent fire keeps the existing rain trim sample-exact", () => {
   fire.params.burn.hiss = 0;
   fire.params.fuel.moisture = 0;
   fire.params.burn.crackle = 0;
+  fire.params.flue.moan = 0;
   fire.mute = true;
   mix.layers.push(fire);
   const unchanged = new Engine({ sampleRate: rate, seed: mix.seed });
@@ -106,6 +108,7 @@ for (const action of ["mute", "remove"] as const) {
     fire.params.burn.hiss = 0;
     fire.params.fuel.moisture = 0;
     fire.params.burn.crackle = 0;
+    fire.params.flue.moan = 0;
     mix.shared.env.space = "room";
     mix.shared.env.reverb = 0;
     mix.shared.master.tone = 0;
