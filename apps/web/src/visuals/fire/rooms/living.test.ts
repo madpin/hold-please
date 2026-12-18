@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test";
+import { falloff, flameLight, wallLuminance } from "./living";
+
+test("flame motion repeats for a fixed clock and seed", () => {
+  const at = (time: number, seed: number) =>
+    flameLight([0.33, 0.35, 0.1], time, seed, 2.4);
+  expect(at(3, 101)).toEqual(at(1003, 101));
+  expect(at(3, 101)).not.toEqual(at(3, 102));
+  expect(at(3, 101)).not.toEqual(at(3.1, 101));
+});
+test("wall response grows with burn, heat and glow", () => {
+  const mid = wallLuminance(0.6, 0.6, 0.6);
+  for (const lower of [
+    [0.2, 0.6, 0.6],
+    [0.6, 0.2, 0.6],
+    [0.6, 0.6, 0.2],
+  ] as const)
+    expect(wallLuminance(lower[0], lower[1], lower[2])).toBeLessThan(mid);
+  expect(wallLuminance(1, 1, 1)).toBeGreaterThan(mid);
+});
+test("light halves at the falloff radius", () => {
+  expect(falloff(0, 0.24)).toBe(1);
+  expect(falloff(0.24, 0.24)).toBe(0.5);
+  expect(falloff(0.48, 0.24)).toBeCloseTo(0.2);
+});
