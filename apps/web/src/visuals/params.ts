@@ -16,6 +16,9 @@ export interface VisualParams {
   variant?: number;
   cloud?: number;
   flash?: number;
+  storm?: number;
+  forest?: number;
+  meadow?: number;
 }
 export const defaults: Required<VisualParams> = {
   intensity: 0.5,
@@ -31,7 +34,24 @@ export const defaults: Required<VisualParams> = {
   variant: 0,
   cloud: 0.2,
   flash: 0.8,
+  storm: 0,
+  forest: 0,
+  meadow: 0,
 };
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+/** Continuous open-air composition weights; zero under any shelter. */
+export function compositions(scene: Scene) {
+  if (scene.env.listener !== "open" || scene.env.space === "street")
+    return { storm: 0, forest: 0, meadow: 0 };
+  const plants = scene.surfaces.plants;
+  const storm = smooth(0.45, 0.75, scene.rain.distance);
+  const forest = smooth(0.55, 0.8, plants * scene.rain.closeness) * (1 - storm);
+  const meadow = smooth(0.5, 0.75, plants) * (1 - forest) * (1 - storm);
+  return { storm, forest, meadow };
+}
 export const clamp = (n: number, min = 0, max = 1) =>
   Math.max(min, Math.min(max, n));
 export function normalize(p: Partial<VisualParams>, base = defaults) {
@@ -107,6 +127,7 @@ export function fromScene(scene: Scene) {
         : 0.15 + 0.65 * scene.surfaces.asphalt,
     cloud: scene.rain.distance * 0.7,
     foliage: scene.env.space === "street" ? 0 : scene.surfaces.plants,
+    ...compositions(scene),
     variant: (Math.imul(scene.seed, 2654435761) >>> 0) / 4294967296,
   });
 }

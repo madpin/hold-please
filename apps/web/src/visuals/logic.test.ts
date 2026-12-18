@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { PRESETS } from "@hold-please/scene";
 import { Flashes } from "./flash";
 import {
+  compositions,
   daylight,
   defaults,
   fromScene,
@@ -115,4 +116,34 @@ test("preset glass and lighting follow the scene", () => {
   expect(downpour.mass).toBeGreaterThan(drizzle.mass);
   expect(city.city).toBeGreaterThan(distant.city);
   expect(distant.cloud).toBeGreaterThan(city.cloud);
+});
+
+test("open-air presets pick distinct compositions; shelters keep none", () => {
+  const weights = (id: keyof typeof PRESETS) => compositions(PRESETS[id]);
+  expect(weights("forest-after-rain")).toEqual({
+    storm: 0,
+    forest: 1,
+    meadow: 0,
+  });
+  expect(weights("drizzle-leaves")).toEqual({ storm: 0, forest: 0, meadow: 1 });
+  expect(weights("distant-thunderstorm")).toEqual({
+    storm: 1,
+    forest: 0,
+    meadow: 0,
+  });
+  for (const id of ["tin-roof-night", "city-street-night"] as const)
+    expect(weights(id)).toEqual({ storm: 0, forest: 0, meadow: 0 });
+  for (const id of ["window-storm", "car-rain", "tent-downpour"] as const)
+    expect(fromScene(PRESETS[id])).toMatchObject({
+      storm: 0,
+      forest: 0,
+      meadow: 0,
+    });
+  const storm = PRESETS["distant-thunderstorm"];
+  const between = compositions({
+    ...storm,
+    rain: { ...storm.rain, distance: 0.6 },
+  });
+  expect(between.storm).toBeGreaterThan(0);
+  expect(between.storm).toBeLessThan(1);
 });

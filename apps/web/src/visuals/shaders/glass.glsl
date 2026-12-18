@@ -3,7 +3,7 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D scene;
-uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike;
+uniform float time, aspect, layoutSeed, density, mass, glass, blur, wind, strike, room;
 uniform vec4 hits[24];
 uniform int hitCount;
 
@@ -30,8 +30,8 @@ void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wi
   vec2 id=floor(cell);
   float a=hash(id+seed), b=hash(id+6.2), c=hash(id+3.1);
   float life=fract(time*(.012+.022*b)+c);
-  float size=(.035+.22*b*b+.11*mass*pow(b,6.))*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
-  size*=smoothstep(a-.04,a+.04,chance)*smoothstep(0.,.04,chance)*(1.-wipe);
+  float size=(.035+.2*b*b+(.1+.22*mass)*pow(b,10.))*smoothstep(0.,.09,life)*(1.-smoothstep(.91,1.,life));
+  size=min(size,.34)*smoothstep(a-.04,a+.04,chance)*smoothstep(0.,.04,chance)*(1.-wipe);
   if(size<.001) return;
   vec2 center=mix(vec2(size+.08),vec2(.92-size),vec2(hash(id+11.),hash(id+14.)));
   vec2 d=(fract(cell)-center)/max(.001,size);
@@ -40,13 +40,17 @@ void pinned(inout vec3 field,vec2 p,float scale,float seed,float chance,float wi
   d.x*=1.+.32*b*b*clamp(d.y,-.55,1.);
   d.y*=.98-.20*b*b+.13*c;
   bead(field,d);
-  if(scale<16. && c>.63) bead(field,(d-vec2(.63,.48))/.57);
+  if(scale<16. && c>.63 && size<.22) bead(field,(d-vec2(.63,.48))/.57);
 }
 void main() {
   vec2 p=uv*vec2(aspect,1.);
   vec3 field=vec3(0.,0.,4.);
-  float cluster=(.68*noise(p*3.1+17.+layoutSeed)+.32*noise(p*9.7+layoutSeed));
-  float chance=clamp(pow(density,.68)*(.025+1.85*smoothstep(.29,.72,cluster)),0.,1.);
+  float cluster=(.6*noise(p*2.3+17.+layoutSeed)+.4*noise(p*7.9+layoutSeed));
+  vec2 centred=abs(uv-.5)*2.;
+  float rim=max(centred.x,centred.y);
+  float bias=(.55+.75*smoothstep(.35,1.,rim))*(1.25-.6*uv.y);
+  float bare=smoothstep(.12,.42,noise(p*1.4+41.+layoutSeed));
+  float chance=clamp(pow(density,.68)*bias*bare*(.15+2.2*smoothstep(.25,.75,cluster)),0.,1.);
   #ifdef LITE
   float columns=clamp(floor(aspect*12.),3.,12.);
   #else
@@ -65,7 +69,7 @@ void main() {
   #ifdef LITE
   running*=step(0.,lane)*(1.-step(columns,lane));
   #endif
-  float base=.0035+.006*b+.011*mass*b*b;
+  float base=.0045+.007*b+.013*mass*b*b;
   float pickup=.74-b*.56;
   float captured=smoothstep(pickup-.025,pickup+.025,travel);
   float radius=base*(1.+.61*captured+.26*travel);
@@ -81,9 +85,9 @@ void main() {
   #ifdef LITE
   pinned(field,p,21.,12.7,chance,wake);
   #else
-  pinned(field,p,8.,24.6,chance*.45,wake);
-  pinned(field,p,25.,12.7,chance,wake);
-  pinned(field,p,69.,7.3,chance*.74,wake);
+  pinned(field,p,7.,24.6,chance*.5,wake);
+  pinned(field,p,22.,12.7,chance*.9,wake);
+  pinned(field,p,64.,7.3,min(1.,chance*1.2),wake);
   #endif
   if(running>.001) {
     vec2 drop=vec2(dx,dy/(1.48+.38*cos(phase*6.283)))/(radius*running);
@@ -112,7 +116,7 @@ void main() {
   frost*=1.-wake;
   vec3 baseColor=textureLod(scene,uv+vec2(dx*wake*.49/aspect,0.),
       glass*mix(.45,1.15+blur*2.2+frost,1.-wake)).rgb*4.;
-  vec3 mist=vec3(.14,.20,.27)+textureLod(scene,uv,5.).rgb*2.15;
+  vec3 mist=vec3(.03)+textureLod(scene,uv,5.).rgb*2.5;
   vec3 wet=mix(baseColor,mist,frost);
   float channel=dx/width;
   wet+=trail*(exp(-abs(channel+.84)*8.)*.105-exp(-abs(channel-.75)*5.)*.024);
@@ -121,14 +125,50 @@ void main() {
   wet*=1.-.22*exp(-abs(d-.11)*5.);
   if(d<aa) {
     vec2 q=field.xy;
-    vec2 image=vec2(.5,.42)+(uv-vec2(.5))*.79-q*vec2(.24/aspect,.39)*(1.+.28*dot(q,q));
-    vec3 lens=textureLod(scene,image,.45).rgb*4.;
-
-    float rim=smoothstep(-.15,.0,d);
-    float glint=exp(-dot((q-vec2(-.35,.49))*vec2(6.8,11.),(q-vec2(-.35,.49))*vec2(6.8,11.)));
-    float crescent=exp(-abs(length(q+vec2(0.,.07))-.80)*14.)*smoothstep(.1,.82,-q.y);
-    lens=lens*(1.-rim*.77)+vec3(.84,.94,1.)*(glint*(1.6+strike)+crescent*.32);
+    float r2=dot(q,q);
+    vec2 image=uv-q*vec2(.11/aspect,.17)*(1.+.45*r2);
+    vec3 lens=textureLod(scene,image,.35).rgb*4.*1.3;
+    vec2 light=normalize(vec2(-.55,.84));
+    float facing=dot(q,light);
+    float edge=smoothstep(-.16,0.,d);
+    float rimLit=edge*smoothstep(.1,.9,facing);
+    float glint=exp(-dot((q-vec2(-.34,.5))*vec2(7.5,11.),(q-vec2(-.34,.5))*vec2(7.5,11.)));
+    float caustic=exp(-abs(length(q+vec2(.08,-.05))-.72)*10.)*smoothstep(.05,.8,-facing);
+    lens*=1.-edge*.7*(1.-rimLit);
+    lens+=vec3(.88,.95,1.)*(glint*(1.5+strike)+rimLit*.22)+lens*caustic*.9;
     wet=mix(wet,lens,1.-smoothstep(-aa,aa,d));
+  }
+  if(room>.001) {
+    vec2 f=vec2((uv.x-.5)*aspect,uv.y);
+    float hw=min(aspect*.5,.8);
+    vec2 lampAt=vec2(.14*hw,.36);
+    vec2 ld=(f-lampAt)*vec2(1.,1.15);
+    float shade=max(abs(ld.y)-.05,abs(ld.x)-(.06+.4*max(0.,.05-ld.y)*.9));
+    float spill=exp(-abs(ld.y+.055)*60.)*(1.-smoothstep(.05,.1,abs(ld.x)));
+    vec3 ghost=vec3(1.,.62,.3)*(.3*exp(-length(ld)*6.)+.32*(1.-smoothstep(-.012,.012,shade))+.5*spill
+      +.12*exp(-length((f-lampAt+vec2(.0,.14))*vec2(3.,6.))));
+    ghost+=vec3(.35,.2,.12)*.18*smoothstep(.6,0.,uv.y)*(1.-smoothstep(.0,.9,abs(f.x-lampAt.x)));
+    wet+=ghost*room*.45;
+    float bar=.011;
+    float cols=hw<.4 ? 0. : hw*.5;
+    float mx=cols>0. ? abs(f.x-cols*floor(f.x/cols+.5)) : abs(f.x);
+    float my=abs(f.y-.64);
+    float jamb=min((.5-abs(uv.x-.5))*aspect,1.-uv.y);
+    float sill=.1+.012*sin(uv.x*3.);
+    float m=min(min(mx,my),jamb)-bar;
+    float bars=step(min(mx,my),jamb);
+    float frame=1.-smoothstep(-.0015,.0015,m);
+    float side=(cols>0. ? f.x-cols*floor(f.x/cols+.5) : f.x)/bar;
+    float warmSide=exp(-length((f-lampAt)*vec2(.9,1.2))*2.2);
+    vec3 wood=vec3(.035,.026,.022)*(.7+.3*noise(f*vec2(4.,90.)));
+    wood+=vec3(1.,.6,.3)*warmSide*.9*smoothstep(.3,1.,side*sign(lampAt.x-f.x+1e-4))*step(mx,my)*bars;
+    wood+=vec3(1.,.62,.32)*warmSide*.7*smoothstep(.3,1.,(f.y-.64)/bar*sign(lampAt.y-.64))*step(my,mx)*bars;
+    wood+=vec3(.7,.8,1.)*strike*.5*exp(-abs(abs(side)-1.)*4.);
+    float s=1.-smoothstep(sill-.002,sill+.002,uv.y);
+    vec3 ledge=mix(vec3(.05,.03,.022),vec3(.42,.24,.12)*(.4+.9*warmSide),smoothstep(sill-.07,sill,uv.y));
+    ledge+=vec3(1.,.7,.45)*exp(-abs(uv.y-sill+.004)*500.)*(.25+.8*warmSide);
+    wet=mix(wet,mix(wet,wood,frame),room);
+    wet=mix(wet,ledge,s*room);
   }
   // Dither before the RGBA8 write so the shoulder cannot magnify quantization bands.
   color=vec4(wet*.25+(hash(gl_FragCoord.xy)-.5)/255.,1.);
