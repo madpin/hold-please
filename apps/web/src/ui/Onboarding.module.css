@@ -1,0 +1,7 @@
+/* Onboarding line about layers, shown with the fire flag on. */
+.layers {
+  display: block;
+  margin-top: 10px;
+  font-size: 0.82em;
+  color: var(--dim);
+}

@@ -1,13 +1,21 @@
 // Save a scene snapshot and share or copy its link.
-import { clampScene, type Scene } from "@hold-please/scene";
+import { type AnyScene, clampMix, clampScene } from "@hold-please/scene";
 import { useRef, useState } from "react";
 import { ApiError, type SavedScene, saveScene } from "../net/api";
 import { shareLink } from "../net/shareLink";
-import { addMix, listMixes, MIX_LABEL_LIMIT, saveMixes } from "../state/mixes";
-import { player } from "../state/store";
+import {
+  addMix,
+  listAllMixes,
+  listMixes,
+  MIX_LABEL_LIMIT,
+  saveAllMixes,
+  saveMixes,
+} from "../state/mixes";
+import { currentMix, fireAvailable, player } from "../state/store";
 import { Sheet } from "./DialogSheet";
 import { Icon } from "./Icon";
 import s from "./Sheet.module.css";
+import { shareText } from "./scenes";
 import { Toast } from "./Toast";
 
 function saveError(error: unknown) {
@@ -27,7 +35,8 @@ export function ShareSheet() {
   const saveAttempt = useRef(0);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<SavedScene>();
-  const [snapshot, setSnapshot] = useState<Scene>();
+  const [snapshot, setSnapshot] = useState<AnyScene>();
+  const fireOn = player(fireAvailable);
   const [name, setName] = useState("");
   const [message, setMessage] = useState({ text: "", error: false });
   const supportsShare = typeof navigator.share === "function";
@@ -48,10 +57,10 @@ export function ShareSheet() {
     }
   }
 
-  async function share(url: string, title: string) {
+  async function share(url: string, title: string, text?: string) {
     const attempt = saveAttempt.current;
     try {
-      await navigator.share({ title, url });
+      await navigator.share(text ? { title, url, text } : { title, url });
       if (attempt === saveAttempt.current)
         setMessage({ text: "Link shared.", error: false });
     } catch (error) {
@@ -64,7 +73,7 @@ export function ShareSheet() {
     }
   }
 
-  async function save(scene: Scene, shareImmediately: boolean) {
+  async function save(scene: AnyScene, shareImmediately: boolean) {
     const attempt = ++saveAttempt.current;
     setBusy(true);
     setSnapshot(scene);
@@ -72,14 +81,16 @@ export function ShareSheet() {
     setMessage({ text: "Saving mix…", error: false });
     try {
       const saved = await saveScene(scene);
-      saveMixes(addMix(listMixes(), saved.id, scene));
+      if (scene.v === 1) saveMixes(addMix(listMixes(), saved.id, scene));
+      else saveAllMixes(addMix(listAllMixes(), saved.id, scene));
       // A newer opening owns the sheet; this save only stays in My mixes.
       if (attempt !== saveAttempt.current) return;
       setResult(saved);
       setMessage({ text: "Saved to My mixes.", error: false });
       if (visible.current && shareImmediately) {
         const url = shareLink(location.origin, saved.url);
-        if (supportsShare) void share(url, scene.name);
+        if (supportsShare)
+          void share(url, scene.name, fireOn ? shareText(scene) : undefined);
         else void copy(url);
       }
     } catch (error) {
@@ -100,7 +111,8 @@ export function ShareSheet() {
         setOpen(next);
         if (next) {
           setResult(undefined);
-          void save(player.getState().scene, true);
+          const state = player.getState();
+          void save(fireOn ? currentMix(state) : state.scene, true);
         }
       }}
       trigger={
@@ -112,6 +124,7 @@ export function ShareSheet() {
     >
       {result && localLink && snapshot ? (
         <div className={s.shareDetails}>
+          {fireOn && <p className={s.publicLink}>{shareText(snapshot)}</p>}
           <div className={s.linkCard}>
             <label>
               <span>Share link</span>
@@ -140,7 +153,13 @@ export function ShareSheet() {
             <button
               type="button"
               className={s.action}
-              onClick={() => void share(localLink, snapshot.name)}
+              onClick={() =>
+                void share(
+                  localLink,
+                  snapshot.name,
+                  fireOn ? shareText(snapshot) : undefined,
+                )
+              }
             >
               <Icon name="share" />
               Share link
@@ -152,7 +171,10 @@ export function ShareSheet() {
               className={s.controls}
               onSubmit={(event) => {
                 event.preventDefault();
-                const renamed = clampScene({ ...snapshot, name });
+                const renamed =
+                  snapshot.v === 1
+                    ? clampScene({ ...snapshot, name })
+                    : clampMix({ ...snapshot, name });
                 if (busy || renamed.name === snapshot.name) return;
                 setResult(undefined);
                 void save(renamed, false);

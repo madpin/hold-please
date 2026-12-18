@@ -1,5 +1,11 @@
 // Same-origin JSON client for the Hold Please API.
-import { clampScene, type Scene, SceneSchema } from "@hold-please/scene";
+import {
+  type AnyScene,
+  clampScene,
+  type Scene,
+  SceneSchema,
+  upgradeAnyScene,
+} from "@hold-please/scene";
 import { z } from "zod";
 
 export class ApiError extends Error {
@@ -91,7 +97,7 @@ async function request(
   return data;
 }
 
-export async function saveScene(scene: Scene) {
+export async function saveScene(scene: AnyScene) {
   const parsed = savedScene.safeParse(
     await request("/api/scenes", { method: "POST", body: { scene } }),
   );
@@ -104,10 +110,25 @@ export async function saveScene(scene: Scene) {
   return parsed.data;
 }
 
-export async function getScene(id: string, signal?: AbortSignal) {
-  const parsed = fetchedScene.safeParse(
-    await request(`/api/scenes/${encodeURIComponent(id)}`, { signal }),
-  );
+const fetchedMix = z.object({
+  id: z.string(),
+  scene: z.looseObject({ v: z.literal(2) }),
+});
+
+export async function getScene(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ id: string; scene: AnyScene }> {
+  const body = await request(`/api/scenes/${encodeURIComponent(id)}`, {
+    signal,
+  });
+  const parsed = fetchedScene.safeParse(body);
+  const mix = parsed.success ? null : fetchedMix.safeParse(body);
+  if (mix?.success && mix.data.id === id) {
+    try {
+      return { id, scene: upgradeAnyScene(mix.data.scene) };
+    } catch {}
+  }
   if (!parsed.success || parsed.data.id !== id)
     throw new ApiError(
       "invalid_response",

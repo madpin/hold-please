@@ -1,0 +1,289 @@
+/* Layer strip lanes, add lane, popovers and the undo toast. */
+.strip {
+  position: relative;
+  min-width: 0;
+  margin: 10px 0 14px;
+  padding: 0;
+  border: 0;
+}
+.label {
+  padding: 0;
+  margin-bottom: 8px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.lane {
+  container-type: inline-size;
+  overflow: hidden;
+  --tile: #ffb15c26;
+  --icon: #ffb15c;
+  --bar: linear-gradient(90deg, #c4461a, #ff9a3c, #ffd9a0);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 52px;
+  padding: 0 6px 0 0;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #ffffff0a;
+  transition:
+    opacity var(--fast) ease-out,
+    border-color var(--medium) var(--ease);
+}
+.lane[data-type="rain"] {
+  --tile: #8fb4e026;
+  --icon: #b4d0f0;
+  --bar: linear-gradient(90deg, #5d8fd0, #b4d0f0);
+}
+.lane[data-editing] {
+  border-color: color-mix(in srgb, var(--icon) 60%, transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--icon) 14%, transparent);
+}
+.lane[data-muted],
+.lane[data-silenced] {
+  opacity: 0.62;
+}
+.body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 4px 0 8px;
+  border-radius: 15px;
+  text-align: left;
+  color: var(--ink);
+}
+.body:hover {
+  background: #ffffff0d;
+}
+.tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--icon);
+}
+.meta {
+  flex: 1;
+  min-width: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.name {
+  font-size: 13.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: #ffffff1f;
+  overflow: hidden;
+}
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--level);
+  border-radius: inherit;
+  background: var(--bar);
+  transition: width var(--fast) ease-out;
+}
+.lane[data-muted] .bar::after {
+  background: #9a9a9a;
+}
+.lane[data-silenced] .bar::after {
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffffff40 0 3px,
+    transparent 3px 6px
+  );
+}
+.gain {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ms.ms {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ms::before {
+  content: "";
+  position: absolute;
+  inset: -7px -3px;
+}
+.ms[aria-pressed="true"] {
+  color: #2a1308;
+  background: var(--icon);
+  border-color: var(--icon);
+}
+.ms[data-kind="solo"][aria-pressed="true"] {
+  background: #fff6e6;
+  border-color: #fff6e6;
+  box-shadow: 0 0 14px #fff6e699;
+}
+.lane[data-solo] {
+  border-color: #fff6e6;
+}
+.add.add {
+  height: 52px;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 16px;
+  border: 1.5px dashed var(--edge);
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.add:hover,
+.add[aria-expanded="true"] {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+.popover {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(280px, 100%);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  background: #0b1216f2;
+  backdrop-filter: blur(24px);
+  box-shadow: 0 18px 48px #000a;
+}
+.popover[data-wide] {
+  left: 0;
+  width: auto;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  outline-offset: 2px;
+}
+.options [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.options [aria-selected="true"] {
+  background: #ffffff12;
+  border-color: var(--edge);
+}
+.options small {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffb15c;
+}
+.remove.remove,
+.confirm.confirm button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--edge);
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.remove.remove {
+  width: 100%;
+  margin-top: 8px;
+}
+.remove.remove[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+.confirm span {
+  flex: 1;
+}
+.hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 14px;
+  background: #ffffff12;
+  font-size: 13px;
+}
+.toast button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-weight: 650;
+  color: var(--ink);
+}
+/* Narrow lanes (two side by side on a phone) keep the name; gain shows in the popover. */
+@container (max-width: 230px) {
+  .lane:not([data-muted], [data-silenced]) .gain {
+    display: none;
+  }
+  /* Muted or silenced: the status replaces the level bar under the name. */
+  .lane:is([data-muted], [data-silenced]) .bar {
+    visibility: hidden;
+  }
+  .lane:is([data-muted], [data-silenced]) .gain {
+    position: absolute;
+    left: 51px;
+    bottom: 8px;
+    font-size: 11px;
+  }
+  .body {
+    gap: 7px;
+  }
+}

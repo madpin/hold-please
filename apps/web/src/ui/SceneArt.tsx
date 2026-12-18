@@ -1,5 +1,8 @@
 // Procedural SVG miniatures for the preset cards.
 import { type ReactNode, useId } from "react";
+import { splitAny } from "../state/layers";
+import { FireCover, MixCover } from "./FireArt";
+import { findPreset } from "./scenes";
 
 type Art = {
   sky: [string, string];
@@ -268,18 +271,54 @@ const fallback: Art = {
   body: () => <path d="M0 70q40-10 80-2t80-4v32H0z" fill="#10191e" />,
 };
 
+const warm: Art = {
+  ...fallback,
+  sky: ["#3b2418", "#100906"],
+  light: { x: 80, y: 80, r: 70, color: "#ffb15c" },
+};
+
 export function sky(preset: string) {
+  const layered = /^(fire|mix)\//.test(preset) && findPreset(preset);
   const {
     sky: [top, bottom],
     light,
-  } = Object.hasOwn(arts, preset) ? arts[preset] : fallback;
+  } = layered ? warm : Object.hasOwn(arts, preset) ? arts[preset] : fallback;
   return `radial-gradient(ellipse at ${light.x / 1.6}% ${light.y / 0.96}%, ${light.color}55, transparent 48%), linear-gradient(${top}, ${bottom})`;
+}
+
+// Fire and mix presets draw from their params; rain presets keep their hand-drawn art.
+function LayeredArt({
+  preset,
+  id,
+}: {
+  preset: string;
+  id: (n: string) => string;
+}) {
+  const entry = findPreset(preset);
+  if (!entry || entry.kind === "rain") return null;
+  const { scene, layers } = splitAny(entry.scene);
+  if (!layers.fire) return null;
+  return entry.kind === "mix" && layers.rain ? (
+    <MixCover fire={layers.fire} rain={scene} id={id} />
+  ) : (
+    <FireCover fire={layers.fire} id={id} />
+  );
 }
 
 export function SceneArt({ preset }: { preset: string }) {
   const art = Object.hasOwn(arts, preset) ? arts[preset] : fallback;
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const id = (name: string) => `art${uid}${name}`;
+  if (/^(fire|mix)\//.test(preset) && findPreset(preset))
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 160 96"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <LayeredArt preset={preset} id={id} />
+      </svg>
+    );
   return (
     <svg
       aria-hidden="true"
