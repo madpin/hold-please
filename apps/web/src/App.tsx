@@ -13,6 +13,7 @@ import connection from "./ui/Llm.module.css";
 import { Onboarding } from "./ui/Onboarding";
 import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
+import { sky } from "./ui/SceneArt";
 import { Toast } from "./ui/Toast";
 import { fromScene } from "./visuals/params";
 
@@ -71,7 +72,7 @@ export function App() {
   }, []);
   return (
     <main id="rain-player" className={s.app} data-begun={begun}>
-      <div className={s.background} onPointerUp={e => {
+      <div className={s.background} style={{ background: sky(preset) }} onPointerUp={e => {
         if (!begun || !e.isPrimary || e.button !== 0) return;
         const tap = {time: e.timeStamp, x: e.clientX, y: e.clientY};
         if (doubleTap(previous.current, tap)) { previous.current = null; toggleChrome(); }

@@ -1,5 +1,6 @@
 // Scene selection and horizontally snapping preset cards.
 import { createDefaultScene, PARAMS, PRESETS } from "@hold-please/scene";
+import { useLayoutEffect } from "react";
 import { loadScene } from "../audio/EngineHost";
 import { player } from "../state/store";
 import { Icon } from "./Icon";
@@ -38,29 +39,20 @@ function reveal(preset: string) {
   if (!card || !strip) return;
   const c = card.getBoundingClientRect();
   const r = strip.getBoundingClientRect();
-  const pad = 12;
-  const left =
-    c.left < r.left + pad
-      ? c.left - r.left - pad
-      : c.right > r.right - pad
-        ? c.right - r.right + pad
-        : 0;
-  if (left)
-    strip.scrollBy({
-      left,
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
-    });
+  strip.scrollTo({
+    left: strip.scrollLeft + c.left - r.left + (c.width - r.width) / 2,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
 }
 function select(index: number) {
   const [preset, scene] = presets[index];
   player.setState({ preset, scene, notice: `Scene loaded: ${scene.name}` });
   loadScene();
-  reveal(preset);
+
 }
 export function PresetCarousel() {
   const active = player((s) => s.preset);
+  useLayoutEffect(() => reveal(active), [active]);
   return (
     <section aria-labelledby="presets-title" className={s.scenes}>
       <div className={s.heading}>

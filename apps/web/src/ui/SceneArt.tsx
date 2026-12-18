@@ -268,6 +268,11 @@ const fallback: Art = {
   body: () => <path d="M0 70q40-10 80-2t80-4v32H0z" fill="#10191e" />,
 };
 
+export function sky(preset: string) {
+  const { sky: [top, bottom], light } = arts[preset] ?? fallback;
+  return `radial-gradient(ellipse at ${light.x / 1.6}% ${light.y / .96}%, ${light.color}55, transparent 48%), linear-gradient(${top}, ${bottom})`;
+}
+
 export function SceneArt({ preset }: { preset: string }) {
   const art = arts[preset] ?? fallback;
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");

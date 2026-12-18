@@ -1,9 +1,11 @@
 // Fitted scene heading.
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { fitSize } from "./fitSize";
 import s from "./Player.module.css";
 
 export function SceneTitle({ name }: { name: string }) {
+  const [names, setNames] = useState({current: name, previous: ""});
+  if (names.current !== name) setNames({current: name, previous: names.current});
   const title = useRef<HTMLHeadingElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -21,5 +23,5 @@ export function SceneTitle({ name }: { name: string }) {
     observer.observe(sample);
     return () => observer.disconnect();
   }, []);
-  return <h1 ref={title}><span ref={probe} aria-hidden="true" className={s.titleProbe}>{name}</span><span>{name}</span></h1>;
+  return <h1 ref={title}><span ref={probe} aria-hidden="true" className={s.titleProbe}>{name}</span>{names.previous && <span key={names.previous} className={s.outTitle} aria-hidden="true">{names.previous}</span>}<span className={s.inTitle} key={name}>{name}</span></h1>;
 }
