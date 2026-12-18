@@ -4,6 +4,7 @@ import { type Scene, SceneSchema } from "../src/model";
 export const PRESETS = {
   "drizzle-leaves": SceneSchema.parse({
     name: "Drizzle on Leaves",
+    visual: { timeOfDay: 13 },
     seed: 1,
     rain: { intensity: 0.2 },
     surfaces: { plants: 0.8, water: 0.2 },
@@ -19,6 +20,7 @@ export const PRESETS = {
   }),
   "window-storm": SceneSchema.parse({
     name: "Window Storm",
+    visual: { timeOfDay: 20 },
     seed: 3,
     env: { listener: "indoors" },
     surfaces: { window: 0.9 },
@@ -28,6 +30,7 @@ export const PRESETS = {
   }),
   "distant-thunderstorm": SceneSchema.parse({
     name: "Distant Thunderstorm",
+    visual: { timeOfDay: 18.5 },
     seed: 4,
     rain: { distance: 0.8 },
     thunder: { distance: 8, delayMode: "compressed", roll: 0.9 },
@@ -51,6 +54,7 @@ export const PRESETS = {
   }),
   "forest-after-rain": SceneSchema.parse({
     name: "Forest After Rain",
+    visual: { timeOfDay: 8.5 },
     seed: 7,
     rain: { intensity: 0.15, dropSize: 1.8, closeness: 0.9 },
     surfaces: { plants: 1, water: 0.4 },

@@ -1,4 +1,4 @@
-#version 300 es // Shoulder roll-off, atmospheric glow and fine film grain.
+#version 300 es // Filmic grade: restrained saturation, deep toe, gentle vignette and fine grain.
 precision highp float;
 in vec2 uv;
 out vec4 color;
@@ -13,10 +13,18 @@ void main(){
    c.r=texture(scene,uv+shift).r*4.;
    c.b=texture(scene,uv-shift).b*4.;
  }
- if(bloomEnabled) c+=.36*texture(glow0,uv).rgb+.55*texture(glow1,uv).rgb+.8*texture(glow2,uv).rgb;
- c*=1.-.38*dot(uv-.5,uv-.5);
- c*=mix(vec3(.91,.99,1.06),vec3(1.055,1.,.96),smoothstep(.12,1.,dot(c,vec3(.26,.64,.1))));
- c=c*(1.26*c+.25)/(c*(1.26*c+.54)+.105);
+ if(bloomEnabled) c+=.3*texture(glow0,uv).rgb+.45*texture(glow1,uv).rgb+.65*texture(glow2,uv).rgb;
+ vec2 v=(uv-.5)*vec2(1.1,1.);
+ c*=1.-.42*smoothstep(.12,.62,dot(v,v)*1.6);
+ float l=dot(c,vec3(.2126,.7152,.0722));
+ // Mids lose chroma; the single warm accent (lamps, embers) keeps it.
+ float warm=smoothstep(.04,.3,(c.r-c.b)/(l+.05))*smoothstep(.35,.9,l);
+ float mids=exp(-pow(log2(l+.002)+1.6,2.)*.18);
+ c=mix(vec3(l),c,mix(.66,.92,warm)+.18*(1.-mids)*(1.-warm));
+ c=max(c-.006,0.);
+ c*=1.45;
+ c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);
+ c*=mix(vec3(.985,1.,1.02),vec3(1.02,1.,.97),smoothstep(.2,.8,dot(c,vec3(.2126,.7152,.0722))));
  vec2 p=gl_FragCoord.xy+mod(frame,127.);
  color=vec4(c+(hash(p)-hash(p.yx+51.32))/255.+(hash(floor(p*.7))-.5)*grain*(1.4-dot(c,vec3(.2126,.7152,.0722))),1.);
 }

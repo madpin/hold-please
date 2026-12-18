@@ -137,11 +137,12 @@ export function createRainGlass(
       throw err;
     }
   };
-  const sky = build(backdrop),
+  const liteSource = (source: string) =>
+    source.replace("#version 300 es", "#version 300 es\n#define LITE");
+  const skyFull = build(backdrop),
+    skyLite = build(liteSource(backdrop)),
     full = build(glassSource),
-    lite = build(
-      glassSource.replace("#version 300 es", "#version 300 es\n#define LITE"),
-    ),
+    lite = build(liteSource(glassSource)),
     bloom = build(bloomSource),
     finish = build(composite);
   const levels = Array.from({ length: 3 }, () => target(gl, false));
@@ -245,6 +246,9 @@ export function createRainGlass(
     "foliage",
     "mass",
     "city",
+    "storm",
+    "forest",
+    "meadow",
   ] as const;
   const glowNames = ["glow0", "glow1", "glow2"];
   function render(dt: number, now: number) {
@@ -264,6 +268,7 @@ export function createRainGlass(
     const flash = flashes.value(now, !!reduced()) * params.flash;
     gl.bindFramebuffer(gl.FRAMEBUFFER, background.fb);
     gl.viewport(0, 0, w >> 1, h >> 1);
+    const sky = stats.tier === 2 ? skyFull : skyLite;
     sky.use();
     gl.uniform1i(sky.u("hasBolt"), Number(!!flashes.channel));
     if (flashes.current) {
@@ -286,6 +291,9 @@ export function createRainGlass(
     gl.uniform1f(sky.u("cloud"), params.cloud);
     gl.uniform1f(sky.u("strike"), flash);
     gl.uniform1f(sky.u("city"), params.city);
+    gl.uniform1f(sky.u("storm"), params.storm);
+    gl.uniform1f(sky.u("forest"), params.forest);
+    gl.uniform1f(sky.u("meadow"), params.meadow);
     draw();
     gl.bindFramebuffer(gl.FRAMEBUFFER, surface.fb);
     gl.viewport(0, 0, w, h);
@@ -302,6 +310,7 @@ export function createRainGlass(
     gl.uniform1f(glass.u("wind"), params.windDirection * params.windSpeed);
     gl.uniform1f(glass.u("strike"), flash);
     gl.uniform1f(glass.u("mass"), params.mass);
+    gl.uniform1f(glass.u("room"), shelter[1]);
     while (events[0] && sim - events[0].born > 3) events.shift();
     for (let i = 0; i < events.length; i++) {
       const e = events[i],
