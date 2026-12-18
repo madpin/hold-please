@@ -1,0 +1,97 @@
+{
+  "_meta": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "bunVersion": "1.4.2",
+    "jsEngine": "JavaScriptCore",
+    "note": "float-exact; only guaranteed on the same JS engine and CI runner platform",
+    "engineEntry": "new Engine({sampleRate, seed}); setScene(scene, 0); render(l, r, 128)",
+    "sampleRate": 48000,
+    "block": 128,
+    "format": "sha256 of planar little-endian float32 PCM (left then right)"
+  },
+  "drizzle-leaves.json": {
+    "2s": "f35cb067154b531063bff9b36281397805b036a20e89ba0357d6a1bd1af24cc7",
+    "10s": "bc5793f21ccd6ee3c3e8b843dffe00f364017a65d5ca63234fb7d71b0a5cc913"
+  },
+  "tin-roof-night.json": {
+    "2s": "782c2707e2cbfdb94fce1c749d79741a48dfff6f4125bb6875ca4e521643ede0",
+    "10s": "7f86bf277537c795dfb5d4f82d6fdd8561cf5cf76674b34927a405252ac1c9bf"
+  },
+  "window-storm.json": {
+    "2s": "d04c7444508ec80881d72023cb78588131ec6ba4178420bc8250c21d8997f5d1",
+    "10s": "eca6805a9c600e5403e14fa4da2777e811f767f55b600e40bb308f6249fb7f21"
+  },
+  "distant-thunderstorm.json": {
+    "2s": "fe13d671e375517eb7ff1a8a96638b550cdac3067c1642ec2f475a63a2d1aca2",
+    "10s": "25f74c0c07489ff413489db7e8a50ca0116cc98e448ff86c9444f0789bf97bff"
+  },
+  "tent-downpour.json": {
+    "2s": "bcedea0332f5090a0adf958bacba92df5a2d50823cbb4064558cf11331f908fd",
+    "10s": "833e8d8a4e6b802bf14802b9ea7f7b6fcb94b9876e42c312e1e6818c3925c581"
+  },
+  "car-rain.json": {
+    "2s": "3545aa7d0a6eef653d67c1cea36791560887b925cdc5cff7e75b618ff667a114",
+    "10s": "4e91124170cc53028459b9816f1539f82a9ee1775be83565632a27ef61b33a93"
+  },
+  "forest-after-rain.json": {
+    "2s": "551ecd435ba56aa4aeb4224b57f02200b184d384853317745da65b7283e477dd",
+    "10s": "2e83f29c1b12d8e73cba4338e49874c1ef0e8bd803169e2f76b6e55b9e23fd70"
+  },
+  "city-street-night.json": {
+    "2s": "4f65f7df4b35f03baf2be59fb3e5d86530e96f1ecb9ab51fa500238d35c439e7",
+    "10s": "aafd66b6fd2b5dedc3f080f10e6e21711c8723e489228ad7b4ee4e4f6f91ac81"
+  },
+  "porch-summer-storm.json": {
+    "2s": "907aad0e2d3670f17c32f065881a99171fb500705699e1111e784ce070bbab62",
+    "10s": "67d3d53cbd3dc8e1a6172bbe2cf6d9da395674e06ff6130a3eaa688a536ef74b"
+  },
+  "hand-min.json": {
+    "2s": "3e19524b07dfa2aca1fbaf92b83c0f8964990f9c42b48ee5cc4d4687cd30ef19",
+    "10s": "a7b97b9411e63dec669c52876313c9a4dca27ea7449a99745312e2848cc5b7ec"
+  },
+  "hand-max.json": {
+    "2s": "82622592d42090ece8206346be3ecdc1fa78b4bb8be8c0713291f2abacd97de1",
+    "10s": "ac4ca2cae4ca7f2620a856658f442b886a2ca7c7c317e3d2228596e84903e3ff"
+  },
+  "hand-old-defaults.json": {
+    "2s": "15b7b561acdf58c738d739af7d49438b433b3fbe69cb260cc732593e4b960f38",
+    "10s": "5d8bfaa3bb51cee2f081c1d46d47eb54126d2ecd09a6b61e1e347cdda339d08a"
+  },
+  "hand-space-auto.json": {
+    "2s": "16cc4a5327555172f5cb30330abedd8bc05efe3e3ea48c4b9d422446a3157b29",
+    "10s": "be049d04340bb1a8becb2491005fb11bbc3877e5f9b77ad326d14378b6524513"
+  },
+  "hand-space-field.json": {
+    "2s": "16cc4a5327555172f5cb30330abedd8bc05efe3e3ea48c4b9d422446a3157b29",
+    "10s": "be049d04340bb1a8becb2491005fb11bbc3877e5f9b77ad326d14378b6524513"
+  },
+  "hand-space-street.json": {
+    "2s": "80273d724b8ac696aa5119febc87f72a8de0eb046254566c4a457ec41e874ad9",
+    "10s": "0ff209466488c93c16d7a561417b5f98055ffb1fa1b2d930492e054b8e82b463"
+  },
+  "hand-space-forest.json": {
+    "2s": "ff0dc7da91a1196f8e58571c6d9428b95ea1da8c47b6669d77e3bf662d2c51c1",
+    "10s": "2cc99087a8949cdf2f9bf2f889773e3e50de2affa2e80b2c32107539c7f90c9a"
+  },
+  "hand-space-room.json": {
+    "2s": "5afee988cf28ab7dd21de37f02ae8184df27177c3fd18a355a428dbeaafd4d23",
+    "10s": "eb25fbba24cfcbd44d1e2b9129d8fb2c0c007ac678d2ad972de6f0062e10b1dd"
+  },
+  "hand-space-car.json": {
+    "2s": "1e7f0d9531ece7d3bbc4c1c12ea4f7d4cc501d83f1dc0524b93d20b8be14853f",
+    "10s": "6fdec7906966bb04011f0ffb57fd08b352072cbcdc265abbe3aba0e17b37cc4b"
+  },
+  "hand-space-none.json": {
+    "2s": "eb00ccdf5d1ba537f928bdd5ca996ab7c5312ebd571125f8c0666b19dac017d1",
+    "10s": "42c0eb227a6c92ee054e92cddfd6788aa4b05700eee560230f198d6ab50cbaff"
+  },
+  "hand-thunder-on.json": {
+    "2s": "16cc4a5327555172f5cb30330abedd8bc05efe3e3ea48c4b9d422446a3157b29",
+    "10s": "be049d04340bb1a8becb2491005fb11bbc3877e5f9b77ad326d14378b6524513"
+  },
+  "hand-thunder-off.json": {
+    "2s": "16cc4a5327555172f5cb30330abedd8bc05efe3e3ea48c4b9d422446a3157b29",
+    "10s": "be049d04340bb1a8becb2491005fb11bbc3877e5f9b77ad326d14378b6524513"
+  }
+}
