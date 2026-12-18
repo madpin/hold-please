@@ -20,7 +20,10 @@ const stored = () => {
   return raw ? JSON.parse(raw).data : undefined;
 };
 
-const store = await import("./store");
+// A query string gives this file its own store instance even when another
+// test file imported the module first with different storage.
+const isolated = "./store?isolated";
+const store: typeof import("./store") = await import(isolated);
 const { player } = store;
 
 function respond(body: object) {
