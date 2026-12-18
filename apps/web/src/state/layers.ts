@@ -11,6 +11,7 @@ import {
   lowerToV1,
   MixSchema,
   type Parameter,
+  PRESETS,
   type Scene,
   splitMix,
 } from "@hold-please/scene";
@@ -78,7 +79,8 @@ export function persistedMix(s: MixState): { mix: AnyScene; preset: string } {
 export function shouldPersist(s: MixState, old: MixState, begun: boolean) {
   const activated =
     old.stash !== null && s.stash === null && s.scene === old.scene;
-  const edited = !activated && (s.scene !== old.scene || s.layers !== old.layers);
+  const edited =
+    !activated && (s.scene !== old.scene || s.layers !== old.layers);
   return { edited, save: edited || (begun && !s.keepSaved) };
 }
 
@@ -86,11 +88,7 @@ export function fireAvailable(s: Pick<MixState, "capabilities">) {
   return s.capabilities.fire;
 }
 
-const rainPresetIds = new Set(
-  listPresets()
-    .filter((preset) => preset.kind === "rain")
-    .map((preset) => preset.id as string),
-);
+const rainPresetIds = new Set<string>(Object.keys(PRESETS));
 
 export function loadMixPatch(
   s: MixState,
@@ -162,7 +160,17 @@ export function applyCapabilitiesPatch(
   };
 }
 
-const FIRE_GROUP_SET = new Set<string>(Object.keys(FIRE_PARAMS));
+const FIRE_TABLE: Record<string, Record<string, Parameter>> = FIRE_PARAMS;
+
+function withLayer(
+  layers: Layers,
+  type: LayerKind,
+  layer: LayerMeta | FireLayer | null,
+): Layers {
+  return type === "rain"
+    ? { ...layers, rain: layer }
+    : { ...layers, fire: layer as FireLayer | null };
+}
 
 function clampFire(layer: unknown): FireLayer | null {
   const [fire] = clampMix({ v: 2, layers: [layer] }).layers;
@@ -183,11 +191,9 @@ export function setParamPatch(
 ): Partial<MixState> | null {
   const [group, key, ...rest] = path.split(".");
   if (rest.length || !group) return null;
-  if (FIRE_GROUP_SET.has(group)) {
+  if (Object.hasOwn(FIRE_TABLE, group)) {
     const fire = s.layers.fire;
-    const params = (FIRE_PARAMS as Record<string, Record<string, Parameter>>)[
-      group
-    ];
+    const params = FIRE_TABLE[group];
     if (!fire || !key || !Object.hasOwn(params, key)) return null;
     const param = params[key];
     if (
@@ -201,9 +207,7 @@ export function setParamPatch(
       ...fire,
       params: { ...fire.params, [group]: { ...groupValues, [key]: value } },
     });
-    return next
-      ? { layers: { ...s.layers, fire: next }, preset: "" }
-      : null;
+    return next ? { layers: { ...s.layers, fire: next }, preset: "" } : null;
   }
   if (!Object.hasOwn(s.scene, group) || group === "v") return null;
   const patch = key
@@ -223,7 +227,7 @@ export function addLayerPatch(
 ): Partial<MixState> | null {
   if (!fireAvailable(s) || s.layers[type]) return null;
   const layer = type === "rain" ? UNITY : { ...fire, ...UNITY };
-  return { layers: { ...s.layers, [type]: layer }, preset: "" };
+  return { layers: withLayer(s.layers, type, layer), preset: "" };
 }
 
 // A mix keeps at least one layer: removing the last one is refused.
@@ -233,7 +237,7 @@ export function removeLayerPatch(
 ): Partial<MixState> | null {
   if (!fireAvailable(s) || !s.layers[type] || !s.layers[otherLayer(type)])
     return null;
-  return { layers: { ...s.layers, [type]: null }, preset: "" };
+  return { layers: withLayer(s.layers, type, null), preset: "" };
 }
 
 function metaPatch(
@@ -244,7 +248,7 @@ function metaPatch(
   const layer = s.layers[type];
   if (!fireAvailable(s) || !layer) return null;
   return {
-    layers: { ...s.layers, [type]: { ...layer, ...change(layer) } },
+    layers: withLayer(s.layers, type, { ...layer, ...change(layer) }),
     preset: "",
   };
 }
@@ -287,9 +291,7 @@ export function loadPresetPatch(
   if (!fireAvailable(s)) return null;
   if (preset.kind === "mix")
     return { ...loadMixPatch(s, preset.scene, preset.id), notice };
-  const fire = preset.scene.layers.find(
-    (layer): layer is FireLayer => layer.type === "fire",
-  );
+  const { fire } = splitAny(preset.scene).layers;
   if (!fire) return null;
   return {
     layers: { rain: s.layers.rain, fire },

@@ -70,15 +70,12 @@ export function listAllMixes(storage?: StorageLike): MixEntry[] {
   const v1 = listMixes(storage);
   const v2 = listV2(storage);
   const anchors = new Set(v1.map((mix) => mix.id));
+  const anchorOf = ({ before }: { before: string | null }) =>
+    before !== null && anchors.has(before) ? before : null;
   const merged: MixEntry[] = [];
-  const above = (id: string | null) =>
-    v2.filter((entry) =>
-      id === null
-        ? entry.before === null || !anchors.has(entry.before)
-        : entry.before === id,
-    );
-  for (const mix of v1) merged.push(...above(mix.id), mix);
-  merged.push(...above(null));
+  for (const mix of v1)
+    merged.push(...v2.filter((entry) => anchorOf(entry) === mix.id), mix);
+  merged.push(...v2.filter((entry) => anchorOf(entry) === null));
   const seen = new Set<string>();
   const result: MixEntry[] = [];
   for (const { id, label, scene } of merged) {

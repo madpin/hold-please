@@ -68,7 +68,8 @@ const state = () => player.getState();
 
 export const setParam = (path: string, value: string | number | boolean) =>
   apply(setParamPatch(state(), path, value));
-export const addLayer = (type: LayerKind) => apply(addLayerPatch(state(), type));
+export const addLayer = (type: LayerKind) =>
+  apply(addLayerPatch(state(), type));
 export const removeLayer = (type: LayerKind) =>
   apply(removeLayerPatch(state(), type));
 export const setLayerGain = (type: LayerKind, db: number) =>

@@ -92,7 +92,8 @@ export function restoreMix(storage?: StorageLike) {
 
 // v1-representable mixes go to `scene` exactly as before; others to `scene2`.
 export function saveMix(mix: AnyScene, preset: string, storage?: StorageLike) {
-  const scene = mix.v === 1 ? mix : lowerToV1(mix);
+  const lowered = mix.v === 1 ? mix : lowerToV1(mix);
+  const scene = lowered && lowered !== mix ? clampScene(lowered) : lowered;
   if (scene) {
     save("scene", { scene, preset }, storage);
     remove("scene2", storage);
@@ -106,16 +107,13 @@ export function advancedFor(prefs: Prefs, type: LayerType): boolean {
   return prefs.advanced?.[type] ?? false;
 }
 
+const LAYER_NAMES = new Set(["rain", "fire"]);
 function validAdvanced(value: unknown) {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.entries(value).every(
-      ([key, on]) =>
-        (key === "rain" || key === "fire") && typeof on === "boolean",
-    )
-  );
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  for (const [key, on] of Object.entries(value))
+    if (!LAYER_NAMES.has(key) || typeof on !== "boolean") return false;
+  return true;
 }
 
 export function restorePrefs(reduced: boolean, storage?: StorageLike): Prefs {

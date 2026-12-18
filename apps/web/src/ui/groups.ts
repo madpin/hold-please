@@ -48,29 +48,32 @@ function isParameter(value: object): value is Parameter {
   return typeof (value as { kind?: unknown }).kind === "string";
 }
 
-function entries(table: Table): [string, Parameter][] {
-  return Object.entries(table).flatMap(([section, value]) =>
-    isParameter(value)
-      ? [[section, value] as [string, Parameter]]
-      : Object.entries(value).map(
-          ([k, p]) => [`${section}.${k}`, p] as [string, Parameter],
-        ),
-  );
+function entries(table: Table) {
+  const out: [string, Parameter][] = [];
+  for (const [section, value] of Object.entries(table)) {
+    if (isParameter(value)) {
+      out.push([section, value]);
+      continue;
+    }
+    for (const [key, param] of Object.entries(value))
+      out.push([`${section}.${key}`, param]);
+  }
+  return out;
+}
+
+export function tabOf(path: string) {
+  return layout[path.split(".")[0]] ?? "Advanced";
 }
 
 export function groups(table: Table = PARAMS) {
   const result: Record<string, Control[]> = {};
   for (const [path, param] of entries(table))
     if (param.available) {
-      const name = layout[path.split(".")[0]] ?? "Advanced";
+      const name = tabOf(path);
       result[name] ??= [];
       result[name].push({ path: path as ParameterPath, param });
     }
   return result;
-}
-
-export function tabOf(path: string) {
-  return layout[path.split(".")[0]] ?? "Advanced";
 }
 
 const fireParams = new Map(entries(FIRE_PARAMS));
@@ -95,34 +98,7 @@ export function isParamVisible(
   return isParamApplicable(path, fire, { hasRain: ctx.rainLayerPresent });
 }
 
-export function visibleFireParams(
-  fire: FireParams,
-  ctx: GateContext,
-  { advanced = true }: { advanced?: boolean } = {},
-) {
-  return groupedFire(fire, ctx).flatMap(([, controls]) =>
-    controls.filter(({ path }) => advanced || isParamSimple(path)),
-  );
-}
-
-function groupedFire(fire: FireParams, ctx: GateContext) {
-  const tabs = groups(FIRE_PARAMS);
-  return FIRE_TABS.map(
-    (tab) =>
-      [
-        tab,
-        (tabs[tab] ?? []).filter(({ path }) => isParamVisible(path, fire, ctx)),
-      ] as const,
-  );
-}
-
-// Tabs with at least one visible parameter, in display order; the Advanced
-// toggle works inside a tab, so a tab is listed even if only advanced params show.
-export function fireTabs(fire: FireParams, ctx: GateContext): FireTab[] {
-  return groupedFire(fire, ctx)
-    .filter(([, controls]) => controls.length > 0)
-    .map(([tab]) => tab);
-}
+const fireLayout = groups(FIRE_PARAMS);
 
 export function fireTabControls(
   tab: FireTab,
@@ -130,9 +106,24 @@ export function fireTabControls(
   ctx: GateContext,
   { advanced = true }: { advanced?: boolean } = {},
 ) {
-  const [, controls] = groupedFire(fire, ctx).find(([t]) => t === tab) ?? [
-    tab,
-    [],
-  ];
-  return controls.filter(({ path }) => advanced || isParamSimple(path));
+  const shown = ({ path }: Control) =>
+    isParamVisible(path, fire, ctx) && (advanced || isParamSimple(path));
+  return (fireLayout[tab] ?? []).filter(shown);
+}
+
+export function visibleFireParams(
+  fire: FireParams,
+  ctx: GateContext,
+  { advanced = true }: { advanced?: boolean } = {},
+) {
+  const shown: Control[] = [];
+  for (const tab of FIRE_TABS)
+    shown.push(...fireTabControls(tab, fire, ctx, { advanced }));
+  return shown;
+}
+
+// Tabs with at least one visible parameter, in display order; the Advanced
+// toggle works inside a tab, so a tab is listed even if only advanced params show.
+export function fireTabs(fire: FireParams, ctx: GateContext): FireTab[] {
+  return FIRE_TABS.filter((tab) => fireTabControls(tab, fire, ctx).length > 0);
 }
