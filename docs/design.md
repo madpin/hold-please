@@ -6,9 +6,8 @@
 | Reviewers | Thiago Madeira Pinto |
 | Status | Draft for review |
 | Last updated | 2026-12-17 |
-| Repo | https://github.com/madpin/hold-please (private, created 2026-12-17). Dokploy builds from its `Dockerfile`. Local checkout: `/Users/tpinto/madpin/hold-please` |
+| Repo | https://github.com/madpin/hold-please. Dokploy builds from its `Dockerfile`. |
 | Domain | https://hold-please.madpin.dev (HTTPS through Dokploy and Traefik) |
-| Published | No. Vault note only. |
 
 Unconfirmed facts and measurements still to be made are marked `TODO` with an id (T1, T2, ...) and are listed in section 16.3. Decisions that need the owner are in section 16.2.
 
@@ -1295,7 +1294,7 @@ Everything else is a constant in code: stream bitrates (MP3 128 kbps CBR as `STR
 
 Following Dokploy's docs on [build types](https://docs.dokploy.com/docs/core/applications/build-type), [domains](https://docs.dokploy.com/docs/core/domains) and [volume backups](https://docs.dokploy.com/docs/core/volume-backups).
 
-1. New Application → Provider GitHub → repository `madpin/hold-please` (private, so the Dokploy GitHub integration needs access to it), branch `master`. Enable auto deploy on push.
+1. New Application → Provider GitHub → repository `madpin/hold-please`, the default branch. Enable auto deploy on push.
 2. Build type **Dockerfile**: Dockerfile Path `Dockerfile`, Docker Context Path `.`.
 3. Environment: `PUBLIC_URL=https://hold-please.madpin.dev`, `SECRET=<openssl rand -base64 32>`, optionally `OPENROUTER_API_KEY`, `LLM_MODELS` and `LLM_FALLBACK_DAILY`.
 4. Domains: host `hold-please.madpin.dev`, **container port 3000**, HTTPS with Let's Encrypt. The DNS record for `hold-please.madpin.dev` has to point at the Dokploy host before the certificate can be issued. The same host name is `PUBLIC_URL`, the CORS and CSP origin and the OpenRouter callback (`https://hold-please.madpin.dev/llm/callback`).

@@ -1,0 +1,49 @@
+name: Bug report
+description: Something sounds, looks or behaves wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you heard or saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: A share link (`/s/...`) or the preset and settings you used is the most useful thing here.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Shown by `/healthz` (`version`), or a commit SHA if you build from source.
+  - type: input
+    id: env
+    attributes:
+      label: Browser, OS and device
+      placeholder: Safari 19 on iOS 20, Chrome 140 on Windows 11
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Audio (rain, thunder, wind, reverb)
+        - Visuals (WebGL scene)
+        - Controls and UI
+        - Streaming (MP3 / Opus)
+        - Server API or sharing
+        - LLM scene prompt
+        - Alexa
+        - Docker or self-hosting
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Console errors, screenshots, or a short recording.

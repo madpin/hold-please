@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a sound, a control, a scene or an integration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like
+      description: Describe the sound, setting or behaviour you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What you are trying to do (sleep, focus, a recording, a voice assistant...).
+  - type: textarea
+    id: alt
+    attributes:
+      label: Alternatives you tried
