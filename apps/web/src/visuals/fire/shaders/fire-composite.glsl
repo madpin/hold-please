@@ -35,7 +35,11 @@ float noise(vec2 p){
 vec3 hearth(vec2 p){
     // The lip interrupts the recessed firebrick and catches light on its bevel.
     float slab=1.-smoothstep(-.116,-.11,p.y);
-    vec2 st=mix(p*vec2(4.3,12.),p*vec2(2.4,6.)+vec2(p.y*1.6,.37),slab);
+    float side=smoothstep(.57,.595,abs(p.x));
+    float returns=smoothstep(.47,.575,abs(p.x))*(1.-side);
+    vec2 masonry=vec2(p.x+sign(p.x)*returns*.07,p.y+returns*.043);
+    vec2 st=mix(masonry*mix(vec2(4.3,12.),vec2(2.6,6.),side),
+                p*vec2(2.4,6.)+vec2(p.y*1.6,.37),slab);
     float grain=noise(p*120.), rough=noise(p*35.);
     st+=.025*vec2(rough,grain);
     st.x+=floor(st.y)*.5;
@@ -44,9 +48,10 @@ vec3 hearth(vec2 p){
     float face=smoothstep(.011,.074,min(edge.x*2.7,edge.y));
     float stone=.53+.34*hash(id)+.28*rough+.18*grain;
     float bevel=exp(-19.*cell.y)*face;
-    float key=illumination/(1.+dot(p*vec2(3.1,4.7),p*vec2(3.1,4.7)));
+    float key=illumination/(1.+dot(p*vec2(2.5,3.8),p*vec2(2.5,3.8)));
     float soot=.82-.35*noise(p*6.)-.16*smoothstep(.14,.55,p.y);
-    vec3 wall=vec3(.016,.022,.031)+vec3(.32,.132,.047)*key*soot;
+    vec3 wall=vec3(.016,.022,.031)+vec3(.47,.225,.098)*key*soot;
+    wall*=1.-.44*returns+.12*side;
     wall*=stone*(.46+.54*face+bevel);
     float lip=exp(-abs(p.y+.112)*155.);
     wall+=lip*key*vec3(.13,.068,.035);

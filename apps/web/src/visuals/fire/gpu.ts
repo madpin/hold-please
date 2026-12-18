@@ -7,7 +7,7 @@ export function program(
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
   const handle = gl.createProgram();
   if (!handle) throw Error("Fire program allocation failed");
-  const bindProgram = () => gl.useProgram(handle);
+  const bindProgram = gl.useProgram.bind(gl, handle);
   const shaders = [vertex, fragment].map((source, i) => {
     const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
     if (!shader) throw Error("Fire shader allocation failed");
