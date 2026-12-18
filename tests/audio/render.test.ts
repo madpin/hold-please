@@ -180,7 +180,9 @@ test("default loudness and every preset's RMS window and peak are measured", () 
     expect(stats.rms).toBeLessThanOrEqual(-16);
     // Beyond ~170 m (distance > 0.7) the far-rain level law keeps falling with distance
     // (monotone non-increasing), so those presets get a 2 dB lower floor.
-    expect(stats.rms).toBeGreaterThanOrEqual(scene.rain.distance > 0.7 ? -28 : -26);
+    expect(stats.rms).toBeGreaterThanOrEqual(
+      scene.rain.distance > 0.7 ? -28 : -26,
+    );
   }
 });
 
