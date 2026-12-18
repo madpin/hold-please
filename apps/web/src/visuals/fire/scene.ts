@@ -1,5 +1,6 @@
 // Fire scene: canvas, quality tiers, pass orchestration and context loss.
 import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
+import { connectFireScene } from "../../audio/fireEvents";
 import type { VisualParams } from "../params";
 import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
@@ -211,6 +212,7 @@ export function createFireScene(
   canvas.addEventListener("webglcontextlost", onLost);
   canvas.addEventListener("webglcontextrestored", restore);
   setQuality(quality);
+  const disconnectEvents = connectFireScene(events);
   return {
     stats: controller.stats,
     event(e: FireVisualEvent, at = clock()) {
@@ -249,6 +251,7 @@ export function createFireScene(
     },
     destroy() {
       dead = true;
+      disconnectEvents();
       stop();
       release();
       canvas.removeEventListener("webglcontextlost", onLost);
