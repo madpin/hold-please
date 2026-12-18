@@ -2,6 +2,7 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { createDefaultScene, PRESETS } from "@hold-please/scene";
+import { backdropCss } from "./backdrop";
 import { Flashes } from "./flash";
 import {
   compositions,
@@ -10,8 +11,8 @@ import {
   dropUnit,
   fromScene,
   normalize,
-  safeArea,
   palette,
+  safeArea,
   twilight,
 } from "./params";
 import { visualClock } from "./VisualClock";
@@ -182,4 +183,9 @@ test("safe area leaves the panel side or the sheet out of the frame", () => {
     safeX: 1,
     safeY: 0,
   });
+});
+test("every preset has a CSS frame and custom scenes fall back", () => {
+  for (const id of Object.keys(PRESETS))
+    expect(backdropCss(id)).toContain("gradient");
+  expect(backdropCss("custom")).toBeUndefined();
 });

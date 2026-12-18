@@ -131,7 +131,9 @@ void main() {
   float id=floor(lane)+layoutSeed;
   float a=hash(vec2(id,92.)), b=hash(vec2(id,8.));
   float phase=time*(.047+.066*a)+b*38.;
-  float travel=fract(phase-.142*sin(phase*6.283));
+  // Stop-and-go: each cycle is split into dwells and quick slides.
+  float steps=2.+floor(3.*a), ph=phase*steps;
+  float travel=fract((floor(ph)+smoothstep(.3+.35*b,1.,fract(ph)))/steps);
   float head=1.13-1.42*travel;
   float dy=p.y-head;
   float dx=(fract(lane)-(.34+.32*b))*aspect/columns
@@ -153,6 +155,10 @@ void main() {
   float dripLength=radius*(2.+9.*mass)*b*b;
   trail+=running*.65*smoothstep(0.,radius,-dy)*(1.-smoothstep(radius,radius+dripLength+.001,-dy));
   float wake=trail*(1.-smoothstep(.42,1.48,abs(dx)/width));
+  // A thin wet track outlives the trail and keeps the glass clear where the drop ran.
+  float tw=radius*(.16+.08*sin(37.*p.y+id*3.));
+  float track=running*smoothstep(.01,.04,dy)*(1.-smoothstep(.2,.3+tail*1.6,dy))*(1.-smoothstep(.5,1.3,abs(dx)/tw));
+  wake=max(wake,track*.8);
   #ifdef LITE
   pinned(field,pd,21.,12.7,chance,wake,1.);
   #else
@@ -191,6 +197,7 @@ void main() {
   vec3 wet=mix(baseColor,mist,frost);
   float channel=dx/width;
   wet+=trail*(exp(-abs(channel+.84)*8.)*.105-exp(-abs(channel-.75)*5.)*.024);
+  wet+=track*.035*(1.-trail);
   float d=field.z;
   float aa=clamp(fwidth(d)*.7,.025,.32);
   wet*=1.-.22*exp(-abs(d-.11)*5.);

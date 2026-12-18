@@ -15,6 +15,7 @@ import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
 import { sky } from "./ui/SceneArt";
 import { Toast } from "./ui/Toast";
+import { backdropCss } from "./visuals/backdrop";
 import { fromScene, safeArea } from "./visuals/params";
 
 const Stage = lazy(() =>
@@ -56,6 +57,7 @@ export function App() {
     return () => window.removeEventListener("resize", resize);
   }, []);
   const panel = begun && !immersive;
+  const backdrop = backdropCss(preset) ?? sky(preset);
   const params = useMemo(
     () => ({
       ...fromScene(scene),
@@ -98,7 +100,7 @@ export function App() {
     <main id="rain-player" className={s.app} data-begun={begun}>
       <div
         className={s.background}
-        style={{ background: sky(preset) }}
+        style={{ background: backdrop }}
         onPointerUp={(e) => {
           if (!begun || !e.isPrimary || e.button !== 0) return;
           const tap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
@@ -112,6 +114,7 @@ export function App() {
           <Suspense fallback={null}>
             <Stage
               ref={visual}
+              backdrop={backdropCss(preset)}
               params={params}
               seconds={crossfadeSeconds({ preset, scene, transitionScene })}
               clock={clock}

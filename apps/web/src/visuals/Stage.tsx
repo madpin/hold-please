@@ -13,8 +13,13 @@ export const Stage = forwardRef<
     clock?: () => number;
     seconds?: number;
     calm?: boolean;
+    /** CSS frame matching the preset; replaces the generic palette fallback. */
+    backdrop?: string;
   }
->(function Stage({ params, quality = "auto", clock, seconds, calm }, ref) {
+>(function Stage(
+  { params, quality = "auto", clock, seconds, calm, backdrop },
+  ref,
+) {
   const canvas = useRef<HTMLCanvasElement>(null),
     ghost = useRef<HTMLCanvasElement>(null),
     engine = useRef<RainGlass | null>(null),
@@ -127,12 +132,16 @@ export const Stage = forwardRef<
     <div
       className="hp-stage"
       aria-hidden="true"
-      style={{
-        backgroundColor: `rgb(${c.slice(0, 3).join(" ")})`,
-        backgroundImage: `radial-gradient(ellipse at 75% 65%,rgb(${c.slice(3).join(" ")} / .85),transparent 65%)`,
-      }}
+      style={
+        backdrop
+          ? { background: backdrop }
+          : {
+              backgroundColor: `rgb(${c.slice(0, 3).join(" ")})`,
+              backgroundImage: `radial-gradient(ellipse at 75% 65%,rgb(${c.slice(3).join(" ")} / .85),transparent 65%)`,
+            }
+      }
     >
-      <div className="hp-shore" />
+      {!backdrop && <div className="hp-shore" />}
       <div className="rain" />
       <canvas ref={canvas} />
       <canvas ref={ghost} className="hp-ghost" />
