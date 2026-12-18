@@ -15,6 +15,7 @@ import { chrome, toggleChrome } from "../state/chrome";
 import { player, prefer } from "../state/store";
 import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
+import { useEdgeFade } from "./useEdgeFade";
 import { Icon } from "./Icon";
 import { LlmConnect } from "./LlmConnect";
 import { MixActions } from "./MixActions";
@@ -76,7 +77,7 @@ export function GlassPanel() {
     [idle, setIdle] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const tabList = useRef<HTMLDivElement>(null);
+  const tabList = useEdgeFade();
   useTabIndicator(tabList, tab);
   // Peek can't scroll, so it always shows the top: title, transport, scenes.
   useLayoutEffect(() => {

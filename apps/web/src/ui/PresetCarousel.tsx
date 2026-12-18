@@ -3,6 +3,7 @@ import { createDefaultScene, PARAMS, PRESETS } from "@hold-please/scene";
 import { useLayoutEffect } from "react";
 import { loadScene } from "../audio/EngineHost";
 import { player } from "../state/store";
+import { useEdgeFade } from "./useEdgeFade";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
 import { SceneArt } from "./SceneArt";
@@ -51,6 +52,7 @@ function select(index: number) {
 
 }
 export function PresetCarousel() {
+  const cards = useEdgeFade();
   const active = player((s) => s.preset);
   useLayoutEffect(() => reveal(active), [active]);
   return (
@@ -74,7 +76,7 @@ export function PresetCarousel() {
           </button>
         </div>
       </div>
-      <div className={s.cards}>
+      <div ref={cards} className={s.cards}>
         {presets.map(([id, scene], i) => (
           <button
             id={`preset-${id}`}

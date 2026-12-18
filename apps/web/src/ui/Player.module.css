@@ -595,7 +595,6 @@
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 4px;
   scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
 }
 .cards::-webkit-scrollbar {
   display: none;
@@ -694,7 +693,6 @@
   overflow-x: auto;
   scrollbar-width: none;
   border-block: 1px solid var(--line);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
 }
 .tabs::-webkit-scrollbar {
   display: none;
@@ -1104,3 +1102,5 @@
   outline: 2px solid var(--mint);
   outline-offset: -3px;
 }
+
+.tabs, .cards { mask-image: linear-gradient(90deg, transparent, black var(--fl, 0px), black calc(100% - var(--fr, 0px)), transparent); }
