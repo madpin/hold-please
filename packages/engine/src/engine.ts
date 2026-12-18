@@ -565,14 +565,20 @@ export class Engine {
     }
     this.mid.updateFar(octaves, baseOctaves, stereo);
     this.side.updateFar(octaves, baseOctaves, stereo);
-    if (octaves > 0 && (!this.solo || this.solo === "wind")) {
-      if (this.dirty || cutoff !== this.cutoff)
-        this.windAir.configure("lowpass", this.rate, cutoff);
-      this.windTilt.configure(this.rate, tiltCorner(octaves));
-      for (let i = 0; i < BLOCK; i++)
-        this.windBuffer[i] =
-          this.windTilt.next(this.windAir.next(this.windBuffer[i])) *
-          this.farTrim;
+    if (!this.solo || this.solo === "wind") {
+      if (octaves > 0) {
+        if (this.dirty || cutoff !== this.cutoff)
+          this.windAir.configure("lowpass", this.rate, cutoff);
+        this.windTilt.configure(this.rate, tiltCorner(octaves));
+        for (let i = 0; i < BLOCK; i++)
+          this.windBuffer[i] =
+            this.windTilt.next(this.windAir.next(this.windBuffer[i])) *
+            this.farTrim;
+      } else if (this.farTrim !== 1) {
+        // A director offset can bring the live distance inside 100 m while the base
+        // distance stays far: keep the base-distance level, skip the filtering.
+        for (let i = 0; i < BLOCK; i++) this.windBuffer[i] *= this.farTrim;
+      }
     }
     if (this.dirty || tone !== this.tone) {
       this.mid.updateTone(tone);

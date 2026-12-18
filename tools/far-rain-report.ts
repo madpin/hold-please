@@ -64,7 +64,7 @@ export function isoAbsorption(f: number, tempC = 20, rh = 70) {
   const h = rh * 10 ** C; // pressure ratio = 1
   const frO = 24 + (4.04e4 * h * (0.02 + h)) / (0.391 + h);
   const frN =
-    (T0 / T) ** -0.5 *
+    (T / T0) ** -0.5 *
     (9 + 280 * h * Math.exp(-4.17 * ((T0 / T) ** (1 / 3) - 1)));
   const a =
     8.686 *
@@ -213,6 +213,10 @@ function parse(argv: string[]) {
 
 function main() {
   const o = parse(process.argv.slice(2));
+  if (!(o.sec >= 20))
+    throw new Error(
+      "--sec must be at least 20 (2 s skipped at each end, 16 s modulation window)",
+    );
   mkdirSync(o.outDir, { recursive: true });
   const header = [
     "case",
@@ -334,4 +338,4 @@ function sweep(outDir: string, fileName: string) {
   writeFileSync(join(outDir, fileName), writeWav(left, right, RATE));
 }
 
-main();
+if (import.meta.main) main();

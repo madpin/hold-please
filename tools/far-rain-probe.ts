@@ -18,6 +18,10 @@ const distances = opt("distances", "2,10,25,50,100,200,400,800")
   .split(",")
   .map(Number);
 const sec = Number(opt("sec", "20"));
+if (!(sec >= 20))
+  throw new Error(
+    "--sec must be at least 20 (2 s skipped at each end, 16 s modulation window)",
+  );
 const quality = Number(opt("quality", "2")) as 0 | 1 | 2;
 const scenes: Record<string, () => Scene> = {
   default: () => createDefaultScene(1),
