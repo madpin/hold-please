@@ -4,7 +4,7 @@ export function edgeFade(
   clientWidth: number,
   scrollWidth: number,
 ) {
-  const width = (distance: number) => Math.min(20, Math.max(0, distance));
+  const width = (distance: number) => Math.min(32, Math.max(0, distance));
   return {
     left: width(scrollLeft),
     right: width(scrollWidth - clientWidth - scrollLeft),

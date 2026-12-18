@@ -626,6 +626,12 @@
 .cards button:hover {
   background: #0b1418;
 }
+.cards small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cards button::after {
   content: "";
   position: absolute;
@@ -1202,4 +1208,11 @@
     black calc(100% - var(--fr, 0px)),
     transparent
   );
+}
+
+@media (pointer: coarse) {
+  .content label:has(input[type="checkbox"]) {
+    min-height: 44px;
+    align-items: center;
+  }
 }

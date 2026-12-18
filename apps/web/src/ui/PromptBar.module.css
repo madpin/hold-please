@@ -111,7 +111,8 @@
   min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 1px dashed #bfe8d659;
+  border: 1px solid #bfe8d62e;
+  background: #bfe8d60d;
   color: var(--mint);
   font-size: 13px;
   font-weight: 600;
@@ -119,9 +120,10 @@
   text-decoration: none;
   text-wrap: balance;
 }
+
 .dock .connect:hover {
-  border-style: solid;
-  background: #bfe8d614;
+  border-color: #bfe8d666;
+  background: #bfe8d61f;
 }
 .connect svg {
   flex: none;
