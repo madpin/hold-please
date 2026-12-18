@@ -9,6 +9,7 @@ import { player, prefer } from "../state/store";
 import { quantity, sliderValue } from "../units";
 import { groups } from "./groups";
 import { Icon } from "./Icon";
+import { LlmConnect } from "./LlmConnect";
 import { MixActions } from "./MixActions";
 import s from "./Player.module.css";
 import { PresetCarousel } from "./PresetCarousel";
@@ -138,6 +139,7 @@ export function GlassPanel() {
             {Object.entries(controls).map(([name, items]) => (
               <Tabs.Content key={name} value={name} className={s.content}>
                 <div className={name === "Surfaces" ? s.tiles : s.fields}>
+                  {name === "Advanced" && <LlmConnect />}
                   {items.map(({ path, param }) => {
                     const [group, key] = path.split(".");
                     const value = key
