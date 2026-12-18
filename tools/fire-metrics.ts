@@ -1249,7 +1249,7 @@ export function eventTimingPeak(times: number[], seconds: number) {
   const rate = 100,
     counts = new Float64Array(seconds * rate);
   for (const time of times)
-    counts[Math.min(counts.length - 1, Math.floor(time * rate))]++;
+    counts[Math.min(counts.length - 1, Math.floor(time * rate + 1e-6))]++;
   if (!times.length) return null;
   let peak: number | null = null;
   for (let lag = 10; lag <= Math.min(6000, counts.length - rate); lag++) {
