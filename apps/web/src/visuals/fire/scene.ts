@@ -6,7 +6,7 @@ import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
 import { createEvents, type FireVisualEvent } from "./events";
-import { fallback } from "./fallback";
+import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
 import { passes as logs } from "./logs";
 import { fireParams } from "./params";
@@ -75,6 +75,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       fallback(canvas, uniforms.clear);
       return;
     }
+    recover(canvas);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(...uniforms.clear, 1);
@@ -150,8 +151,10 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
     if (prior !== undefined)
       controller.sample(stamp - prior, quality === "auto");
     prior = stamp;
-    if (before !== controller.stats.tier) resize();
-    else draw();
+    if (before !== controller.stats.tier) {
+      broken = false;
+      resize();
+    } else draw();
     if (controller.stats.tier) raf = requestAnimationFrame(tick);
   }
   function stop() {
@@ -166,6 +169,8 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
   }
   function setQuality(q: Quality) {
     quality = q;
+    // A failed pass may belong to the old tier (tier 1 skips haze); a repeat failure sets this again.
+    broken = false;
     controller.settle(q === "auto" ? 2 : q);
     canvas.hidden = !controller.stats.tier;
     resize();

@@ -39,6 +39,8 @@ if (
   !Number.isSafeInteger(Number(values.seed))
 )
   throw Error("Invalid dimensions, time, seed or tier");
+if (values.rain && values.bench)
+  throw Error("--bench needs the fire route and cannot combine with --rain");
 const out = resolve(values.out ?? process.env.HP_OUT_DIR ?? ".out");
 const url = new URL(values.url ?? "http://127.0.0.1:5186");
 const chrome =

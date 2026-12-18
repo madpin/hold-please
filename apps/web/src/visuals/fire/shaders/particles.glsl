@@ -33,7 +33,8 @@ vec2 trajectory(float t) {
 }
 
 void main() {
-    float t = burst ? localTime-birth.x : mod(localTime+birth.x,8.);
+    // Reduced motion ages at .38x, so the ambient cycle must outlast the longest life (4.65) and divide the 16s clock wrap.
+    float t = burst ? localTime-birth.x : mod(localTime+birth.x,reduced ? 16. : 8.);
     if (reduced) t *= .38;
     float life = spark ? .39+.99*randoms.z : 1.25+3.4*randoms.z;
     across = corner;
@@ -70,7 +71,7 @@ void main(){
     float d=dot(across,across);
     float glow=exp(-3.9*d)*(1.-smoothstep(.62,1.,d));
     vec2 coreAxis=across-vec2(0.,.17);
-    float core=exp(-dot(coreAxis*vec2(3.2,2.1),coreAxis*vec2(3.2,2.1)));
+    float core=exp(-dot(coreAxis*vec2(3.2,2.1),coreAxis*vec2(3.2,2.1)))*(1.-smoothstep(.62,1.,d));
     float coverage=opacity*(.75*core+.25*glow);
     vec3 coal=mix(vec3(.29,.027,.009),vec3(3.65,1.56,.31),heat*heat);
     vec3 emission=coal*.25*coverage+opacity*.16*glow*vec3(.69,.14,.014)*heat;
