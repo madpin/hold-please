@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { createApp } from "./app";
 import { configWarnings, parseConfig, prepareDataDir } from "./config";
 import { openDatabase } from "./database";
+import { logError, serverError } from "./security";
+import { createShutdown } from "./shutdown";
 
 try {
   const config = parseConfig(process.env);
@@ -22,6 +24,7 @@ try {
     // Bun's default is 128 MB; the largest route accepts 16 KB.
     maxRequestBodySize: 32 * 1024,
     idleTimeout: 255,
+    error: (cause) => serverError(config.publicUrl, cause),
     fetch: (request, server) => {
       // A completion can use three format probes and one repair.
       if (
@@ -34,19 +37,22 @@ try {
       });
     },
   });
-  const shutdown = async () => {
-    process.off("SIGTERM", shutdown);
-    process.off("SIGINT", shutdown);
-    app.stopTimers();
-    await server.stop(true);
-    db.close();
-  };
-  process.once("SIGTERM", shutdown);
-  process.once("SIGINT", shutdown);
+  const shutdown = createShutdown(
+    () => server.stop(false),
+    () => app.stopTimers(),
+    () => {
+      const mode = db
+        .query<{ journal_mode: string }, []>("PRAGMA journal_mode")
+        .get();
+      if (mode?.journal_mode === "wal")
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      db.close();
+    },
+  );
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
   console.info(`hold-please listening on port ${config.port}`);
 } catch (error) {
-  console.error(
-    `Server startup failed: ${error instanceof Error ? error.message : "unknown error"}`,
-  );
+  logError(error);
   process.exitCode = 1;
 }

@@ -280,6 +280,11 @@ test("custom cookie uses pinned TLS on each rung and standard fields only", asyn
     bodies.push(JSON.parse(Buffer.concat(chunks).toString()));
     expect(req.url).toBe("/v1/chat/completions");
     expect(req.headers.authorization).toBe(`Bearer ${personal}`);
+    if (bodies.length === 3) {
+      res.writeHead(500);
+      res.end(personal);
+      return;
+    }
     res.statusCode = bodies.length === 1 ? 400 : 200;
     res.end(await completion().text());
   });
@@ -316,6 +321,25 @@ test("custom cookie uses pinned TLS on each rung and standard fields only", asyn
       "temperature",
     ]);
     expect(bodies[1].model).toBe("custom-model");
+    const logs = (["info", "warn", "error"] as const).map((method) =>
+      spyOn(console, method).mockImplementation(() => {}),
+    );
+    try {
+      const session = r.headers.getSetCookie()[0].split(";")[0];
+      const failed = await post({ prompt: "private-description" }, session);
+      await checkError(failed, 502, "llm_upstream_error");
+      expect(bodies).toHaveLength(3);
+      const captured = JSON.stringify(logs.map((log) => log.mock.calls));
+      for (const value of [
+        personal,
+        "private-description",
+        session,
+        "endpoint.invalid",
+      ])
+        expect(captured).not.toContain(value);
+    } finally {
+      for (const log of logs) log.mockRestore();
+    }
   } finally {
     server.closeAllConnections();
     server.close();

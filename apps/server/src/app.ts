@@ -13,6 +13,8 @@ import {
 import { type Context, Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { etag } from "hono/etag";
+import { html } from "hono/html";
+import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { version } from "../package.json";
@@ -36,15 +38,15 @@ import { describeScene, sharePage } from "./metadata";
 import { createNlRoute } from "./nl/route";
 import { createLimiter } from "./rate-limit";
 import { createSceneStore, SCENE_MAX_BYTES, startRetention } from "./scenes";
+import { logError, securityHeaders } from "./security";
 import { BroadcastRegistry } from "./stream/broadcast";
 import { streamScene } from "./stream/route";
 
 const ALEXA_REQUESTS_PER_MINUTE = 600,
   ALEXA_STREAMS_PER_MINUTE = 120;
 const IMMUTABLE = "public, max-age=31536000, immutable";
-const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const LOG_METHODS = new Set([...MUTATING, "GET", "HEAD", "OPTIONS"]);
 const PRESET_LIST = Object.entries(PRESETS).map(([id, scene]) => ({
   id,
   name: scene.name,
@@ -98,6 +100,16 @@ function error(
   code: string,
   message: string,
 ) {
+  if (
+    !/^\/(api|stream|alexa|healthz)(?:\/|$)/.test(context.req.path) &&
+    context.req.header("Accept")?.toLowerCase().includes("text/html")
+  ) {
+    context.header("Cache-Control", "no-store");
+    return context.html(
+      html`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${status} · hold-please</title><style>body{background:#101a23;color:#dce7ed;font:1rem system-ui;max-width:34rem;margin:18vh auto;padding:1rem}a{color:#abd2e3}</style><main><p>hold-please</p><h1>${status}</h1><p>${message}</p><a href="/">Return home</a></main></html>`,
+      status,
+    );
+  }
   return context.json({ error: { code, message } }, status);
 }
 
@@ -230,36 +242,26 @@ export function createApp({
   const clientTag = (key: string) =>
     createHmac("sha256", logKey).update(key).digest("hex").slice(0, 8);
   const shareUrl = (path: string) => publicUrl.href.replace(/\/+$/, "") + path;
-  const hsts = publicUrl.protocol === "https:";
+  const headers = securityHeaders(publicUrl);
 
   app.use("*", async (context, next) => {
     const start = performance.now();
     await next();
-    context.header("Content-Security-Policy", CSP);
-    context.header("X-Content-Type-Options", "nosniff");
-    context.header("Referrer-Policy", "strict-origin-when-cross-origin");
-    context.header("Permissions-Policy", "autoplay=(self)");
-    if (hsts) context.header("Strict-Transport-Security", "max-age=31536000");
+    for (const [name, value] of Object.entries(headers))
+      context.header(name, value);
     console.info(
       JSON.stringify({
-        method: context.req.method,
-        path: context.req.path,
+        method: LOG_METHODS.has(context.req.method)
+          ? context.req.method
+          : "OTHER",
+        path: routePath(context),
         status: context.res.status,
         duration: performance.now() - start,
       }),
     );
   });
   app.onError((cause, context) => {
-    // The message may carry request data, so only the error class is logged.
-    const name = /^\w{1,64}$/.test(cause.name) ? cause.name : "Error";
-    console.error(
-      JSON.stringify({
-        event: "error",
-        method: context.req.method,
-        path: context.req.path,
-        error: name,
-      }),
-    );
+    logError(cause);
     return error(context, 500, "internal_error", "Internal server error");
   });
   app.use("/api/llm/*", async (context, next) => {
@@ -610,6 +612,19 @@ export function createApp({
     return context.body(null, 204);
   });
 
+  app.notFound((c) => error(c, 404, "not_found", "Page not found"));
+  for (const [path, allow] of [
+    ["/stream/:id", "GET, HEAD"],
+    ["/healthz", "GET, HEAD"],
+    ["/alexa", "POST"],
+  ] as const) {
+    app.all(path, (c) => {
+      c.header("Allow", allow);
+      return error(c, 405, "method_not_allowed", "Method not allowed");
+    });
+  }
+  for (const path of ["/stream/*", "/alexa/*", "/healthz/*"])
+    app.all(path, (c) => c.notFound());
   app.all("/api/*", (context) =>
     error(context, 404, "not_found", "API route not found"),
   );
@@ -619,7 +634,8 @@ export function createApp({
     const id = context.req.param("id");
     const json = scenes.load(id);
     const file = Bun.file(join(webRoot, "index.html"));
-    if (!(await file.exists())) return context.notFound();
+    if (!(await file.exists()))
+      return error(context, 503, "unavailable", "Page temporarily unavailable");
     if (json === null) {
       context.header("Cache-Control", "no-cache");
       return context.body(file, 404, {
@@ -664,6 +680,10 @@ export function createApp({
       path: "index.html",
       onFound: (_path, context) => context.header("Cache-Control", "no-cache"),
     }),
+  );
+
+  app.get("*", (c) =>
+    error(c, 503, "unavailable", "Page temporarily unavailable"),
   );
 
   return Object.assign(app, {

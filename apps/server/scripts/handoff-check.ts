@@ -140,8 +140,8 @@ for (const t of [0, 30, 600, 3600]) {
       JSON.stringify({ t, firstMs: Math.round(firstMs), ...best, pass }),
     );
     if (!pass) process.exitCode = 1;
-  } catch (error) {
-    console.error(`t=${t}: ${error}`);
+  } catch {
+    console.error(`Handoff check failed at t=${t}`);
     process.exitCode = 1;
   }
 }
