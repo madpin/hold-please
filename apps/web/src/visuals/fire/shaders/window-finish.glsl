@@ -21,10 +21,12 @@ void main() {
     c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);
     float reveal=1.-.33*exp(-max(edge,0.)*95.);
     float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-    color=vec4(c*reveal+dither/255.,glass);
+    color=vec4((c*reveal+dither/255.)*glass,glass);
   } else {
     vec2 fromWindow=local+vec2(.09,.07);
     float spill=strike*.11*exp(-length(fromWindow*vec2(3.8,4.2)));
-    color=vec4(.30,.48,.72,spill);
+    float lip=exp(-abs(p.y+.192)*110.)*(1.-smoothstep(.14,.16,abs(p.x)));
+    float frame=exp(-abs(edge+.008)*102.)+exp(-abs(sash)*135.)*step(0.,edge);
+    color=vec4(vec3(.30,.46,.65)*spill*(1.+lip+frame*.72),0.);
   }
 }

@@ -97,7 +97,7 @@ export function createFireScene(canvas: HTMLCanvasElement, opts: FireOptions) {
       if (showPane) uniforms.projection = Math.min(0.94, uniforms.projection);
       housing = {
         ...housing,
-        light: [center, 0.53, housing.light[2]],
+        light: [center, showPane ? 0.64 : 0.53, housing.light[2]],
         camera: [center, 0.5, housing.camera[2]],
       };
     }
