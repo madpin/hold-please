@@ -1,0 +1,75 @@
+{
+  "manifest": {
+    "manifestVersion": "1.0",
+    "publishingInformation": {
+      "locales": {
+        "en-US": {
+          "name": "Hold Please",
+          "summary": "Listen to procedural rain.",
+          "description": "Choose a live rain soundscape, from drizzle on leaves to a distant thunderstorm.",
+          "examplePhrases": [
+            "Alexa, open hold please",
+            "Alexa, ask hold please to play thunderstorm",
+            "Alexa, ask hold please to imagine gentle rain in the city"
+          ]
+        },
+        "en-GB": {
+          "name": "Hold Please",
+          "summary": "Listen to procedural rain.",
+          "description": "Choose a live rain soundscape, from drizzle on leaves to a distant thunderstorm.",
+          "examplePhrases": [
+            "Alexa, open hold please",
+            "Alexa, ask hold please to play thunderstorm",
+            "Alexa, ask hold please to imagine gentle rain in the city"
+          ]
+        },
+        "pt-BR": {
+          "name": "Hold Please",
+          "summary": "Ouça paisagens de chuva.",
+          "description": "Escolha uma paisagem sonora de chuva, de garoa a trovoadas.",
+          "examplePhrases": [
+            "Alexa, abra hold please",
+            "Alexa, peça ao hold please para tocar garoa",
+            "Alexa, peça ao hold please para imaginar chuva leve na cidade"
+          ]
+        }
+      },
+      "isAvailableWorldwide": true,
+      "category": "STREAMING_SERVICE",
+      "testingInstructions": "Launch, pause, resume, then request a thunderstorm."
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "https://hold-please.madpin.dev/alexa",
+          "sslCertificateType": "Trusted"
+        },
+        "regions": {
+          "NA": {
+            "endpoint": {
+              "uri": "https://hold-please.madpin.dev/alexa",
+              "sslCertificateType": "Trusted"
+            }
+          },
+          "EU": {
+            "endpoint": {
+              "uri": "https://hold-please.madpin.dev/alexa",
+              "sslCertificateType": "Trusted"
+            }
+          },
+          "FE": {
+            "endpoint": {
+              "uri": "https://hold-please.madpin.dev/alexa",
+              "sslCertificateType": "Trusted"
+            }
+          }
+        },
+        "interfaces": [
+          {
+            "type": "AUDIO_PLAYER"
+          }
+        ]
+      }
+    }
+  }
+}

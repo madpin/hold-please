@@ -37,7 +37,9 @@ const clock: Clock = {
   },
 };
 
+const ALEXA_LISTENERS = 40;
 type Subscription = {
+  alexa?: boolean;
   id: string;
   scene: Scene;
   seed: number;
@@ -414,7 +416,7 @@ export class BroadcastRegistry {
         30,
       );
     const count = this.byIp.get(ip) ?? 0;
-    if (count >= 4)
+    if (count >= (request.alexa ? ALEXA_LISTENERS : 4))
       throw new BroadcastLimit(
         429,
         "rate_limited",
@@ -422,7 +424,7 @@ export class BroadcastRegistry {
         30,
       );
     if (!broadcast) {
-      if (seed !== scene.seed) {
+      if (!request.alexa && seed !== scene.seed) {
         const retry = this.seedLimit.take(ip);
         if (retry)
           throw new BroadcastLimit(

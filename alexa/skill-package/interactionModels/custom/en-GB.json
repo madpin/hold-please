@@ -1,0 +1,144 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "hold please",
+      "intents": [
+        {
+          "name": "PlaySceneIntent",
+          "slots": [
+            {
+              "name": "preset",
+              "type": "PRESET"
+            }
+          ],
+          "samples": ["play {preset}", "let me hear {preset}"]
+        },
+        {
+          "name": "DescribeSceneIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": ["make a rain scene with {query}", "imagine {query}"]
+        },
+        {
+          "name": "AMAZON.PauseIntent"
+        },
+        {
+          "name": "AMAZON.ResumeIntent"
+        },
+        {
+          "name": "AMAZON.StopIntent"
+        },
+        {
+          "name": "AMAZON.CancelIntent"
+        },
+        {
+          "name": "AMAZON.HelpIntent"
+        },
+        {
+          "name": "AMAZON.FallbackIntent"
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent"
+        },
+        {
+          "name": "AMAZON.NextIntent"
+        },
+        {
+          "name": "AMAZON.PreviousIntent"
+        },
+        {
+          "name": "AMAZON.StartOverIntent"
+        },
+        {
+          "name": "AMAZON.RepeatIntent"
+        },
+        {
+          "name": "AMAZON.LoopOnIntent"
+        },
+        {
+          "name": "AMAZON.LoopOffIntent"
+        },
+        {
+          "name": "AMAZON.ShuffleOnIntent"
+        },
+        {
+          "name": "AMAZON.ShuffleOffIntent"
+        }
+      ],
+      "types": [
+        {
+          "name": "PRESET",
+          "values": [
+            {
+              "id": "drizzle-leaves",
+              "name": {
+                "value": "drizzle on leaves",
+                "synonyms": ["leaves", "drizzle"]
+              }
+            },
+            {
+              "id": "tin-roof-night",
+              "name": {
+                "value": "tin roof at night",
+                "synonyms": ["tin roof", "rain on a tin roof"]
+              }
+            },
+            {
+              "id": "window-storm",
+              "name": {
+                "value": "window storm",
+                "synonyms": ["window"]
+              }
+            },
+            {
+              "id": "distant-thunderstorm",
+              "name": {
+                "value": "distant thunderstorm",
+                "synonyms": ["thunderstorm", "storm"]
+              }
+            },
+            {
+              "id": "tent-downpour",
+              "name": {
+                "value": "tent downpour",
+                "synonyms": ["tent"]
+              }
+            },
+            {
+              "id": "car-rain",
+              "name": {
+                "value": "rain in the car",
+                "synonyms": ["car"]
+              }
+            },
+            {
+              "id": "forest-after-rain",
+              "name": {
+                "value": "forest after rain",
+                "synonyms": ["forest"]
+              }
+            },
+            {
+              "id": "city-street-night",
+              "name": {
+                "value": "city street at night",
+                "synonyms": ["city"]
+              }
+            },
+            {
+              "id": "porch-summer-storm",
+              "name": {
+                "value": "summer porch storm",
+                "synonyms": ["porch"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

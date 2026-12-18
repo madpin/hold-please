@@ -1,10 +1,10 @@
 // Bounded UTF-8 reads for prompt and completion bodies.
-export async function boundedText(
+export async function boundedBytes(
   body: ReadableStream<Uint8Array> | null,
   limit: number,
 ) {
   const reader = body?.getReader();
-  if (!reader) return "";
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   try {
@@ -18,8 +18,15 @@ export async function boundedText(
       }
       chunks.push(value);
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return Buffer.concat(chunks);
   } finally {
     reader.releaseLock();
   }
+}
+
+export async function boundedText(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+) {
+  return (await boundedBytes(body, limit)).toString("utf8");
 }

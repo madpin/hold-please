@@ -36,6 +36,8 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 | `LLM_MODELS`              | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names                                                    |
 | `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Set to 1 to allow private custom LLM hosts and addresses in trusted setups              |
 | `MAX_RENDERS`             | `2`                                                                                              | Concurrent stream broadcasts. Set to 0 to disable streaming                             |
+| `ALEXA_ENABLED`           | `0`                                                                                              | Set to `1` to enable the Alexa custom-skill endpoint                                    |
+| `ALEXA_SKILL_ID`          | Unset                                                                                            | Required when enabled, begins with `amzn1.ask.skill.`                                   |
 | `STREAM_OPUS`             | `1`                                                                                              | Enables the Ogg Opus stream. Set to 0 to return 406 for `?f=opus`                       |
 | `MAX_LISTENERS`           | `50`                                                                                             | Concurrent listeners per broadcast                                                      |
 | `TIMELINE_CACHE_ENTRIES`  | `256`                                                                                            | Maximum director chunks in the shared LRU. Zero disables caching.                       |
@@ -44,6 +46,10 @@ Open the Vite dev page at http://localhost:5173. The server defaults to port 300
 The LLM session cookie uses `Secure` when `PUBLIC_URL` is HTTPS. Local HTTP development omits that attribute.
 
 Behind Traefik alone, keep `TRUST_PROXY_HOPS=1`. If a proxy such as Cloudflare sits in front of Traefik, use `2`; run without any proxy with `0`, otherwise clients can spoof `X-Forwarded-For` and evade rate limits.
+
+## Alexa
+
+Play a preset or describe a rain scene on your Echo. See the [private skill setup](alexa/README.md) for deployment and device testing.
 
 ## API
 

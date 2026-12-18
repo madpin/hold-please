@@ -72,6 +72,20 @@ export function parseConfig(env: Record<string, string | undefined>) {
     env.MAX_LISTENERS ?? "50",
   );
 
+  const alexa = env.ALEXA_ENABLED ?? "0";
+  if (alexa !== "0" && alexa !== "1")
+    throw new Error("ALEXA_ENABLED must be 0 or 1");
+  const alexaSkillId = env.ALEXA_SKILL_ID;
+  if (alexa === "1" && !/^amzn1\.ask\.skill\.\S+$/.test(alexaSkillId ?? ""))
+    throw new Error(
+      "ALEXA_SKILL_ID must start with amzn1.ask.skill. and include a skill ID",
+    );
+  if (
+    alexa === "1" &&
+    nodeEnv === "production" &&
+    (publicUrl.protocol !== "https:" || publicUrl.port)
+  )
+    throw new Error("Alexa requires an HTTPS PUBLIC_URL on port 443");
   const streamOpus = env.STREAM_OPUS ?? "1";
   if (streamOpus !== "0" && streamOpus !== "1") {
     throw new Error("STREAM_OPUS must be 0 or 1");
@@ -96,6 +110,7 @@ export function parseConfig(env: Record<string, string | undefined>) {
   }
 
   return {
+    ...(alexa === "1" ? { alexaEnabled: true, alexaSkillId } : {}),
     openrouterApiKey: env.OPENROUTER_API_KEY || undefined,
     llmModels,
     llmFallbackDaily: Number(daily),
@@ -123,6 +138,11 @@ export function parseConfig(env: Record<string, string | undefined>) {
 
 export function configWarnings(config: ReturnType<typeof parseConfig>) {
   const warnings: string[] = [];
+  if (
+    config.alexaEnabled &&
+    (config.publicUrl.protocol !== "https:" || config.publicUrl.port)
+  )
+    warnings.push("Alexa playback requires an HTTPS PUBLIC_URL on port 443");
   if (config.secretGenerated)
     warnings.push(
       "SECRET is not set; using an ephemeral secret, so LLM sessions end on restart",

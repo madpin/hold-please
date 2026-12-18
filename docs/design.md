@@ -906,13 +906,11 @@ HLS would also be the route to an Apple-native stream, but only with AAC: Apple'
 
 **Decision:** ship the live broadcast. It serves the browser fallback, the iOS lock-screen fallback and the first Alexa tests with one code path. If Alexa rejects an endless chunked response, add episodes: the engine and encoder are the same and the sink becomes a file written while it is served. Episode rendering uses `engine.setQuietWindows` so episode boundaries never cut a rumble.
 
-### 8.6 Alexa (future)
+### 8.6 Alexa
 
-Requirements from the Alexa docs ([AudioPlayer interface reference](https://developer.amazon.com/en-US/docs/alexa/custom-skills/audioplayer-interface-reference.html), [long-form audio](https://developer.amazon.com/en-US/docs/alexa/custom-skills/use-long-form-audio.html), checked 2026-12-15): a custom skill returns an `AudioPlayer.Play` directive with `stream.url` (HTTPS, port 443, trusted certificate), an opaque `stream.token` and `offsetInMilliseconds`; the supported formats are AAC/MP4, MP3, PLS, M3U/M3U8 and HLS at 16–384 kbps (Opus and Ogg are not listed, so Alexa always gets the MP3 stream); the skill must answer the built-in pause, resume, stop and cancel intents (exact certification list: T6).
+With `ALEXA_ENABLED=1`, `POST /alexa` verifies Amazon’s certificate chain, raw-body signature, timestamp and skill ID. Launch plays Drizzle on Leaves. Voice requests select a preset, describe a scene using the shared OpenRouter quota, or control playback. The token carries the saved scene ID, seed, sequence and retry count. Resume rejoins the live stream at offset zero.
 
-Plan: `POST /alexa` on the same server with the ASK SDK request verification, `PlaySceneIntent {preset}` for the nine presets, and the directive URL `https://hold-please.madpin.dev/stream/<sceneId>.mp3?seed=<n>` (for example `https://hold-please.madpin.dev/stream/k3F9xQ2m.mp3?seed=482113`). Resume ignores the stored offset (the broadcast has no seek); `PlaybackFailed` re-issues `Play`. Free-text requests are out of scope for the first skill version.
-
-Risks: (1) an endless chunked MP3 with no `Content-Length` is unverified on a real device (Q1); (2) Alexa fetches from shared Amazon egress IPs, so the per-IP stream limits must not apply to them and the broadcast cap is the only protection (Q7); (3) certification rules for long-form audio (T6); (4) the stream renders at 48 kHz and no sample-rate rules for Alexa MP3 were found (T17). The stream URL is the only piece the POC has to provide.
+An HMAC authenticates the scene ID and seed in each MP3 URL. Signed fetches share a 120/minute bucket and 40 concurrent listener slots across Amazon egress IPs. Render and per-broadcast listener caps still apply. Endless chunked playback (Q1) and 48 kHz on a real Echo (T17) remain unverified. See the [skill package](../alexa/README.md) for setup and audio requirements.
 
 ### 8.7 "OK Google" (future)
 
