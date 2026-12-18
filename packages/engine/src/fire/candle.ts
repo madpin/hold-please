@@ -1,5 +1,5 @@
 // Wick turbulence, slow flame motion and intermittent draughts.
-import { exp2, pow } from "../dsp/math";
+import { cos, exp2, LN2, pow, sin } from "../dsp/math";
 import { Gate } from "./gate";
 import type { FireComponent, FireComponentInit } from "./registry";
 import { BLOCK, FIRE_CANDLE_TRIM } from "./trims";
@@ -12,13 +12,13 @@ export function createCandle(init: FireComponentInit): FireComponent {
   // A damped resonator with zeros at DC and Nyquist isolates the wick hiss.
   const stride = rate >= 32000 ? 2 : 1;
   const wickRate = rate / stride;
-  const flutterPole = 1 - Math.exp((-BLOCK * 12) / rate);
+  const flutterPole = 1 - exp2((-BLOCK * 12) / (rate * LN2));
   const omega = 2 * Math.PI * Math.min(0.45, 2550 / wickRate);
-  const alpha = Math.sin(omega) / 2.8;
+  const alpha = sin(omega) / 2.8;
   const input = alpha / (1 + alpha);
-  const feedback = (2 * Math.cos(omega)) / (1 + alpha);
+  const feedback = (2 * cos(omega)) / (1 + alpha);
   const decay = (1 - alpha) / (1 + alpha);
-  const breathPole = 1 - Math.exp((-2 * Math.PI * 440) / wickRate);
+  const breathPole = 1 - exp2((-2 * Math.PI * 440) / (wickRate * LN2));
   let x1 = 0,
     x2 = 0,
     y1 = 0,
