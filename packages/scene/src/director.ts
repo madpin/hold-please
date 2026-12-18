@@ -94,9 +94,7 @@ function poisson(rng: Rng, limit: number): number {
 
 // Candidates arrive at the thunder.rate maximum: 60 per minute, 1.8 per cluster.
 const CANDIDATES_PER_SECOND = 1;
-const PARENT_LIMIT = exp2(
-  (-BIN_SECONDS * CANDIDATES_PER_SECOND) / (1.8 * LN2),
-);
+const PARENT_LIMIT = exp2((-BIN_SECONDS * CANDIDATES_PER_SECOND) / (1.8 * LN2));
 const CLUSTER_LIMIT = exp2(-0.8 / LN2);
 const STROKE_LIMIT = exp2(-2 / LN2);
 const GUST_LIMIT = exp2(-5 / LN2);
