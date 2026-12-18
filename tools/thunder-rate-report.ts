@@ -2,6 +2,7 @@
 // (raw versus after the flash limiter's merge), loudness and block cost per tier.
 // Usage: bun tools/thunder-rate-report.ts [seconds=600] [outFile]
 import { writeFileSync } from "node:fs";
+import { Flashes } from "../apps/web/src/visuals/flash";
 import { Engine, type EngineEvent } from "../packages/engine/src";
 import {
   createDefaultScene,
@@ -9,7 +10,6 @@ import {
   directorSlice,
   type LightningCandidate,
 } from "../packages/scene/src";
-import { Flashes } from "../apps/web/src/visuals/flash";
 import { denseStorm } from "./thunder-dense";
 
 const sr = 48000;
@@ -31,7 +31,11 @@ function run(rate: number, intensity: number) {
     .sort((a, b) => a.t - b.t);
   const left = new Float32Array(128);
   const right = new Float32Array(128);
-  const bus = (engine as unknown as { thunder: { stats: { active: number; stolen: number } } }).thunder;
+  const bus = (
+    engine as unknown as {
+      thunder: { stats: { active: number; stolen: number } };
+    }
+  ).thunder;
   const share = new Array(9).fill(0);
   const events: EngineEvent[] = [];
   const flashTimes: number[] = [];
@@ -88,7 +92,10 @@ function run(rate: number, intensity: number) {
     candidates: candidates.length,
     accepted,
     acceptedPerMin: (accepted * 60) / seconds,
-    effective: Math.min(60, rate * Math.min(2.5, Math.max(0.05, (intensity / 0.6) ** 2))),
+    effective: Math.min(
+      60,
+      rate * Math.min(2.5, Math.max(0.05, (intensity / 0.6) ** 2)),
+    ),
     voicesShare: share.map((n) => Number(((100 * n) / total).toFixed(2))),
     steals: bus.stats.stolen,
     flashSecondsRaw: hist(raw),
@@ -108,7 +115,13 @@ const rows = [
 ];
 const dense = [12, 30, 60].map((rate) => {
   const { left, right, ...r } = denseStorm(rate, 60, 2);
-  return { rate, peakDb: r.peakDb, meanLufs: r.meanLufs, p5p95: r.range, worstMsBlock: r.worstMsBlock };
+  return {
+    rate,
+    peakDb: r.peakDb,
+    meanLufs: r.meanLufs,
+    p5p95: r.range,
+    worstMsBlock: r.worstMsBlock,
+  };
 });
 const tiers = ([0, 1, 2] as const).map((tier) => {
   const { left, right, ...r } = denseStorm(60, 60, tier);
