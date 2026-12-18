@@ -172,7 +172,7 @@ export function PromptBar({
     setInfo(false);
   }
   return (
-    <div className={s.dock} data-prompt-bar="">
+    <div className={s.dock} data-prompt-bar="" data-offline={unavailable}>
       {state.kind === "preview" && (
         <Preview
           result={state.result}
@@ -258,24 +258,21 @@ export function PromptBar({
       </form>
       <div aria-live="polite">
         {unavailable ? (
-          <div className={s.hint}>
-            {!status && loading ? (
-              "Checking connection…"
-            ) : (
-              <>
-                Connect OpenRouter or add an endpoint to describe scenes{" "}
-                <button type="button" onClick={onConnect}>
-                  Connect
-                </button>
-              </>
-            )}
-          </div>
+          !status && loading ? (
+            <div className={s.hint}>Checking connection…</div>
+          ) : (
+            <button type="button" className={s.connect} onClick={onConnect}>
+              <Icon name="spark" />
+              <span>Connect an AI model to describe scenes</span>
+            </button>
+          )
         ) : error && !(error instanceof ApiError && error.status === 401) ? (
           <div className={s.hint}>
-            {promptError(error)}{" "}
+            {promptError(error)}
             {quota && (
-              <button type="button" onClick={onConnect}>
-                Connect
+              <button type="button" className={s.connect} onClick={onConnect}>
+                <Icon name="spark" />
+                <span>Connect your own model</span>
               </button>
             )}
           </div>

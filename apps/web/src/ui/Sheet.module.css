@@ -1,23 +1,33 @@
 /* Shared glass sheets, mix rows and share controls. */
 .playerActions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0 0 12px;
+  flex: none;
+  gap: 2px;
 }
-.playerActions .action,
+.playerActions .action {
+  width: var(--target);
+  height: var(--target);
+  border-radius: 50%;
+  color: var(--muted);
+}
+.playerActions .action:hover {
+  color: var(--ink);
+}
+.playerActions .action span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .sheet .action,
 .sheet .primary {
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: var(--target);
+  padding: 6px 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
   font-weight: 600;
-}
-.playerActions .action:last-child {
-  color: var(--mint);
-  background: #bce4d214;
-  border-color: #bce4d246;
 }
 .action svg,
 .primary svg {
@@ -49,12 +59,12 @@
   border-radius: 26px;
   border: 1px solid transparent;
   background:
-    radial-gradient(ellipse at 9% 0%, #608d853b, transparent 62%) padding-box,
-    linear-gradient(148deg, #203638f7, #101f29fa) padding-box,
-    linear-gradient(145deg, #e1f8f2a0, #8cb8ad20 48%, #79a69d66) border-box;
-  backdrop-filter: blur(24px) saturate(1.5);
+    radial-gradient(ellipse at 9% 0%, #608d852e, transparent 62%) padding-box,
+    linear-gradient(180deg, #111f25f7, #0a1318fa) padding-box,
+    linear-gradient(160deg, #ebfff866, #ebfff814 48%, #ebfff833) border-box;
+  backdrop-filter: blur(28px) saturate(1.4);
   box-shadow:
-    inset 0 1px #effff937,
+    inset 0 1px #ffffff1f,
     0 30px 96px #020b16a6;
   animation: sheet-in 390ms var(--ease) both;
 }
@@ -70,8 +80,8 @@
 }
 .header .close {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: var(--target);
+  height: var(--target);
   border-radius: 50%;
   border: 1px solid var(--line);
 }
@@ -108,8 +118,8 @@
 .sheet input {
   width: 100%;
   min-width: 0;
-  height: 36px;
-  padding: 0 9px;
+  height: var(--target);
+  padding: 0 10px;
   color: var(--ink);
   background: #102127;
   border: 1px solid var(--line);
@@ -178,7 +188,7 @@
   flex: none;
 }
 .mixActions button {
-  min-height: 36px;
+  min-height: var(--target);
   padding: 0 7px;
   border-radius: 8px;
 }

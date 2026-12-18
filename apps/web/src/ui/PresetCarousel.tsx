@@ -2,9 +2,9 @@
 import { createDefaultScene, PARAMS, PRESETS } from "@hold-please/scene";
 import { loadScene } from "../audio/EngineHost";
 import { player } from "../state/store";
-import { palette } from "../visuals/params";
 import { Icon } from "./Icon";
 import s from "./Player.module.css";
+import { SceneArt } from "./SceneArt";
 
 const base = createDefaultScene(0);
 const surfaces = Object.keys(
@@ -17,6 +17,13 @@ const presets = Object.entries(PRESETS).filter(([, scene]) =>
       scene.surfaces[key] === base.surfaces[key],
   ),
 );
+const places: Record<string, string> = {
+  open: "Outdoors",
+  indoors: "Indoors",
+  tent: "Tent",
+  car: "Car",
+  porch: "Porch",
+};
 export function cycle(direction: number) {
   const index = presets.findIndex(([id]) => id === player.getState().preset);
   select(
@@ -24,18 +31,38 @@ export function cycle(direction: number) {
       presets.length,
   );
 }
+// Scrolls only the card strip, so selecting never moves the sheet or page.
+function reveal(preset: string) {
+  const card = document.getElementById(`preset-${preset}`);
+  const strip = card?.parentElement;
+  if (!card || !strip) return;
+  const c = card.getBoundingClientRect();
+  const r = strip.getBoundingClientRect();
+  const pad = 12;
+  const left =
+    c.left < r.left + pad
+      ? c.left - r.left - pad
+      : c.right > r.right - pad
+        ? c.right - r.right + pad
+        : 0;
+  if (left)
+    strip.scrollBy({
+      left,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+}
 function select(index: number) {
   const [preset, scene] = presets[index];
   player.setState({ preset, scene, notice: `Scene loaded: ${scene.name}` });
   loadScene();
-  document
-    .getElementById(`preset-${preset}`)
-    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  reveal(preset);
 }
 export function PresetCarousel() {
   const active = player((s) => s.preset);
   return (
-    <section aria-labelledby="presets-title">
+    <section aria-labelledby="presets-title" className={s.scenes}>
       <div className={s.heading}>
         <h2 id="presets-title">Scenes</h2>
         <div>
@@ -56,33 +83,26 @@ export function PresetCarousel() {
         </div>
       </div>
       <div className={s.cards}>
-        {presets.map(([id, scene], i) => {
-          const c = palette(scene.visual.timeOfDay).map((n) =>
-            Math.round(n * 255),
-          );
-          return (
-            <button
-              id={`preset-${id}`}
-              key={id}
-              type="button"
-              aria-pressed={id === active}
-              onClick={() => select(i)}
-              style={{
-                backgroundImage: `linear-gradient(0deg,#0b1925 0%, #0c202bd4 63%,transparent),radial-gradient(ellipse at ${24 + 11 * (i % 6)}% 0%,#d1e6ceaa,transparent 52%),radial-gradient(ellipse at ${(17 * i) % 95}% 0%, rgb(${c.slice(3).join(" ")}), transparent 90%), linear-gradient(155deg,rgb(${c.slice(0, 3).join(" ")}),#102026)`,
-              }}
-            >
-              <strong>{scene.name}</strong>
-              <small>
-                {scene.env.listener} ·{" "}
-                {scene.rain.intensity < 0.35
-                  ? "Light rain"
-                  : scene.rain.intensity > 0.7
-                    ? "Heavy rain"
-                    : "Steady rain"}
-              </small>
-            </button>
-          );
-        })}
+        {presets.map(([id, scene], i) => (
+          <button
+            id={`preset-${id}`}
+            key={id}
+            type="button"
+            aria-pressed={id === active}
+            onClick={() => select(i)}
+          >
+            <SceneArt preset={id} />
+            <strong>{scene.name}</strong>
+            <small>
+              {places[scene.env.listener] ?? scene.env.listener} ·{" "}
+              {scene.rain.intensity < 0.35
+                ? "light rain"
+                : scene.rain.intensity > 0.7
+                  ? "heavy rain"
+                  : "steady rain"}
+            </small>
+          </button>
+        ))}
       </div>
     </section>
   );

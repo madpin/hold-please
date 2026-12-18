@@ -1,5 +1,6 @@
 // Player scene, transport, panel and preference state.
 import { create } from "zustand";
+import { staleTransition } from "./crossfade";
 import { type Prefs, restorePrefs, restoreScene, save } from "./persist";
 export const player = create(() => ({
   ...restoreScene(),
@@ -16,6 +17,7 @@ export function prefer(patch: Partial<Prefs>) {
   player.setState((s) => ({ prefs: { ...s.prefs, ...patch } }));
 }
 player.subscribe((s, old) => {
+  if (staleTransition(s, old)) player.setState({ transitionScene: null });
   if (s.scene !== old.scene || (s.begun && !old.begun))
     save("scene", { scene: s.scene, preset: s.preset });
   if (s.prefs !== old.prefs) save("prefs", s.prefs);

@@ -2,10 +2,12 @@
 export const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
+// Peek fits title, transport and the scene cards; half adds the controls.
+export const PEEK_MIN = 264;
 export function heights(viewport: number) {
-  const full = Math.max(0, viewport);
-  const peek = Math.min(208, full);
-  return [peek, clamp(full * 0.57, peek, full), full];
+  const full = Math.max(0, Math.round(viewport));
+  const peek = Math.min(Math.max(PEEK_MIN, Math.round(full * 0.3)), full);
+  return [peek, clamp(Math.round(full * 0.62), peek, full), full];
 }
 
 export function resolveSnap(

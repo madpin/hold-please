@@ -73,7 +73,7 @@
   border-radius: 11px;
   padding: 9px 14px;
   font-weight: 650;
-  min-height: 38px;
+  min-height: var(--target, 40px);
   transition: filter 0.18s ease;
 }
 .card button.primary {
@@ -91,10 +91,11 @@
   width: 14px;
 }
 .card button.link {
-  display: block;
-  padding: 9px 0 2px;
+  display: flex;
+  min-height: var(--target, 40px);
+  padding: 0;
   color: var(--mint);
-  font-size: 12px;
+  font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

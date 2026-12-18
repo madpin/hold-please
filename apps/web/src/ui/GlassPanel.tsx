@@ -2,7 +2,13 @@
 import { effectiveThunderRate } from "@hold-please/engine";
 import { clampScene, type ParameterPath } from "@hold-please/scene";
 import * as Tabs from "@radix-ui/react-tabs";
-import { useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { measureQuality, params, previewStrike } from "../audio/EngineHost";
 import { previewDelayText } from "../audio/previewStrike";
 import { player, prefer } from "../state/store";
@@ -22,13 +28,6 @@ import { TransportBar } from "./TransportBar";
 const controls = groups();
 controls.Advanced ??= [];
 const tabNames = Object.keys(controls);
-// Equal-width tab grid: rows of four, the last row stretched to fill.
-function tabSpan(index: number) {
-  const rows = Math.ceil(tabNames.length / 4);
-  if (rows === 1) return 12 / tabNames.length;
-  const last = tabNames.length - 4 * (rows - 1);
-  return index >= 4 * (rows - 1) ? 12 / last : 3;
-}
 
 function setValue(path: ParameterPath, value: string | number | boolean) {
   const [group, key] = path.split(".");
@@ -39,11 +38,42 @@ function setValue(path: ParameterPath, value: string | number | boolean) {
   player.setState({ scene: clampScene({ ...scene, ...patch }), preset: "" });
   params(patch);
 }
+// Moves the sliding tab indicator under the active tab and keeps it in view.
+function useTabIndicator(
+  list: RefObject<HTMLDivElement | null>,
+  key: string,
+) {
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    function place() {
+      const active = el?.querySelector<HTMLElement>('[data-state="active"]');
+      if (!el || !active || !key) return;
+      el.style.setProperty("--tab-x", `${active.offsetLeft}px`);
+      el.style.setProperty("--tab-w", `${active.offsetWidth}px`);
+      const start = active.offsetLeft - 16;
+      const end = active.offsetLeft + active.offsetWidth + 16 - el.clientWidth;
+      if (el.scrollLeft > start || el.scrollLeft < end)
+        el.scrollTo({ left: el.scrollLeft > start ? start : end });
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [list, key]);
+}
 export function GlassPanel() {
   const { scene, prefs, tab, playing } = player();
-  const [snap, setSnap] = useState(1),
+  const [snap, setSnap] = useState(0),
     [idle, setIdle] = useState(false);
   const panel = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  useTabIndicator(tabList, tab);
+  // Peek can't scroll, so it always shows the top: title, transport, scenes.
+  useLayoutEffect(() => {
+    if (snap === 0) scroller.current?.scrollTo({ top: 0 });
+  }, [snap]);
   useEffect(() => {
     let mounted = true;
     let timer = 0;
@@ -103,39 +133,51 @@ export function GlassPanel() {
       data-collapsed={prefs.collapsed}
     >
       <SheetHandle panel={panel} snap={snap} setSnap={setSnap} />
-      <div className={s.panelScroll}>
-        <div className={s.panelTitle}>
+      <div ref={scroller} className={s.panelScroll}>
+        <header className={s.panelTitle}>
           <div>
-            <small>{playing ? "Now playing" : "Paused"}</small>
+            <small>
+              <span
+                className={s.eq}
+                data-playing={playing}
+                aria-hidden="true"
+              >
+                <i />
+                <i />
+                <i />
+              </span>
+              {playing ? "Now playing" : "Paused"}
+            </small>
             <h1>{scene.name}</h1>
           </div>
+          <MixActions />
           <button
             type="button"
+            className={s.collapse}
             aria-label={prefs.collapsed ? "Expand panel" : "Collapse panel"}
             aria-expanded={!prefs.collapsed}
             onClick={() => prefer({ collapsed: !prefs.collapsed })}
           >
-            <Icon name="panel" />
+            <Icon name={prefs.collapsed ? "expand" : "collapse"} />
           </button>
-        </div>
+        </header>
         <TransportBar />
-        <MixActions />
         <div className={s.details}>
           <PresetCarousel />
           <Tabs.Root
+            className={s.sound}
             value={tab}
             onValueChange={(tab) => player.setState({ tab })}
           >
-            <Tabs.List aria-label="Sound controls" className={s.tabs}>
-              {tabNames.map((name, index) => (
-                <Tabs.Trigger
-                  key={name}
-                  value={name}
-                  style={{ gridColumn: `span ${tabSpan(index)}` }}
-                >
-                  {name}
-                </Tabs.Trigger>
+            <Tabs.List
+              ref={tabList}
+              aria-label="Sound controls"
+              className={s.tabs}
+            >
+              {tabNames.map((name) => (
+                <Tabs.Trigger key={name} value={name}>{name}</Tabs.Trigger>
               ))}
+              <span className={s.indicator} aria-hidden="true" />
             </Tabs.List>
             {Object.entries(controls).map(([name, items]) => (
               <Tabs.Content key={name} value={name} className={s.content}>

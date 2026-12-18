@@ -19,9 +19,11 @@ export function SleepChip() {
   return (
     <label className={s.sleep}>
       <Icon name="moon" />
-      {min
-        ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
-        : "Sleep"}
+      <span data-off={!min}>
+        {min
+          ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+          : "Sleep"}
+      </span>
       <select
         aria-label="Sleep timer"
         value={min}
