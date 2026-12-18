@@ -1,5 +1,5 @@
 // End-to-end check of the fireplace flag against a running server: bun tests/e2e/fire-e2e.ts --base URL [--origin PUBLIC_URL] --flag on|off
-export {};
+import { assertStreamStayedOpen, readStream } from "./stream-check";
 
 const args = process.argv.slice(2);
 function option(name: string, fallback?: string) {
@@ -90,45 +90,14 @@ async function share(id: string) {
   return { title: meta("og:title"), description: meta("og:description") };
 }
 
-// Reads a stream for `ms`, then aborts it; the steady rate ignores the first two seconds.
-async function readStream(id: string, format: "mp3" | "opus", ms: number) {
-  const controller = new AbortController();
-  const response = await fetch(`${base}/stream/${id}?f=${format}`, {
-    signal: controller.signal,
-  });
-  const info = {
-    status: response.status,
-    contentType: response.headers.get("content-type") ?? "",
-    bytes: 0,
-    steadyPerSec: 0,
-  };
-  if (!response.ok || !response.body) {
-    await response.body?.cancel().catch(() => undefined);
-    return info;
-  }
-  const start = performance.now();
-  const timer = setTimeout(() => controller.abort(), ms);
-  let steady = 0;
-  try {
-    const reader = response.body.getReader();
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      info.bytes += chunk.value.byteLength;
-      if (performance.now() - start >= 2000) steady += chunk.value.byteLength;
-    }
-  } catch {
-    // The abort at the end of the window closes the reader.
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-  }
-  info.steadyPerSec = steady / Math.max(0.5, (ms - 2000) / 1000);
+async function readFormat(id: string, format: "mp3" | "opus", ms: number) {
+  const info = await readStream(`${base}/stream/${id}?f=${format}`, ms);
+  if (info.status === 200) assertStreamStayedOpen(info, ms);
   return info;
 }
 
 async function checkMp3(id: string) {
-  const info = await readStream(id, "mp3", seconds * 1000);
+  const info = await readFormat(id, "mp3", seconds * 1000);
   assert(info.status === 200, `stream answered ${info.status}`);
   assert(
     /^audio\/mpeg/i.test(info.contentType),
@@ -142,7 +111,7 @@ async function checkMp3(id: string) {
 }
 
 async function checkOpus(id: string) {
-  const info = await readStream(id, "opus", 3000);
+  const info = await readFormat(id, "opus", 3000);
   if (info.status === 406) return "Opus unavailable on this server, skipped";
   assert(info.status === 200, `opus stream answered ${info.status}`);
   assert(
