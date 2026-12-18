@@ -5,9 +5,11 @@ import {
   formatKm,
   kmToPosition,
   positionToKm,
+  positionToRate,
   quantity,
   RANGE_MIN_GAP,
   RANGE_STEPS,
+  rateToPosition,
   sliderValue,
   thunderFromPositions,
   thunderRangePositions,
@@ -87,4 +89,31 @@ test("a no-op drag of a clamped range slider keeps the scene values", () => {
     Math.sqrt(positionToKm(near + 50) * trueFar),
     6,
   );
+});
+test("rate slider: power curve over 0..60 with fine low-rate steps", () => {
+  expect(positionToRate(0)).toBe(0);
+  expect(positionToRate(1)).toBe(60);
+  expect(positionToRate(0.5)).toBe(15);
+  expect(rateToPosition(0)).toBe(0);
+  expect(rateToPosition(60)).toBe(1);
+  expect(rateToPosition(15)).toBeCloseTo(0.5, 12);
+  expect(rateToPosition(99)).toBe(1);
+  expect(rateToPosition(-3)).toBe(0);
+  expect(positionToRate(2)).toBe(60);
+  expect(positionToRate(-1)).toBe(0);
+  // 0.1 steps below 2/min, 0.5 below 12, 1 above.
+  expect(positionToRate(Math.sqrt(0.74 / 60))).toBe(0.7);
+  expect(positionToRate(Math.sqrt(5.3 / 60))).toBe(5.5);
+  expect(positionToRate(Math.sqrt(30.4 / 60))).toBe(30);
+  // Every snapped rate survives a round trip through the slider, and the curve is monotone.
+  let last = -1;
+  for (let i = 0; i <= 1000; i++) {
+    const rate = positionToRate(i / 1000);
+    expect(rate).toBeGreaterThanOrEqual(last);
+    last = rate;
+    expect(positionToRate(rateToPosition(rate))).toBe(rate);
+  }
+  // Fine control at the low end: 1 per 1000 of travel is below 0.2 strikes/min up to 1 strike/min.
+  expect(positionToRate(0.13) - positionToRate(0.12)).toBeLessThan(0.3);
+  expect(sliderValue("thunder.rate", 45, "strikes/min")).toBe("45 strikes/min");
 });
