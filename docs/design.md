@@ -180,7 +180,7 @@ Output volume, the sleep timer and its fade are not part of the scene. They are 
 | `surfaces.umbrella` | 0–1 | 0 | weight | Taut-fabric drum modes. |
 | `surfaces.wood` | 0–1 | 0 | weight | Deck: short thuds + knock. `porch` applies a floor. |
 | `surfaces.gutter` | 0–1 | 0 | weight | Downpipe drips through a delay-line resonator. `porch` applies a floor. |
-| `thunder.rate` | 0–12 | 1.0 | strikes/min | Mean flash rate at the reference storm intensity `i = 0.6`. The actual rate follows `g(i)` (7.2), so the Thunder tab shows the effective rate for the current intensity. 0 = off. |
+| `thunder.rate` | 0–60 | 1.0 | strikes/min | Mean flash rate at the reference storm intensity `i = 0.6`. The actual rate is `min(60, rate · g(i))` (7.2): it follows `g(i)` and is capped at 60 strikes/min, so the Thunder tab shows the effective rate for the current intensity. The panel slider is a power curve, `rate = 60·p²` for slider position `p` in 0–1, with steps of 0.1 below 2, 0.5 below 12 and 1 above, so low rates keep fine control. 0 = off. |
 | `thunder.distance` | 0.1–40 | 3 | km | Median strike distance (times the timeline's distance profile). Sets crack/rumble balance, lowpass and the flash-to-thunder delay. |
 | `thunder.spread` | 0–3.2 | 0.5 | – | Log-normal σ of per-strike distance, `σ = 0.25 + 0.5·spread` (0.25 to 1.85). 90 % of strikes (5th to 95th percentile) land between `distance / k` and `distance · k` with `k = exp(1.645·σ)`: spread 0 is a band of ×2.3 around the median, 1.6 spans about 0.5 to 17 km around 3 km, 3.2 reaches 0.14 to 40 km. The panel edits it together with `thunder.distance` through the strike distance range slider (10). |
 | `thunder.power` | 0–1 | 0.6 | – | Strike level (applied once, in the engine, 5.3.4), low-frequency weight and channel length. |
@@ -420,7 +420,7 @@ fc(d)     = 6000 / (1 + 1.3 · d_km^1.1) + 90  Hz      // 4.5 kHz @0.3 km, 0.8 k
 3. *Branches.* At each main segment, with probability 0.05 (at most 6 per strike), start a branch of 3–12 segments with initial direction `normalize(dir + 0.9·w)`, step `0.7·ℓ`, the same persistence update but no pull toward `u`. Total segments are capped at 192.
 4. *Energy.* `E_k = ℓ_k · (1 + 0.6·z_k) · b_k`, with `z_k` a unit-variance variate (sum of four uniforms, scaled), clamped at ≥ 0.1; `b_k = 1` on the main channel, 0.35 on branches, and the first fifth of main segments (the ground end) is ×2. Normalize `Σ E_k = 1`.
 5. *Arrivals.* From segment midpoints: `r_k`, `r_min`, `r_max`, `τ_k = (r_k − r_min)/c`, relative amplitude `a_k = sqrt(E_k) · (r_min/r_k) · exp2(−(r_k − r_min)/6000)`. The reported `delay` uses `r_min`, which is within a few percent of `distM`.
-6. *Duration.* `duration = (r_max − r_min)/c + 1.5 s·roll`, capped at 40 s. Voice life is `duration + 3 s`. At most 3 thunder voices; the oldest fades out.
+6. *Duration.* `duration = (r_max − r_min)/c + 1.5 s·roll`, capped at 40 s. Voice life is `duration + 3 s`. At most 8 thunder voices sound at once. When a ninth strike starts, the quietest voice (current envelope × level; the oldest on a tie) is stolen and fades out through a 100 ms raised-cosine ramp, so stealing makes no click. Strikes that are scheduled but not yet sounding wait in a pending list of at most 64; the oldest is dropped beyond that. Above 3 active voices the thunder bus applies a polyphony trim of `√(3/active)`, smoothed by a 0.3 s one-pole, so a dense storm does not get louder in proportion to the voice count.
 
 **Combining crack and rumble.** Both branches use the same arrivals and the same `level`:
 
@@ -429,7 +429,7 @@ fc(d)     = 6000 / (1 + 1.3 · d_km^1.1) + 90  Hz      // 4.5 kHz @0.3 km, 0.8 k
 - *Crack* (only when `distM < 3 km`): for each arrival with `τ_k < 1.5 s`, an N-wave `p(t) = A_k·(1 − 2t/T)` for `0 ≤ t ≤ T` with `A_k = sqrt(χ)·a_k`, and `T = clamp(0.4 ms + 0.53 ms·d_km, 0.4, 2 ms)`. A 30–80 ms noise burst with a falling spectral centroid is added at the first arrival. Crack arrivals are high-passed at 400 Hz so they do not add to the rumble band.
 - Pan: `bearing` from the event, narrowed with distance (`pan·(1 − 0.5·d_km/20)`).
 
-Cost is about 20–30 ops per sample per active voice, only while active.
+Cost is about 20–30 ops per sample per active voice, only while active. At 8 voices the worst block measured on Apple Silicon is 0.09–0.16 ms for tiers 0, 1 and 2 against the 2.67 ms budget (5.5).
 
 The **rate** is not an engine feature of the strike model. The director emits `lightning` candidates (7.1); the engine thins them and schedules the sound at `t + delay`, and the visuals flash at `t` (10.4). The engine emits a `lightning` `EngineEvent` with the resolved `distM`, `energy`, `bearing`, `strokes` and flash seed at time `t` for the UI.
 
@@ -494,15 +494,17 @@ Estimates by counting arithmetic per output sample. They are not measurements. J
 | Close drops | 60 (≈5 live voices × 12) | 768 (64 voices × 12) | typical: busy scene, λ_c ≈ 60/s, ~80 ms mean life with secondary drips. Worst: the tier 2 voice cap |
 | Modal banks | 80 (~11 resonators) | 175 (25) | only banks with weight > 0.02 run |
 | Gutter | 10 | 20 | |
-| Thunder | 0 | 90 | 3 voices max |
+| Thunder | 0 | 240 | 8 voices max |
 | Wind | 55 | 55 | |
 | Reverb FDN | 80 | 80 | |
 | Env filter + master | 55 | 55 | |
-| **Total** | **≈ 454** | **≈ 1 357** | |
+| **Total** | **≈ 454** | **≈ 1 507** | |
+
+**Thunder at rate 60, measured** (`bun tools/thunder-dense.ts`, Apple Silicon, Bun 1.4.2; 60 s, tier 2, strikes at 1 km, spread 1.5): peak −0.94 dBFS, mean −13.3 LUFS, short-term loudness p5–p95 1.39 LU. At rate 12 the peak is −1.18 dBFS. The worst 128-frame block with 8 forced voices costs 0.09–0.16 ms on tiers 0, 1 and 2 (budget 2.67 ms).
 
 **Far rain, measured** (`bun tools/far-rain-bench.ts`, Apple Silicon, Bun 1.4.2): tier 2 at maximum distance costs 0.051 ms per 128-frame block, against 0.024 ms before the far-field model. Tiers 0 and 1 are unchanged. The block budget is 2.67 ms.
 
-At 48 kHz that is 21.8 Mops/s typical and 65 Mops/s worst. A 128-frame block is 2.67 ms. With an assumed 0.3–1 Gops/s sustained for JIT-compiled scalar JS in a worklet, typical uses 2–7 % of the block budget and worst 7–22 %. Target: under 25 % of the block budget on a mid-range Android phone, checked by the J5 benchmark. Engine quality tiers if it does not hold:
+At 48 kHz that is 21.8 Mops/s typical and 72 Mops/s worst. A 128-frame block is 2.67 ms. With an assumed 0.3–1 Gops/s sustained for JIT-compiled scalar JS in a worklet, typical uses 2–7 % of the block budget and worst 7–24 %. Target: under 25 % of the block budget on a mid-range Android phone, checked by the J5 benchmark. Engine quality tiers if it does not hold:
 
 | Tier | Change |
 |---|---|
@@ -629,12 +631,12 @@ Everything that depends on a user slider is applied by the engine, not the direc
 | Slider | Applied by the engine as |
 |---|---|
 | `rain.intensity`, `rain.variability` | `i = clamp(intensity · m(t) · (1 + 0.4·variability·wobble(t)), 0, 1)` |
-| `thunder.rate`, `rain.intensity` | acceptance `u < (rate/12) · g(i)/2.5` with `g(i) = clamp((i/0.6)², 0.05, 2.5)` |
+| `thunder.rate`, `rain.intensity` | acceptance `u < min(60, rate · g(i)) / 60` with `g(i) = clamp((i/0.6)², 0.05, 2.5)` |
 | `thunder.distance`, `spread`, `power` | `distM`, `energy`, `level` from the candidate's `z`, `beta` (5.3.4) |
 | `wind.gustiness` | gust depth, and gust acceptance `u < clamp(0.6·gustiness·m, 0, 1)` |
 | `director.windCoupling` | wind multiplier `1 + windCoupling·(m − 1)` |
 
-The Thunder tab shows `effectiveThunderRate = thunder.rate · g(i)` for the current intensity, so a rate of 1/min at a low-intensity moment is visibly lower.
+The Thunder tab shows `effectiveThunderRate = min(60, thunder.rate · g(i))` for the current intensity, so a rate of 1/min at a low-intensity moment is visibly lower.
 
 ### 7.2 Algorithms
 
@@ -656,15 +658,15 @@ Storm profile `m(t)` and the thunder distance profile `tdist(t)`, with `u = t / 
 Lightning candidates: a Neyman–Scott cluster process at the **maximum** rate, with no dependence on any slider.
 
 ```
-candidate flash rate = (12/60) · 2.5 = 0.5 per second (the top of the thunder.rate range at g = 2.5)
-parent rate          = 0.5 / 1.8 per second       // 1.8 = mean flashes per cluster
+candidate flash rate = 60/60 = 1 per second (the top of the thunder.rate range, which is also the cap on accepted strikes)
+parent rate          = 1 / 1.8 per second       // 1.8 = mean flashes per cluster
 cluster              = 1 + Poisson(0.8) flashes, offsets Exp(mean 8 s), min gap 0.8 s
 flash                = { u: U(0,1), z: N(0,1), beta: Beta(2,2), bearing: U(−1,1), strokes: 1 + Poisson(2), seed }
 ```
 
 Gust candidates: Poisson, 5 per minute, each with `u`, `amp` U(0.3, 1), rise 1–3 s, fall 2–6 s.
 
-The engine accepts a lightning candidate when `u < (thunder.rate/12) · g(i)/2.5`. At the default (`rate` 1, `i` 0.5) the acceptance is 2.3 %, which is `1/min · g(0.5) = 0.69/min` out of 30 candidates a minute. The accepted rate equals `thunder.rate · g(i)` per minute on average, and a rate of 0 accepts nothing.
+The engine accepts a lightning candidate when `u < min(60, thunder.rate · g(i)) / 60`. The effective rate is `min(60, thunder.rate · g(i))` strikes/min, so the expected accepted rate equals `thunder.rate · g(i)` per minute while `rate · g(i) ≤ 30` and saturates at 60 above that; a rate of 0 accepts nothing. At the default (`rate` 1, `i` 0.5) the acceptance is 1.2 %, which is `1/min · g(0.5) = 0.69/min` out of 60 candidates a minute. Within a cluster, flashes are at least 0.8 s apart (the director's min gap).
 
 ### 7.3 Where the director runs: decision
 
@@ -685,10 +687,10 @@ While the director is shared pure code, the remote endpoint returns exactly what
 ### 7.4 Caching and invalidation
 
 - **Director slice:** `seed`, `director.evolution`, `director.arcMin`, `director.loop`. Nothing else affects a chunk: all intensity, thunder, wind and visual sliders are applied by the engine (7.1). A chunk is a function of `(DIRECTOR_VERSION, slice, fromSec, durSec)`.
-- **Version.** `DIRECTOR_VERSION` (currently 2) is an integer exported by `packages/scene` and bumped on any change that alters director output. Every chunk carries it as `dv`, and it is part of the request and the cache key. If the server's version differs from the client's request, it answers `409 director_version` and the client keeps using its own local source. The engine host discards chunks whose `dv` does not match its bundle.
+- **Version.** `DIRECTOR_VERSION` (currently 3) is an integer exported by `packages/scene` and bumped on any change that alters director output. Every chunk carries it as `dv`, and it is part of the request and the cache key. If the server's version differs from the client's request, it answers `409 director_version` and the client keeps using its own local source. The engine host discards chunks whose `dv` does not match its bundle.
 - **Server cache.** In-memory LRU capped at 256 entries and 5 MiB of serialized chunk data by default keyed on `(dv, slice, fromSec, durSec)`. Generation takes well under a millisecond per 300 s chunk, so the LRU is a courtesy. The POST response carries an ETag for the serialized chunk and uses `Cache-Control: no-store`.
 - **Client.** Prefetch the next chunk when 60 s of the current one remain. An edit to a slice field is debounced by 400 ms, then chunks starting after `now + 20 s` are dropped, the playing one is kept and the following ones are refetched. The engine cross-fades curves over 2 s where the new chunk takes over (5.1). Slider edits never touch the timeline.
-- **Chunk size:** 300 s. About 150 lightning candidates, 25 gust candidates and six curves: 20–30 KB JSON, about 8 KB gzip.
+- **Chunk size:** 300 s. About 290 lightning candidates, 25 gust candidates and six curves: about 45 KB JSON, about 13 KB gzip.
 
 ![hp-seq-play](images/hp-seq-play.svg)
 *Figure 5. Play in the browser with director chunks*
@@ -1143,7 +1145,7 @@ apps/web/src/
 - Idle behavior: after 6 s without input the panel fades to 6 % opacity. On coarse pointers the sheet stays at 70 % opacity. Pointer, touch and keyboard activity wake it. Hide interface, H or a double tap on the background toggles immersive mode for this session. Its playback and Show controls dim after 2.5 s to 30 % opacity (50 % on coarse pointers). Escape restores the panel. Reduced motion disables idle dimming and entrance animations.
 - The transport bar holds Play/Pause, mute, the volume slider, the sleep chip and background playback, which are client preferences (10.2).
 - The preset strip centers the selected card as the scene title crossfades. The preset and tab strips fade only their scrollable edges and keep the selected item visible.
-- Tabs (Radix): **Rain** (intensity, distance, drop size, variability, width, closeness), **Surfaces** (the `SurfaceMixer`: nine tiles, each an icon with a vertical level, live-drawn as small drop animations when active), **Thunder** (rate with the effective rate for the current storm intensity, "now about 0.7 strikes/min", **strike distance** (one log-scale range slider over 0.1–40 km with a near and a far handle, at least ×2.28 apart; the handles are the 5th and 95th percentile of strike distance, and dragging them sets `thunder.distance` to their geometric mean and `thunder.spread` to match; the readout says "90% of strikes between 0.5 and 12 km · centre 2.4 km"; `thunder.spread` has no slider of its own), power, roll, sound delay Realistic or Compressed, and a "Preview strike" button that fires one flash at the configured distance and shows "sound arrives in 8.8 s"), **Wind**, **Place** (listener, space, temperature, reverb), **Storm** (evolution, arc length, loop for `passing`, wind coupling, a mini timeline drawn from the current chunk's `intensity` curve with the accepted lightning ticks), **Advanced** (tone, seed with dice and copy, visual settings, quality, sleep fade length, LLM connection). A control appears only when its `PARAMS` entry is marked available by the engine build, so the panel never shows a slider that does nothing.
+- Tabs (Radix): **Rain** (intensity, distance, drop size, variability, width, closeness), **Surfaces** (the `SurfaceMixer`: nine tiles, each an icon with a vertical level, live-drawn as small drop animations when active), **Thunder** (rate with the effective rate for the current storm intensity (a power-curve slider from 0 to 60 strikes/min), "now about 0.7 strikes/min", **strike distance** (one log-scale range slider over 0.1–40 km with a near and a far handle, at least ×2.28 apart; the handles are the 5th and 95th percentile of strike distance, and dragging them sets `thunder.distance` to their geometric mean and `thunder.spread` to match; the readout says "90% of strikes between 0.5 and 12 km · centre 2.4 km"; `thunder.spread` has no slider of its own), power, roll, sound delay Realistic or Compressed, and a "Preview strike" button that fires one flash at the configured distance and shows "sound arrives in 8.8 s"), **Wind**, **Place** (listener, space, temperature, reverb), **Storm** (evolution, arc length, loop for `passing`, wind coupling, a mini timeline drawn from the current chunk's `intensity` curve with the accepted lightning ticks), **Advanced** (tone, seed with dice and copy, visual settings, quality, sleep fade length, LLM connection). A control appears only when its `PARAMS` entry is marked available by the engine build, so the panel never shows a slider that does nothing.
 - Sliders show human units: "120 m", "6.4 km", "3.2 mm/h (moderate rain)". Arrow keys step, shift-arrow big step, `Home/End`, double-click resets to default.
 - `PromptBar`: a glass pill at the bottom, "Describe a scene…". Enter sends; a shimmer line shows pending; the result appears as a preview card (name, the parameter diff, clamped fields) with **Play** and **Keep**. With no model connected the pill is replaced by a "Connect an AI model to describe scenes" chip that opens the LLM connection in Advanced.
 - `PresetCarousel`: horizontally snapping cards (the nine presets), each with a small procedural SVG scene (`SceneArt.tsx`: sky, one light source, silhouettes, rain) and a visible peek of the next card. Selecting a card scrolls only the card strip, never the sheet. Selecting crossfades audio over 1.5 s (`setScene(scene, 1.5)`) and the backdrop over the same time. The backdrop also fades slowly for a prompt-applied scene and its undo (the store's one-shot `transitionScene`, cleared by any other scene change); edits, saved mixes and shared scenes fade in 0.12 s (`crossfadeSeconds` in `state/crossfade.ts`).
@@ -1163,7 +1165,7 @@ Three passes, WebGL2, one full-screen triangle per pass.
 
 **Lightning sync.** A `lightning` engine event at scene time `t` means the flash is at `t` and the sound arrives at `t + delay`, where `delay = r_min/c` for `realistic` and `r_min/(4c)` for `compressed` (5.3.4). The engine applies that delay itself. The `VisualClock` returns `ctx.currentTime − baseLatency − outputLatency`, so the flash coincides with the moment the audio that was scheduled at `t` would leave the speaker. The flash envelope is one rise (10 ms) and one decay (150–400 ms) with `strokes − 1` sub-flickers inside the first 400 ms folded into the envelope (no on/off cycle faster than 3 Hz is ever produced). Brightness `= visual.flash · energy · (1 − 0.5·dist_km/20)`. A bolt is drawn only for strikes closer than 8 km.
 
-**Accessibility and safety.** [WCAG 2.3.1](https://www.w3.org/TR/WCAG22/) limits flashes to three per second. The scheduler enforces ≥ 333 ms between flash onsets and `prefers-reduced-motion` scales flash peak to 30 %, removes the bolt and slows drop motion by half. A **Visuals: off / calm / full** setting is always reachable (`off` is tier 0 below). If `prefers-reduced-motion` is set on first run the default is "calm".
+**Accessibility and safety.** [WCAG 2.3.1](https://www.w3.org/TR/WCAG22/) limits flashes to three per second. The flash limiter allows at most three visible flash onsets per second: a flash that arrives within 333 ms of one still visible is merged into it rather than dropped (before its peak the stronger strength wins plus a small boost and one more stroke; after its peak only the decay is stretched 20 %, so brightness never steps and the peak never exceeds the single-flash cap). The sound is never affected by merging and `prefers-reduced-motion` scales flash peak to 30 %, removes the bolt and slows drop motion by half. A **Visuals: off / calm / full** setting is always reachable (`off` is tier 0 below). If `prefers-reduced-motion` is set on first run the default is "calm".
 
 **Performance.** Target 60 fps on an iPhone 12-class device and on integrated laptop GPUs at DPR ≤ 1.5. In Auto mode a short benchmark on the first frames picks tier 2 or 1 (mean render time above 10 ms on ≤ 4 cores, 15 ms otherwise, gives tier 1). After that `quality.ts` samples frame time in 2 s windows and only steps down: three windows in a row with a median above 20 ms drop one tier, no sooner than 60 s after start-up or a manual change and 120 s after the previous automatic step. It never steps back up within a session, because that would return to the cost that caused the drop. A tier change is crossfaded: the last frame at the old tier is copied to the `hp-ghost` canvas over the stage, which fades out over 1.2 s while the new tier renders underneath. The **Quality** setting in Advanced (Auto, High, Medium, Low) overrides the governor with a fixed tier; switching back to Auto resumes at the last automatic tier. Three visual tiers:
 
@@ -1325,7 +1327,7 @@ Memory above two broadcasts and the Opus footprint are not measured (T9). Becaus
 - Minnaert: render a bubble voice for r = 0.5 mm → spectral peak within 2 % of `3.26/r`.
 - Modal banks: generated mode frequencies and decay times fall in the 5.3.3 ranges for 1000 seeds; measured decay of one mode within 10 % of τ.
 - Thunder: for `r_min = 3430 m` at 20 °C (`c = 343.4`), onset (envelope > −40 dB) falls at `t_flash + 9.99 s ± 1 block`; in `compressed` mode at a quarter of that. Over 200 seeded strikes, duration ranges from under 2 s to at least `0.8·L/c` for channels pointing away; `Σ E_k = 1`; doubling `power` raises level by 6 ± 1 dB (power applied once); level falls monotonically with distance.
-- Thinning: over 1 h of candidates, accepted strikes match `rate·g(i)` within 4σ; raising `thunder.rate` only adds strikes (the accepted set at the lower rate is a subset).
+- Thinning: over 1 h of candidates, accepted strikes match `min(60, rate·g(i))` within 4σ; raising `thunder.rate` only adds strikes (the accepted set at the lower rate is a subset).
 - Rain: close-drop voice count over 60 s within Poisson 3σ of `λ_c`; `λ_c ≤ 94/s`.
 - Wetness: canopy `w` stays in [0, 1]; asphalt starts at `0.7·target`.
 - Safety: no NaN or denormals over 10 min at random parameter sweeps; peak ≤ −0.5 dBFS after the limiter; `render` allocates nothing (check with `process.memoryUsage()` delta and a `Float32Array` identity test).
