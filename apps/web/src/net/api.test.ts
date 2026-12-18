@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createDefaultScene } from "@hold-please/scene";
-import { ApiError, getScene, saveScene } from "./api";
+import { ApiError, getScene, nl, saveScene } from "./api";
 
 const scene = createDefaultScene(42);
 let fetcher: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
@@ -74,5 +74,49 @@ test("maps a disconnected server and non-JSON proxy response", async () => {
   await expect(saveScene(scene)).rejects.toMatchObject({
     code: "http_error",
     status: 502,
+  });
+});
+
+test("requests a scene preview with the current scene and cancellation signal", async () => {
+  const signal = new AbortController().signal;
+  const result = {
+    scene,
+    source: "server" as const,
+    model: "free",
+    clamped: ["thunder.distance"],
+    usage: { total_tokens: 32 },
+  };
+  fetcher.mockResolvedValueOnce(Response.json(result));
+  expect(await nl("distant thunder", scene, signal)).toEqual(result);
+  expect(fetcher).toHaveBeenLastCalledWith("/api/nl", {
+    method: "POST",
+    mode: "same-origin",
+    headers: { "X-HP": "1", "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: "distant thunder", scene }),
+    signal,
+  });
+});
+test.each([
+  [400, "invalid_request"],
+  [401, "llm_not_connected"],
+  [401, "llm_key_rejected"],
+  [402, "llm_payment_required"],
+  [413, "body_too_large"],
+  [422, "llm_invalid"],
+  [429, "rate_limited"],
+  [429, "fallback_quota_exhausted"],
+  [502, "llm_upstream_error"],
+  [504, "llm_timeout"],
+] as const)("prompt response %i carries %s", async (status, code) => {
+  fetcher.mockResolvedValueOnce(
+    Response.json(
+      { error: { code, message: "Unavailable" } },
+      { status, headers: { "Retry-After": "720" } },
+    ),
+  );
+  await expect(nl("rain")).rejects.toMatchObject({
+    status,
+    code,
+    retryAfterSec: status === 429 ? 720 : undefined,
   });
 });

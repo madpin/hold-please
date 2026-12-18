@@ -4,7 +4,7 @@ export const clamp = (value: number, min: number, max: number) =>
 
 export function heights(viewport: number) {
   const full = Math.max(0, viewport);
-  const peek = Math.min(184, full);
+  const peek = Math.min(208, full);
   return [peek, clamp(full * 0.57, peek, full), full];
 }
 

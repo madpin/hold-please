@@ -13,6 +13,7 @@ import { LlmConnect } from "./LlmConnect";
 import { MixActions } from "./MixActions";
 import s from "./Player.module.css";
 import { PresetCarousel } from "./PresetCarousel";
+import { PromptBar } from "./PromptBar";
 import { SheetHandle } from "./SheetHandle";
 import { Slider } from "./Slider";
 import { SurfaceTile } from "./SurfaceMixer";
@@ -308,6 +309,21 @@ export function GlassPanel() {
           </Tabs.Root>
         </div>
       </div>
+      <PromptBar
+        onExpand={() => setSnap(2)}
+        onConnect={() => {
+          prefer({ collapsed: false });
+          setSnap(2);
+          player.setState({ tab: "Advanced" });
+          requestAnimationFrame(() =>
+            panel.current
+              ?.querySelector<HTMLElement>(
+                '[aria-label="LLM connection"] button',
+              )
+              ?.focus(),
+          );
+        }}
+      />
     </section>
   );
 }
