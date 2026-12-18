@@ -101,8 +101,8 @@ for (const action of ["mute", "remove"] as const) {
     fire.params.room.windowOpen = 1;
     mix.layers.push(fire);
     fire.params.burn.roar = 0;
-  fire.params.burn.hiss = 0;
-  fire.params.fuel.moisture = 0;
+    fire.params.burn.hiss = 0;
+    fire.params.fuel.moisture = 0;
     mix.shared.env.space = "room";
     mix.shared.env.reverb = 0;
     mix.shared.master.tone = 0;
