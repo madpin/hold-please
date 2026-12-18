@@ -17,6 +17,9 @@ const { values } = parseArgs({
     w: { type: "string", default: "640" },
     h: { type: "string", default: "360" },
     tier: { type: "string", default: "2" },
+    burn: { type: "string" },
+    size: { type: "string" },
+    fuel: { type: "string" },
     sheet: { type: "boolean" },
     rain: { type: "boolean" },
   },
@@ -201,6 +204,8 @@ try {
     panel: "0",
     quality: values.tier,
   }).toString();
+  for (const key of ["burn", "size", "fuel"] as const)
+    if (values[key] !== undefined) url.searchParams.set(key, values[key]);
   await call("Page.navigate", { url: url.href });
   await until(async () => {
     if (errors.length) throw Error(errors.join("\n"));
@@ -238,7 +243,7 @@ try {
   mkdirSync(out, { recursive: true });
   const file = join(
     out,
-    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}-tier${tier}${values.sheet ? "-sheet" : ""}.png`,
+    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}-tier${tier}${values.burn || values.size || values.fuel ? `-${width}x${height}` : ""}${values.sheet ? "-sheet" : ""}.png`,
   );
   await Bun.write(file, png);
   console.log(
