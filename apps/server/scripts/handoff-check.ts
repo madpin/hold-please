@@ -15,6 +15,7 @@ if (!base || !id)
 
 const response = await fetch(
   new URL(`/api/scenes/${encodeURIComponent(id)}`, base),
+  { signal: AbortSignal.timeout(12000) },
 );
 if (!response.ok) throw new Error(`Saved scene: HTTP ${response.status}`);
 const scene = upgradeScene(

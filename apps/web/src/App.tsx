@@ -73,7 +73,7 @@ export function App() {
           streamNotice || notice.startsWith("Audio could") ? s.error : s.sr
         }
       >
-        {streamNotice || notice}
+        {notice.startsWith("Audio could") ? notice : streamNotice || notice}
       </div>
     </main>
   );

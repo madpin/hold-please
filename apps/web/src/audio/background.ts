@@ -201,12 +201,14 @@ export class BackgroundOutput {
       playing,
       this.play,
       this.pause,
-      () => void this.returnLocal(false),
+      () => {
+        if (this.active) void this.returnLocal(false);
+      },
     );
   }
 
   play = () => {
-    if (this.connecting || player.getState().playing) return;
+    if (!this.active || this.connecting || player.getState().playing) return;
     if (this.remaining() <= 0) {
       void this.returnLocal(true, "", Infinity);
       return;
@@ -215,6 +217,7 @@ export class BackgroundOutput {
   };
 
   pause = () => {
+    if (!this.active) return;
     this.position = this.time;
     this.stream?.pause();
     this.connecting = false;
