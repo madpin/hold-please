@@ -1216,7 +1216,7 @@ Rendering stops when the tab is hidden and the drop simulation advances by `min(
 >     vol[("named volume hp-data<br/>mounted at /data")]
 >     s3["S3 destination<br/>Dokploy volume backup"]
 >   end
->   gh["GitHub madpin/hold-please<br/>private, Dockerfile"]
+>   gh["GitHub madpin/hold-please<br/>Dockerfile"]
 >   or["openrouter.ai<br/>auth + chat completions,<br/>free models by default"]
 >   b1 --> tr
 >   b2 --> tr
@@ -1551,7 +1551,7 @@ Parallelism: J1 and J2 run in parallel after J0. The server track (J7a, then J9a
 3. **Q3 iOS locked playback.** Whether `navigator.audioSession.type = "playback"` keeps Web Audio alive on a locked iPhone. Tested in J5; the stream path is the fallback either way.
 4. **Q4 Free-model churn.** The default list in 9.5 is a snapshot of free models from 2026-12-17, and free ids appear and disappear within weeks. Options: edit `LLM_MODELS` by hand when a model disappears, or refresh the list at start-up from `/api/v1/models` (price 0, `structured_outputs`) and re-run the eval. Decide after the J9c eval shows how often entries vanish.
 5. **Q5 Tuning constants.** Bubble probability by drop size, `λ_c`, patter rate, the level curves and the gain-staging table (5.3.6) are first guesses informed by the papers and need ears. One tuning pass follows J3a, and thunder gets one after J4a.
-6. **Q6 Licence.** Which licence the repo gets, and whether it goes public (it is private for now). LAME's LGPL via the WASM encoder matters only on distribution (T5).
+6. **Q6 Licence.** The repo is MIT licensed. LAME's LGPL via the WASM encoder matters only on distribution (T5).
 7. **Q7 Shared stream IPs.** Per-IP stream limits against Alexa's shared egress; decide caps when J13 starts.
 8. **Q8 Stream cap policy.** With the default of 2 concurrent broadcasts, a third distinct scene cannot start lock-screen background play, and a handoff that joins someone else's broadcast of the same scene lands at that broadcast's arc position. Accept this for the POC, or raise `MAX_RENDERS` after measurement, or build episode files earlier.
 9. **Q9 Android test device.** Which mid-range Android phone is the J5 benchmark target.
