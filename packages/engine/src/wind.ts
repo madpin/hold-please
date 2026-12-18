@@ -53,7 +53,13 @@ export class WindBus {
   private howlGain = 0;
   private leafGain = 0;
   private gain = 0;
-  private gainStep = 0;
+  private gainTarget = 0;
+  private readonly gainAlpha: number;
+  private howlStep = 0;
+  private leafStep = 0;
+  private previousRustle = 0;
+  private gateRate = 0;
+  private gateStep = 0;
   frequency = 120;
   q = 0.7;
   gust = 0;
@@ -69,6 +75,8 @@ export class WindBus {
     this.walk = new Rng(hash(seed, 13, 1));
     this.candidates = new Rng(hash(seed, 13, 2));
     this.gate = new ShotNoise(new Rng(hash(seed, 13, 3)), rate);
+    this.gate.configure(0, 0.045, 2);
+    this.gainAlpha = 1 / (0.005 * rate + 1);
     this.nextCandidate = this.candidates.exponential(12 * rate);
     this.air.configure("lowpass", rate, 1500);
     this.leaves.configure("highpass", rate, 2000);
@@ -147,13 +155,23 @@ export class WindBus {
     this.u +=
       alpha * (clamp(this.speed * mult * (0.4 + 0.6 * this.gust)) - this.u);
     this.bedPan += alpha * (0.3 * this.direction * this.u - this.bedPan);
-    this.howlGain += alpha * (2.5 * this.howl - this.howlGain);
-    this.leafGain +=
-      alpha * (this.rustle * (0.3 + 0.7 * this.plants) - this.leafGain);
+    const howl = 2.5 * this.howl;
+    const leaf = this.rustle * (0.3 + 0.7 * this.plants);
+    const gate = (40 * this.u * this.u) / this.rate;
+    if (frame === 0) {
+      this.howlGain = howl;
+      this.leafGain = leaf;
+      this.gateRate = gate;
+    }
+    this.howlStep = (alpha * (howl - this.howlGain)) / 128;
+    this.leafStep = (alpha * (leaf - this.leafGain)) / 128;
+    this.gateStep = (gate - this.gateRate) / 128;
     this.frequency +=
       (frame === 0 ? 1 : cutoffAlpha) * (120 + 700 * this.u - this.frequency);
     this.q = 0.7 + 1.3 * this.u;
-    this.band.configure("bandpass", this.rate, this.frequency, this.q);
+    if (frame === 0)
+      this.band.configure("bandpass", this.rate, this.frequency, this.q);
+    this.band.rampBandpass(this.rate, this.frequency, this.q, 128);
     if (frame >= this.nextWalk) {
       this.lowCenter = clamp(this.lowCenter + 2 * white(this.walk), 400, 800);
       this.highCenter = clamp(
@@ -165,19 +183,25 @@ export class WindBus {
       this.highHowl.configure("bandpass", this.rate, this.highCenter, 8);
       this.nextWalk = frame + this.rate * 0.04;
     }
-    this.gate.configure(40 * this.u * this.u, 0.045, 2);
-    const target = 0.22 * this.u;
-    if (frame === 0) this.gain = target;
-    this.gainStep = (target - this.gain) / 128;
+    // Let gusts open the wind band while bounding their level modulation.
+    const ceiling = this.speed * (0.46 + 0.26 * this.gustiness);
+    this.gainTarget = 0.22 * clamp(this.u, 0.4 * this.speed, ceiling);
+    if (frame === 0) this.gain = this.gainTarget;
   }
 
   next(): number {
-    this.gain += this.gainStep;
+    this.gain += this.gainAlpha * (this.gainTarget - this.gain);
+    this.howlGain += this.howlStep;
+    this.leafGain += this.leafStep;
+    this.gateRate += this.gateStep;
     const w = white(this.noise);
     const p = this.pink.next(w);
-    const body = this.air.next(this.band.nextBandpass(p));
+    const body = this.air.next(this.band.nextRampedBandpass(p));
     const howl = this.lowHowl.nextBandpass(p) + this.highHowl.nextBandpass(p);
-    const rustle = this.leaves.next(w) * this.gate.next();
+    const excitation = this.leaves.next(w) * this.gate.next(this.gateRate);
+    // Roll off the gated leaf noise toward Nyquist.
+    const rustle = 0.5 * (excitation + this.previousRustle);
+    this.previousRustle = excitation;
     return (
       this.gain *
       (body * (0.9 + 0.09 * body * body) +
