@@ -52,7 +52,7 @@ export function createCoal(init: FireComponentInit): FireComponent {
   const rumble = init.rng(0, 0);
   const candidates = new Candidates(init.rng(0, 1).uint32(), rate);
   const modes = Array.from({ length: 8 }, () => new Mode());
-  const stride = 8;
+  const stride = 32;
   const pole = (hz: number) =>
     1 - exp2((-2 * Math.PI * hz * stride) / (rate * LN2));
   const brownPole = pole(47),
@@ -90,29 +90,41 @@ export function createCoal(init: FireComponentInit): FireComponent {
       const { burn, fuel, fire } = d.p;
       const strength = fuel.coal * pow(d.I, 0.7);
       const level = strength * FIRE_COAL_TRIM;
-      const body = level * burn.roar * exp2(fire.size) * normalization;
+      const body = level * burn.roar * exp2(fire.size);
       if (d.frame !== lastBlock + BLOCK) {
         for (let j = 0; j < modes.length; j++) modes[j].remaining = 0;
         brown = low = dc = previous = 0;
       }
       lastBlock = d.frame;
-      // The rumble bandwidth permits eightfold decimation. Interpolate the pressure at audio rate.
+      // Interpolate the sub-120 Hz pressure at audio rate, including the slow gust envelope.
+      let pressure = previous,
+        brownState = brown,
+        lowState = low,
+        dcState = dc;
+      const out = bus.low.mid,
+        gain = gate.gain;
       for (let j = 0; j < BLOCK; j += stride) {
-        brown =
-          brown +
-          brownPole * (2 * rumble.uniform() - 1 - brown) +
+        brownState =
+          brownState +
+          brownPole * (2 * rumble.uniform() - 1 - brownState) +
           1e-20 -
           1e-20;
-        low = low + lowPass * (brown - low) + 1e-20 - 1e-20;
-        dc = dc + dcPole * (low - dc) + 1e-20 - 1e-20;
-        const pressure = low - dc;
-        const step = (pressure - previous) / stride;
+        lowState = lowState + lowPass * (brownState - lowState) + 1e-20 - 1e-20;
+        dcState = dcState + dcPole * (lowState - dcState) + 1e-20 - 1e-20;
+        const x = normalization * (lowState - dcState) * d.gust[j + stride - 1];
+        // Saturate large pressure excursions before interpolation, retaining the quiet rumble.
+        const next = (body * x) / Math.sqrt(1 + 0.45 * x * x);
+        const step = (next - pressure) / stride;
         for (let i = j; i < j + stride; i++) {
-          previous += step;
-          bus.low.mid[i] += body * previous * gate.gain[i] * d.gust[i];
+          pressure += step;
+          out[i] += pressure * gain[i];
         }
-        previous = pressure;
+        pressure = next;
       }
+      previous = pressure;
+      brown = brownState;
+      low = lowState;
+      dc = dcState;
       const end = d.frame + BLOCK;
       const accept = (2.8 * strength * burn.crackle) / MAX_RATE[2];
       let at = 0;
