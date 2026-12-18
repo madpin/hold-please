@@ -1,18 +1,30 @@
 // HTTP boundary for authenticated Alexa skill requests.
-import { canonicalSceneJSON, hashScene, type Scene } from "@hold-please/scene";
+import {
+  type AnyScene,
+  canonicalMixJSON,
+  canonicalSceneJSON,
+  hashMix,
+  hashScene,
+} from "@hold-please/scene";
 import type { Context } from "hono";
 import type { createSceneStore } from "../scenes";
 import { handleAlexa } from "./handler";
 import { createVerifier, Rejection, type VerificationDeps } from "./verify";
 export function alexaRoute(options: {
+  fire?: boolean;
   skillId: string;
   verification: VerificationDeps;
   scenes: ReturnType<typeof createSceneStore>;
   origin: URL;
   sign: (id: string, seed: string) => string;
-  generate?: (ip: string, query: string, signal: AbortSignal) => Promise<Scene>;
+  generate?: (
+    ip: string,
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<AnyScene>;
 }) {
   const { scenes, generate } = options;
+  const fire = options.fire === true;
   const verify = createVerifier(options.skillId, options.verification);
   return async (c: Context, ip: string) => {
     let input: Awaited<ReturnType<typeof verify>>;
@@ -40,13 +52,22 @@ export function alexaRoute(options: {
         await handleAlexa(input, {
           origin: options.origin,
           sign: options.sign,
+          fire,
           load: (id) => scenes.load(id),
           save: (scene) =>
-            scenes.save(
-              hashScene(scene),
-              scene.v,
-              canonicalSceneJSON(scene),
-              scene.name,
+            (scene.v === 1
+              ? scenes.save(
+                  hashScene(scene),
+                  scene.v,
+                  canonicalSceneJSON(scene),
+                  scene.name,
+                )
+              : scenes.save(
+                  hashMix(scene),
+                  2,
+                  canonicalMixJSON(scene),
+                  scene.name,
+                )
             )?.id ?? null,
           generate:
             generate && ((query, signal) => generate(ip, query, signal)),

@@ -1,8 +1,14 @@
 // Stateless skill requests and live playback controls.
-import { canonicalSceneJSON, PRESETS, type Scene } from "@hold-please/scene";
+import { type AnyScene, canonicalSceneJSON, PRESETS } from "@hold-please/scene";
 import { parseToken } from "./playback";
 import type { Envelope } from "./verify";
-import { names } from "./vocabulary";
+import {
+  fireKeys,
+  fireNames,
+  fireScenes,
+  fireSlotId,
+  names,
+} from "./vocabulary";
 
 const english = {
   welcome: "Welcome to Hold Please. Here’s drizzle on leaves.",
@@ -12,6 +18,10 @@ const english = {
   unsupported: "This control is unavailable for live rain.",
   unavailable: "Custom scenes are unavailable. Try a preset.",
   slow: "That took too long. Try a preset.",
+};
+const fireHelp = {
+  en: "Try saying play thunderstorm, tin roof, forest, or a fireplace.",
+  pt: "Experimente dizer toque trovoada, telhado, floresta ou lareira.",
 };
 const portuguese: typeof english = {
   welcome: "Boas-vindas ao Hold Please. Ouça a garoa nas folhas.",
@@ -26,10 +36,12 @@ const portuguese: typeof english = {
 type Deps = {
   origin: URL;
   sign: (id: string, seed: string) => string;
-  save: (scene: Scene) => string | null;
+  save: (scene: AnyScene) => string | null;
   load: (id: string) => string | null;
-  generate?: (query: string, signal: AbortSignal) => Promise<Scene>;
+  generate?: (query: string, signal: AbortSignal) => Promise<AnyScene>;
   timeoutMs?: number;
+  // Offers the fire and mix presets; their streams are served from v2 scenes.
+  fire?: boolean;
 };
 const plain = (text: string) => ({ type: "PlainText", text });
 const response = (body: Record<string, unknown> = {}) => ({
@@ -52,7 +64,11 @@ const transient = new Set([
 ]);
 export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
   const { type, intent } = request;
-  const words = request.locale === "pt-BR" ? portuguese : english;
+  const portugueseLocale = request.locale === "pt-BR";
+  const base = portugueseLocale ? portuguese : english;
+  const words = deps.fire
+    ? { ...base, help: fireHelp[portugueseLocale ? "pt" : "en"] }
+    : base;
   const prompt = (text: string) =>
     response({
       outputSpeech: plain(text),
@@ -98,7 +114,7 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
       ...(speech ? { outputSpeech: plain(speech) } : {}),
     });
   }
-  function start(scene: Scene, speech?: string) {
+  function start(scene: AnyScene, speech?: string) {
     return play(deps.save(scene), scene.seed, 0, 0, undefined, speech);
   }
   function resume(retry = 0, previous?: string) {
@@ -154,7 +170,21 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
         keys.find((k) =>
           [k, ...names[k], PRESETS[k].name].some((s) => normalize(s) === value),
         );
-      return key ? start(PRESETS[key]) : prompt(words.help);
+      if (key) return start(PRESETS[key]);
+      if (!deps.fire) return prompt(words.help);
+      const resolved = slot?.resolutions?.resolutionsPerAuthority.find(
+        (r) =>
+          r.status.code === "ER_SUCCESS_MATCH" &&
+          fireKeys.some((k) => fireSlotId(k) === r.values?.[0]?.value.id),
+      )?.values?.[0]?.value.id;
+      const fire =
+        fireKeys.find((k) => fireSlotId(k) === resolved) ??
+        fireKeys.find((k) =>
+          [fireSlotId(k), ...fireNames[k].en, ...fireNames[k].pt].some(
+            (s) => normalize(s) === value,
+          ),
+        );
+      return fire ? start(fireScenes[fire]) : prompt(words.help);
     }
     case "DescribeSceneIntent": {
       if (!deps.generate) return prompt(words.unavailable);
@@ -170,6 +200,8 @@ export async function handleAlexa({ request, context }: Envelope, deps: Deps) {
             }),
           ),
         ]);
+        // A mix is only playable once the fireplace is on.
+        if (scene.v !== 1 && !deps.fire) return prompt(words.slow);
         return start(scene);
       } catch {
         return prompt(words.slow);

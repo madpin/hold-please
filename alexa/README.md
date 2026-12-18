@@ -22,6 +22,18 @@ cd alexa
 ask deploy --target skill-metadata --profile default
 ```
 
+## Fireplace vocabulary (release step)
+
+The interaction models already carry 22 extra `PRESET` slot values (17 fire presets and 5 mix presets, id = preset id with `/` replaced by `-`, e.g. `fire-wood-hearth`). They are generated from `apps/server/src/alexa/vocabulary.ts`: run `bun apps/server/src/alexa/interaction-model.ts`, then `bun run format`. A test fails when the committed files differ from the generator. No intents, samples or rain values change, so the new phrases ("play a fireplace", "play wood stove with rain", "play cozy campfire", "play gas fire", "play crackling log fire") reuse the existing `PlaySceneIntent` samples.
+
+The skill is not republished by the code release. At release (F26b), after the stream route serves v2 scenes (F10) and the server runs with `ALEXA_ENABLED=1`:
+
+1. Set `FIRE_ENABLED=1` and redeploy. The server now resolves the fire slot values; until the models are republished, nobody can say them, and rain behaves as before.
+2. Republish the three models, one locale at a time (en-US, en-GB, pt-BR): paste the file into **Interaction Model → JSON Editor**, save, **Build Model**, or run `ask deploy --target skill-metadata`. Only the `PRESET` slot type changes.
+3. Test in the simulator: “open hold please”, then “play a fireplace”; the response must carry a stream directive.
+
+Republishing first is also safe: with `FIRE_ENABLED=0` a fire phrase gets the usual help prompt. With the flag on and F10 absent a fire stream URL would answer 404, so never enable the flag without F10. Launch, resume and next/previous still use rain presets; resuming a fire stream replays it from its token.
+
 ## Playback and certification
 
 - AudioPlayer requires **Pause and Resume**. Required general custom-skill controls include **Stop, Cancel, Help and NavigateHome**. The models include Fallback and the recommended Next, Previous, StartOver, Repeat, LoopOn/Off and ShuffleOn/Off. Loop and shuffle explain the live-stream limitation. Certification exercises voice and hardware pause/resume, supported controls, graceful handling of other controls and audible volume. [Long-form audio](https://developer.amazon.com/en-US/docs/alexa/custom-skills/use-long-form-audio.html) · [Built-in intents](https://developer.amazon.com/en-US/docs/alexa/interaction-model-design/tips-for-using-built-in-intents-for-your-skill.html) · [Functional tests](https://developer.amazon.com/en-US/docs/alexa/custom-skills/functional-testing-for-a-custom-skill.html#audio-playback)

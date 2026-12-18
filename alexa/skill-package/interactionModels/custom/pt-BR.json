@@ -135,6 +135,160 @@
                 "value": "chuva de verão na varanda",
                 "synonyms": ["varanda"]
               }
+            },
+            {
+              "id": "fire-wood-hearth",
+              "name": {
+                "value": "lareira a lenha",
+                "synonyms": ["lareira", "fogo de lareira", "fogo crepitante"]
+              }
+            },
+            {
+              "id": "fire-wood-stove",
+              "name": {
+                "value": "fogão a lenha",
+                "synonyms": ["salamandra", "fogão de ferro"]
+              }
+            },
+            {
+              "id": "fire-stove-open",
+              "name": {
+                "value": "fogão a lenha aberto",
+                "synonyms": ["salamandra aberta"]
+              }
+            },
+            {
+              "id": "fire-gas-log",
+              "name": {
+                "value": "lareira a gás",
+                "synonyms": ["fogo a gás"]
+              }
+            },
+            {
+              "id": "fire-coal-grate",
+              "name": {
+                "value": "fogo de carvão",
+                "synonyms": ["carvão"]
+              }
+            },
+            {
+              "id": "fire-electric-flame",
+              "name": {
+                "value": "lareira elétrica",
+                "synonyms": ["chama elétrica"]
+              }
+            },
+            {
+              "id": "fire-campfire",
+              "name": {
+                "value": "fogueira",
+                "synonyms": ["fogueira aconchegante", "fogo de acampamento"]
+              }
+            },
+            {
+              "id": "fire-bonfire",
+              "name": {
+                "value": "fogueira grande",
+                "synonyms": ["fogueirão"]
+              }
+            },
+            {
+              "id": "fire-fire-pit",
+              "name": {
+                "value": "braseiro",
+                "synonyms": ["fogo no quintal"]
+              }
+            },
+            {
+              "id": "fire-chiminea",
+              "name": {
+                "value": "chiminé",
+                "synonyms": ["lareira de jardim"]
+              }
+            },
+            {
+              "id": "fire-candle",
+              "name": {
+                "value": "vela",
+                "synonyms": ["chama de vela"]
+              }
+            },
+            {
+              "id": "fire-torch",
+              "name": {
+                "value": "tocha",
+                "synonyms": ["tocha acesa"]
+              }
+            },
+            {
+              "id": "fire-forge",
+              "name": {
+                "value": "forja",
+                "synonyms": ["forja de ferreiro"]
+              }
+            },
+            {
+              "id": "fire-sauna-stove",
+              "name": {
+                "value": "fogão de sauna",
+                "synonyms": ["sauna"]
+              }
+            },
+            {
+              "id": "fire-leaf-pile",
+              "name": {
+                "value": "folhas queimando",
+                "synonyms": ["fogo de folhas"]
+              }
+            },
+            {
+              "id": "fire-embers",
+              "name": {
+                "value": "últimas brasas",
+                "synonyms": ["brasas"]
+              }
+            },
+            {
+              "id": "fire-yule-log",
+              "name": {
+                "value": "tronco de natal",
+                "synonyms": ["lareira de natal"]
+              }
+            },
+            {
+              "id": "mix-hearth-rain",
+              "name": {
+                "value": "lareira e chuva",
+                "synonyms": ["lareira com chuva", "fogo e chuva"]
+              }
+            },
+            {
+              "id": "mix-cabin-storm",
+              "name": {
+                "value": "fogão a lenha com chuva",
+                "synonyms": ["cabana na tempestade", "salamandra com chuva"]
+              }
+            },
+            {
+              "id": "mix-hall-thunder",
+              "name": {
+                "value": "salão de pedra com trovoada",
+                "synonyms": ["fogo e trovão"]
+              }
+            },
+            {
+              "id": "mix-campfire-drizzle",
+              "name": {
+                "value": "fogueira na garoa",
+                "synonyms": ["fogueira com chuva"]
+              }
+            },
+            {
+              "id": "mix-sleepy-embers",
+              "name": {
+                "value": "brasas sonolentas",
+                "synonyms": ["brasas e chuva"]
+              }
             }
           ]
         }
