@@ -7,6 +7,30 @@ function durationFrames(seconds: number, rate: number) {
   return Math.round(Math.max(0, Math.min(600, seconds)) * rate);
 }
 
+function mixWhistle(
+  jet: Float32Array,
+  roar: Float32Array,
+  jetAt: number,
+  roarAt: number,
+  mid: Float64Array,
+  side: Float64Array,
+  from: number,
+  to: number,
+  gain: number,
+) {
+  while (from < to) {
+    const end =
+      from + Math.min(to - from, jet.length - jetAt, roar.length - roarAt);
+    for (; from < end; from++) {
+      const value = (jet[jetAt++] + roar[roarAt++]) * gain;
+      mid[from] += value;
+      side[from] += 0.22 * value;
+    }
+    if (jetAt === jet.length) jetAt = 0;
+    if (roarAt === roar.length) roarAt = 0;
+  }
+}
+
 export class Kettle {
   end = 0;
   private begin = 0;
@@ -167,11 +191,17 @@ export class Kettle {
       frame + to <= this.cool &&
       (frame + from - this.whistle) * this.whistleSlope >= 1
     ) {
-      for (let i = from; i < to; i++) {
-        const value = (jet[(i + j) & mask] + roar[(i + r) & mask]) * gain;
-        mid[i] += value;
-        side[i] += 0.22 * value;
-      }
+      mixWhistle(
+        jet,
+        roar,
+        (from + j) & mask,
+        (from + r) & mask,
+        mid,
+        side,
+        from,
+        to,
+        gain,
+      );
     } else {
       for (let i = from; i < to; i++) {
         const value = this.sample(frame + i) * gain;
