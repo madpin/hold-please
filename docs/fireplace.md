@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Status | Design for the build agents. Not reviewed by the owner before building (decision of 2026-12-19). |
+| Status | Design and as-built record. Not reviewed by the owner before building (decision of 2026-12-19). |
 | Extends | [design.md](design.md) (the rain design). Section numbers like "design §5.3" refer to it. |
-| Repo state | master at 7cf0ef3, v1.0.0 in production |
+| Repo state | main at fc8b8f0 and later. Version 1.1.0; the fire layer ships behind `FIRE_ENABLED` (default `0`) |
 | Flag | `FIRE_ENABLED` (server env, default `0`) |
-| Estimates | Numbers marked **[E]** are engineering estimates from the audio and visual research, not measurements. Calibration jobs replace them (section 8). |
+| Calibration | Values in the tables are the shipped values, set by measurement with `tools/fire-metrics.ts` and `tools/fire-bench.ts`. They were not set by listening and no field recordings were used (section 11). |
 
 ## 1. Summary
 
@@ -23,7 +23,7 @@ hold-please gets a second scene: a procedural fireplace. It is generated, not sa
 - A fire engine that is deterministic and block-size invariant, costs at most one rain engine per stream (rain + fire at most two), and gates off every component the current fire type does not use.
 - A director for fire that is a pure function of (slice, time), so a listener can join a long stream mid-run, and a chunk format that does not touch rain chunks or `DIRECTOR_VERSION`.
 - A renderer that treats the room as the subject: the fire is the light, and most of the picture is what it lights. Hero type first (wood open hearth with a rain window), then the other types as variations, each gated by a vision critic at 8/10.
-- Everything merges behind `FIRE_ENABLED`; the last job (v1.1.0) turns it on.
+- Everything is behind `FIRE_ENABLED` (default `0`). Release 1.1.0 ships with the flag off; enabling it is a server setting.
 
 ### 1.2 Non-goals
 
@@ -322,7 +322,7 @@ A housing sets the acoustic enclosure, the metal coupling, the cavity colour and
 
 ### 3.3 Wood species
 
-Multipliers applied to the wood fraction of the crackle model (4.4). **[E]** starting values, calibrated in F8b.
+Multipliers applied to the wood fraction of the crackle model (4.4). The values are in `packages/engine/src/fire/species.ts`.
 
 | Species | rate × | tail τ shift | pop centre (kHz) | cluster p | other |
 |---|---|---|---|---|---|
@@ -335,7 +335,7 @@ Multipliers applied to the wood fraction of the crackle model (4.4). **[E]** sta
 
 ### 3.4 Presets
 
-Fire presets set the axes, the housing and the room. `FIRE_PRESETS` ids are frozen by F0a (values start from the research table and are tuned in F8b). Only the parameters that differ from the defaults are listed; `seed` is a fixed number per preset (101 upward).
+Fire presets set the axes, the housing and the room. `FIRE_PRESETS` ids are frozen by F0a (values in `packages/scene/src/fire/presets.ts`). Only the parameters that differ from the defaults are listed; `seed` is a fixed number per preset (101 upward).
 
 | Preset id | Name | Housing | Fuel | Key values |
 |---|---|---|---|---|
@@ -483,26 +483,26 @@ Why mid/side and not L/R: the existing master works on mid/side, and a fire is m
 
 ### 4.3 Components
 
-Each component is gated by a `Gate` with a smooth 50 ms ramp on/off. When a gate is closed the component is not computed. All filter state is scalar fields and `Float64Array`/`Float32Array` tables allocated at construction (the engine's mix buffers are `Float64Array`; fire output buffers match them; no `Math.fround` is needed because cross-engine bit equality is not a goal, risk 11); nothing allocates in `render`. Denormals are flushed by adding and subtracting 1e-20 in recursive filters and by clamping envelopes to 0 below 1e-12. Cost figures are flops per sample per channel **[E]**.
+Each component is gated by a `Gate` with a smooth 50 ms ramp on/off. When a gate is closed the component is not computed. All filter state is scalar fields and `Float64Array`/`Float32Array` tables allocated at construction (the engine's mix buffers are `Float64Array`; fire output buffers match them; no `Math.fround` is needed because cross-engine bit equality is not a goal, risk 11); nothing allocates in `render`. Denormals are flushed by adding and subtracting 1e-20 in recursive filters and by clamping envelopes to 0 below 1e-12. Measured CPU cost per preset is in 4.9.
 
-| Component (file) | Model | Active when | Cost |
-|---|---|---|---|
-| **Roar** (`bed.ts`) | White noise → three one-pole low-passes near 40, 250, 1600 Hz, weighted so the sum falls about 7.5 dB/oct from 40 Hz to 4 kHz (α ≈ 2.5, Chadwick & James) → `× gust(t)` → HP 25 Hz. Level `∝ I^0.7` compressed to +6 dB over `size`; corner moves down with size; `burn.roar` scales; the wood fraction and `fuel.moisture` (−4 dB at 1) shape it. Low band (< 250 Hz) is excluded from the distance low-pass | `burn.roar > 0` | 15–20 |
-| **Gust** | LP noise 0.3–3 Hz (`flickerHz = 1.5/√D` ±15 %) with depth `burn.flicker` 0.15–0.6, plus slow draft drift (gain depth 0.32 → 0.045, at most −0.40/+0.38 dB) | always | 3 |
-| **Lapping** (`bed.ts`) | LP-noise → 2nd-order resonator (centre 25–60 Hz lower for larger fires, Q 3–8) → drive 10–100× → `tanh` → HP 25 Hz, envelope correlated with the gust LFO; level −20..−8 dB re roar. The clip gives 60–200 Hz harmonics so a laptop speaker has body | `burn.roar > 0`, `burn.flicker > 0` | 25 |
-| **Hiss** (`bed.ts`) | HP 3 kHz noise × (LP noise < 1 Hz)², plus moisture hiss: 3–9 kHz bursts 20–300 ms, level `∝ moisture · I` | `burn.hiss > 0` or `moisture > 0.1` | 15 |
-| **Crackle** (`crackle.ts`, `voices.ts`) | See 4.4 | wood fraction > 0.02 | 5–15 |
-| **Gas** (`gas.ts`) | 2–8 kHz band-passed noise with 5–30 Hz AM (depth 5–20 %), plus a 100–400 Hz combustion roar from the roar band; ignition whoosh (noise swell 0.1–0.4 s with BP sweep 100 → 1200 Hz, plus a 40–80 Hz "fump" 150 ms) when the fire lights or `fuel.gas` rises through 0.5 | `fuel.gas > 0.02` | 20 |
-| **Coal** (`coal.ts`) | LP brown noise < 120 Hz rumble, 0.3–3 events/s: glassy ticks (modal pings, Q 50–200, 3–8 kHz, decay 10–60 ms) and clinks (2–3 inharmonic partials 1.5–4 kHz) | `fuel.coal > 0.02` | 8 |
-| **Electric** (`electric.ts`) | Fan: motor hum at 100 Hz (2× 50 Hz mains; a preset may pick 120 Hz) with partials 2–6 at −6 dB each from recursive oscillators, blade pass `blades × rev/s` (5 × 25 = 125 Hz, ±1–3 % wobble), broadband air 500–1500 Hz and 3–5 kHz; thermostat relay click (1–2 ms, 2–5 kHz) in rare events; **fake crackle**: 1–4 events/s, narrow amplitude range (6 dB), no clusters, quantised timing | `fuel.electric > 0.02` | 45 |
-| **Stove body** (`stove.ts`) | Modal bank of 8 inharmonic modes (80–1200 Hz, decay 0.3–1.5 s) excited by crackle, thumps and thermal ticks; door blend (3.1); intake whoosh (band-passed noise 150–600 Hz ∝ `flue.draft`, `stove.air`) | housing metal > 0 and ringing | 0–40 |
-| **Thermal ticks** (`stove.ts`) | Poisson (thinned) with rate `∝ |dT/dt|` of the director's heat curve (0.05–1/s), power-law amplitude, impulses into the modal bank; **continue after the fire dies**, and in `embers` | metal housing | ~0 |
-| **Flue** (`flue.ts`) | 2–3 band-pass resonators at `f_n = (2n−1)·c/(4L)` (`c ≈ 520 m/s`, L = `flue.length`), Q 15–60, driven by gust-modulated LP noise; the moan's gain glides at 0.1–0.5 Hz and follows the wind voice's gust envelope. Chiminea adds a firebox hollow resonance 60–150 Hz. Draft pulsation LFO 0.3–2 Hz modulates the roar air supply | `flue.moan > 0` and `wind.speed > 0`; housing has a flue | 35 |
-| **Housing** (`housing.ts`) | Enclosure `e`: a low-pass blend (closed stove 1.5–3 kHz) on events and hiss, body-mode boost, `metal` coupling gain | always | 6 |
-| **Distance** (`distance.ts`) | 4.5 | always | 18 |
-| **Foley** (`foley/*.ts`) | 4.6 | per toggle | 0–50 |
+| Component (file) | Model | Active when |
+|---|---|---|
+| **Roar** (`bed.ts`) | White noise → three one-pole low-passes near 40, 250, 1600 Hz, weighted so the sum falls about 7.5 dB/oct from 40 Hz to 4 kHz (α ≈ 2.5, Chadwick & James) → `× gust(t)` → HP 25 Hz. Level `∝ I^0.7` compressed to +6 dB over `size`; corner moves down with size; `burn.roar` scales; the wood fraction and `fuel.moisture` (−4 dB at 1) shape it. Low band (< 250 Hz) is excluded from the distance low-pass | `burn.roar > 0` |
+| **Gust** | LP noise 0.3–3 Hz (`flickerHz = 1.5/√D` ±15 %) with depth `burn.flicker` 0.15–0.6, plus slow draft drift (gain depth 0.32 → 0.045, at most −0.40/+0.38 dB) | always |
+| **Lapping** (`bed.ts`) | LP-noise → 2nd-order resonator (centre 25–60 Hz lower for larger fires, Q 3–8) → drive 10–100× → `tanh` → HP 25 Hz, envelope correlated with the gust LFO; level −20..−8 dB re roar. The clip gives 60–200 Hz harmonics so a laptop speaker has body | `burn.roar > 0`, `burn.flicker > 0` |
+| **Hiss** (`bed.ts`) | HP 3 kHz noise × (LP noise < 1 Hz)², plus moisture hiss: 3–9 kHz bursts 20–300 ms, level `∝ moisture · I` | `burn.hiss > 0` or `moisture > 0.1` |
+| **Crackle** (`crackle.ts`, `voices.ts`) | See 4.4 | wood fraction > 0.02 |
+| **Gas** (`gas.ts`) | 2–8 kHz band-passed noise with 5–30 Hz AM (depth 5–20 %), plus a 100–400 Hz combustion roar from the roar band; ignition whoosh (noise swell 0.1–0.4 s with BP sweep 100 → 1200 Hz, plus a 40–80 Hz "fump" 150 ms) when the fire lights or `fuel.gas` rises through 0.5 | `fuel.gas > 0.02` |
+| **Coal** (`coal.ts`) | LP brown noise < 120 Hz rumble, 0.3–3 events/s: glassy ticks (modal pings, Q 50–200, 3–8 kHz, decay 10–60 ms) and clinks (2–3 inharmonic partials 1.5–4 kHz) | `fuel.coal > 0.02` |
+| **Electric** (`electric.ts`) | Fan: motor hum at 100 Hz (2× 50 Hz mains; a preset may pick 120 Hz) with partials 2–6 at −6 dB each from recursive oscillators, blade pass `blades × rev/s` (5 × 25 = 125 Hz, ±1–3 % wobble), broadband air 500–1500 Hz and 3–5 kHz; thermostat relay click (1–2 ms, 2–5 kHz) in rare events; **fake crackle**: 1–4 events/s, narrow amplitude range (6 dB), no clusters, quantised timing | `fuel.electric > 0.02` |
+| **Stove body** (`stove.ts`) | Modal bank of 8 inharmonic modes (80–1200 Hz, decay 0.3–1.5 s) excited by crackle, thumps and thermal ticks; door blend (3.1); intake whoosh (band-passed noise 150–600 Hz ∝ `flue.draft`, `stove.air`) | housing metal > 0 and ringing |
+| **Thermal ticks** (`stove.ts`) | Poisson (thinned) with rate `∝ |dT/dt|` of the director's heat curve (0.05–1/s), power-law amplitude, impulses into the modal bank; **continue after the fire dies**, and in `embers` | metal housing |
+| **Flue** (`flue.ts`) | 2–3 band-pass resonators at `f_n = (2n−1)·c/(4L)` (`c ≈ 520 m/s`, L = `flue.length`), Q 15–60, driven by gust-modulated LP noise; the moan's gain glides at 0.1–0.5 Hz and follows the wind voice's gust envelope. Chiminea adds a firebox hollow resonance 60–150 Hz. Draft pulsation LFO 0.3–2 Hz modulates the roar air supply | `flue.moan > 0` and `wind.speed > 0`; housing has a flue |
+| **Housing** (`housing.ts`) | Enclosure `e`: a low-pass blend (closed stove 1.5–3 kHz) on events and hiss, body-mode boost, `metal` coupling gain | always |
+| **Distance** (`distance.ts`) | 4.5 | always |
+| **Foley** (`foley/*.ts`) | 4.6 | per toggle |
 
-Typical total with a wood hearth and no foley: about 150–200 flops/sample **[E]**, which the budget below turns into a measured ratio.
+Typical total with a wood hearth and no foley: measured as 0.79 to 0.85 `rainUnit` for the whole fire layer (section 4.9).
 
 ### 4.4 Crackle: the signature
 
@@ -525,7 +525,7 @@ The crackle is the part that decides whether the fire sounds fake. Rules in the 
 6. **Stereo.** Per-event pan from `u_pan`, spread `burn.width · (0.3 + 0.7·size)`; only events above −30 dB re the largest pan wide (the rest stay near the centre, to avoid the "ping-pong" feel); ITD ≤ 0.3 ms on pops only (q2).
 7. **Spectrum guard.** Tick energy stays below 16 kHz so MP3 at 128 kbps does not smear it (checked after encode, section 8).
 
-Rates at intensity 1 **[E]**, audible events per second (these are the calibration targets for `λ_T(t)` ceilings, not constants in code): kindling 40–100 tiny; dry hardwood steady 8–25 ticks plus 0.3–2 big pops; wet wood 2–8 ticks, 0.1–0.8 steam pops, sizzle; embers 0.3–3; gas ≈ 0; coal 0.3–3.
+Target rates at intensity 1, audible events per second (harness bounds for the `λ_T(t)` ceilings, not constants in code; dry oak at intensity 1 measures 10.07 ticks and 0.69 pops/s, and the 60 s default renders do not all deliver 8–25 ticks/s): kindling 40–100 tiny; dry hardwood steady 8–25 ticks plus 0.3–2 big pops; wet wood 2–8 ticks, 0.1–0.8 steam pops, sizzle; embers 0.3–3; gas ≈ 0; coal 0.3–3.
 
 ### 4.5 Distance and room
 
@@ -629,9 +629,9 @@ All foley comes from the director events (section 5.4) plus a few continuous voi
 | Rain + fire | ≤ **2.0** `rainUnit` |
 | Gating | a component whose gate is closed costs < 1 % of its open cost (measured) |
 | CI assertion | ratio ≤ 1.25 (noise margin) in a `bun test` run over a 20 s render; the PR evidence reports the stricter 1.0 number from three runs |
-| Inventory | per-component ns/sample in `tools/fire-bench.ts`, built in F1, extended by each audio job |
-| Component caps (in `rainUnit`, worst case of the component alone) | shell, distance and housing (F1) 0.05; bed, gust and noise (F3) 0.30; crackle and voices (F4) 0.20; gas, coal, electric, candle (F5) 0.15 (the three fuels blended at once count together); stove, modal and flue (F6) 0.20; foley, all on (F7) 0.10. The caps sum to 1.0; F8a measures the total for every preset and for an everything-on scene |
-| Measured overruns | The everything-on stress scene (all fuels, all foley, every parameter at maximum; not a preset) measures about 1.05 against 1.0, and mix/cabin-storm about 2.0 against 2.0 (within ±10 % machine noise). The audio quality tiers (4.10) and the capacity accounting in `MAX_RENDER_UNITS` cover them |
+| Inventory | per-component ns/sample in `tools/fire-bench.ts` |
+| Component caps (in `rainUnit`, worst case of the component alone) | shell, distance and housing (F1) 0.05; bed, gust and noise (F3) 0.30; crackle and voices (F4) 0.20; gas, coal, electric, candle (F5) 0.15 (the three fuels blended at once count together); stove, modal and flue (F6) 0.20; foley, all on (F7) 0.10. The caps sum to 1.0; `tools/fire-bench.ts` measures the total for every preset and for an everything-on scene |
+| Measured | 1 `rainUnit` = 11.38 ms of CPU per rendered second on an Apple M3 Max. Fire alone measures 0.79 to 0.85 `rainUnit` over the presets, rain + fire 1.50 (`tools/fire-bench.ts`, 3-run medians; caps 1.0 and 2.0). The everything-on stress scene (all fuels, all foley, every parameter at maximum; not a preset) measures about 1.05 against 1.0, and mix/cabin-storm about 2.0 against 2.0 (within ±10 % machine noise). The audio quality tiers (4.10) and the capacity accounting in `MAX_RENDER_UNITS` (12 recommended at 1 CPU and 256 MiB, `docs/load-fire.md`) cover them |
 
 ### 4.10 Quality tiers
 
@@ -761,7 +761,7 @@ All events are generated per 60 s bin from `hash(seed, 0x60 + type, bin, i)` and
 
 `FIRE_ENABLED` is read by `parseConfig` (`apps/server/src/config.ts`, default `0`; like `ALEXA_ENABLED` and `STREAM_OPUS` it accepts only `0` or `1` and throws on anything else; `parseConfig` always returns `fire: boolean` and `maxRenderUnits: number`). A new route exposes the capabilities to the client: **`GET /api/config` → `{ fire: boolean, layers: ["rain"] | ["rain","fire"], sceneVersions: [1] | [1,2] }`**, `Cache-Control: no-store`, no CSRF requirement (GET). There is no config route today (the client learns from `/api/llm/status` and probes), so this is new. The client fetches it once on start (and falls back to `fire: false` on any failure). The flag also gates: v2 scenes with a fire layer in `POST /api/scenes` (400 `feature_disabled`), `GET /api/presets` (fire and mix presets are omitted), the stream route for a fire scene (404 `not_found`, as an unknown id), `/api/nl` fire output (the schema omits the fire layer), and the Alexa fire preset names (not served).
 
-`/healthz` also reports `{ fire: boolean }` (`version` stays 1.0.0 until F26a).
+`/healthz` also reports `{ fire: boolean }` (`version` is read from `apps/server/package.json`: 1.1.0).
 
 ### 6.2 Routes
 
@@ -906,6 +906,8 @@ With both layers, the room has a **window** in its back wall. The window region 
 
 The tier 2 GPU target is about 16 ms. Fire auto quality starts at tier 1 for viewports up to 600 CSS px wide and tier 2 otherwise. After warmup, three consecutive one-second windows above 25 ms p95 reduce internal resolution, then particle count, shadow and light passes, haze and streaks, flame detail, and finally frame rate (30 fps). Sustained overload at the cap selects tier 0. Automatic quality only steps down. Hidden and offscreen stages stop drawing and cancel their animation callback. `highp` for the noise phase and time (the clock is passed unwrapped from a double, with float32 resolution below 8 ms through 24 h), `mediump` only for particles. Compile shaders asynchronously (`KHR_parallel_shader_compile` where present) and only the variant that is selected. No `readPixels`.
 
+Measured (Apple M3 Max, headless Chromium, ANGLE Metal): tier 1 p95 is 16.7 to 16.8 ms in all 30 cases (15 presets × 2 viewports). A hidden tab runs 0 RAF callbacks and 0 GL draws in 10 s. Phones were not measured (section 11).
+
 ### 7.7 Audio events to picture
 
 The engine's `FireEngineEvent`s (4.11) carry the sample `frame`. `audio/timing.ts` `frameTime(origin, frame, rate)` converts it; visuals play the response when the render clock reaches that time. Per-event randomness (position, direction, count) comes from a hash of the frame (the `bead` approach), so the same audio makes the same picture. Light pulses merge through `Flashes.add`.
@@ -965,7 +967,7 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Visual | fixed-seed screenshot set; vision-critic gates; flash luminance series; reduced-motion shots | `tools/fire-shots.ts` |
 | Load | layered stream test: `tools/load-test.ts` extended with mixes (fire-only, rain+fire); production only with `--i-know-this-hits-production` | F25 |
 
-**Measurable audio checks** (the research's table; every threshold is **[E]** until F8b calibrates them, against 3–5 field recordings used only for measurement if the owner supplies them). Render ≥ 60 s at 48 kHz and analyse before and after MP3 encode.
+**Measurable audio checks** (the research's table; the thresholds are the harness bounds in `tools/fire-metrics.ts`; no field recordings were used). Render ≥ 60 s at 48 kHz and analyse before and after MP3 encode.
 
 | Check | How | Expected |
 |---|---|---|
@@ -984,15 +986,15 @@ After **three** rounds without reaching the gate the job ships its best result, 
 | Stove | door closed vs open | energy above 2 kHz down ≥ 6 dB, body resonances at 80–1200 Hz present |
 | Sanity | DC, NaN, silence | \|DC\| < 1e-3, no NaN/Inf, no digital silence > 0.5 s |
 
-Calibration of the [E] estimates uses paired renders. On the wood hearth, holding the gust gain at unity reduced the 40 s frozen-director loudness range from 5.87 to 1.51 LU. Reducing the slow drift retains the puff depth used by the ≥3 dB lapping check. The repetition score requires a 5 s overlap because a peak near 58 s in a 60 s clip compares only its first and last 2 s. A 60 s clip now grades through 55 s. The peak limit remains 0.3.
+Loudness stability: on the wood hearth, the 40 s frozen-director loudness range is 1.51 LU with the gust gain at unity and a slow-drift depth of 0.045; puff depth stays 0.15 to 0.60 so the lapping check (≥ 3 dB) holds. The repetition score uses a 5 s overlap, so a 60 s clip grades through 55 s. The peak limit is 0.3.
 
-Crackle calibration **[E]** narrowed primary amplitudes from 44 to 36 dB and raised the tick, pop and sizzle trim from 0.12 to 2.4. The roar's upper branch gain went from 1 to 0.19 and its overall trim from 0.15 to 0.18. On the 60 s wood hearth, the muted ≥1.5 kHz median fell from −34.5 to −44.4 dBFS and the median isolated crackle rose from −27.7 to +15.9 dB relative to that bed. The isolated event-bus peak guard changed from −12 to +7.04 dBFS, 5 dB below the fire mixer's ±4 bound. The measured peak was +7.00 dBFS. Compressing the individual voices reduced the full-mix hearth amplitude span to 1.05 decades against the 1.5-decade target.
+Crackle levels: primary event amplitudes span 36 dB (`eventAmplitude`); `FIRE_EVENT_TRIM` is 2.4 and `FIRE_THUMP_TRIM` 0.12; the roar upper branch gain is 0.19 and `FIRE_BED_TRIM` 0.18. On the 60 s wood hearth the muted ≥ 1.5 kHz median is −44.4 dBFS and the median isolated crackle sits +15.9 dB above that bed. The isolated event-bus guard is +7.04 dBFS, 5 dB below the fire mixer's ±4 bound (measured peak +7.00 dBFS). Compressing individual voices would reduce the full-mix hearth amplitude span to 1.05 decades against the 1.5-decade target, so voices are linear.
 
-Stove ring trim went from 0.84 to 0.68 to restore the −18..−12 dB body-to-bed target (−10.49 → −12.32 dB). Yule-log layer gain went from 0 to +0.15 dB to bring its 20 s smoke median to −21.87 LUFS. Torch roar went from 0.8 to 1 and layer gain from 0 to −2.5 dB, taking the tended 4× bandlimited peak from −0.60 to −1.39 dBFS.
+`FIRE_STOVE_TRIM` is 0.68 (seeded body-to-bed ratio −12.32 dB against the −18..−12 dB target). Yule-log layer gain is +0.15 dB (20 s smoke median −21.87 LUFS). Torch roar is 1 and its layer gain −2.5 dB (tended 4× bandlimited peak −1.39 dBFS).
 
 The wood count reference changed from all scheduled onsets to audible scheduled onsets. The latter must exceed the crackle-muted render’s local median by 12 dB in the ≥1.5 kHz full-minus-muted carrier within 10 ms of the onset or before the next onset. The full-mix detector retains peaks where crackle contributes more than the muted carrier at the peak sample. This excludes background transients such as the campfire’s 1,077 muted detections in 60 s. The tolerance stays at ±25%, with at least one audible onset required. The raw full-mix count against all scheduled onsets remains in the report.
 
-If MP3 smears crackle at 128 kbps, F10 raises the fire-bearing stream to 160 kbps (a measured change, recorded).
+Fire streams stay at 128 kbps MP3; 160 kbps was not measured.
 
 **Evidence conventions** (playbook): WAV excerpts, spectrograms and metric tables in `/project-out/hold-please-audio/<job>/`; screenshots, contact sheets and score tables in `/project-out/hold-please-shots/<job>/`. Every audio job's PR ends with a listening gate: "Listening gate (async, does not block merge): <what to listen to and what to listen for>". The owner's listening is asynchronous and never stops the build.
 
@@ -1083,9 +1085,9 @@ Split points if a job overruns (two fix rounds used): F19 into hearth compositio
 
 | Job | Deliverables | Depends on | Acceptance criteria | Owned files |
 |---|---|---|---|---|
-| **F0a** Scene v2 and fire schema | `MixSchema`, `liftV1`/`lowerToV1`, `composeMix`/`splitMix`, `clampMix`, `upgradeAnyScene`, `canonicalMixJSON`, `hashMix`, `renderCost` with `fire/cost.ts` (`FIRE_COST = 1.0` placeholder; F10 sets the value); `FIRE_PARAMS` (42 params, frozen); `LAYER_TYPES`; `FIRE_PRESETS`/`MIX_PRESETS` ids with first values; `listPresets`; `generateFire`; `derive.ts`; `fire/index.ts`; `FireTimelineChunk` and `FIRE_DIRECTOR_VERSION` types; `Metadata.level` (the only change to the v1 table) | F0b (merge order: F0a may be written in parallel and merges after F0b) | Unit tests in section 8 (schema, hashes: the nine presets' canonical JSON and hashes equal the F0b fixtures; no change to `PARAMS.env.space`); `bun run lint`, `typecheck`, `test` green; `FIRE_PARAMS` table in the PR matches section 3; size cap test | `packages/scene/src/{layers,mix}.ts`, `packages/scene/src/fire/{params,presets,generate,derive,chunk,cost,index}.ts`, `packages/scene/src/index.ts` (additive), `packages/scene/src/params.ts` (the `level` metadata item only) |
+| **F0a** Scene v2 and fire schema | `MixSchema`, `liftV1`/`lowerToV1`, `composeMix`/`splitMix`, `clampMix`, `upgradeAnyScene`, `canonicalMixJSON`, `hashMix`, `renderCost` with `fire/cost.ts` (`FIRE_COST = 1.0`, confirmed by F25); `FIRE_PARAMS` (42 params, frozen); `LAYER_TYPES`; `FIRE_PRESETS`/`MIX_PRESETS` ids with first values; `listPresets`; `generateFire`; `derive.ts`; `fire/index.ts`; `FireTimelineChunk` and `FIRE_DIRECTOR_VERSION` types; `Metadata.level` (the only change to the v1 table) | F0b (merge order: F0a may be written in parallel and merges after F0b) | Unit tests in section 8 (schema, hashes: the nine presets' canonical JSON and hashes equal the F0b fixtures; no change to `PARAMS.env.space`); `bun run lint`, `typecheck`, `test` green; `FIRE_PARAMS` table in the PR matches section 3; size cap test | `packages/scene/src/{layers,mix}.ts`, `packages/scene/src/fire/{params,presets,generate,derive,chunk,cost,index}.ts`, `packages/scene/src/index.ts` (additive), `packages/scene/src/params.ts` (the `level` metadata item only) |
 | **F0b** Fixtures and metrics harness | Fixtures from **master** (`tests/fixtures/scenes/*.json`, `tests/fixtures/audio-hashes.json`: 2 s and 10 s PCM hashes per rain preset), the loudness reference table, the rain cost bench (`rainUnit`, `tools/rain-unit.ts`), `tools/fire-metrics.ts` (the section-8 checks as functions with a CLI), `scripts/check-no-wallclock.sh` wired into the CI `checks` job (it passes while the fire directories do not exist yet) | – | Fixtures generated on master 7cf0ef3 and committed; metrics harness unit-tested on synthetic signals (white, pink, impulse train, Poisson, regular); `rainUnit` recorded with three runs and the machine description | `tests/fixtures/**`, `tools/{rain-unit,fire-metrics}.ts`, `tests/audio/fire-metrics.test.ts`, `scripts/check-no-wallclock.sh`, `.github/workflows/ci.yml` (one additive step) |
-| **F1** Engine mixer and fire shell | `Engine.setMix`, `setLayer`, `setFireParams`, `pushFireTimeline`, `drainFireEvents`; `FireVoice` shell with a **stub bed** (filtered noise) to prove the chain: gust input, distance, housing blend, `FireEventRing`, the `FireEngineEvent` type; `registry.ts` plus **pre-created stub files** for every later component (`bed,gust,crackle,voices,candidates,species,gas,coal,electric,candle,stove,flue,modal,foley/index`), each exporting a no-op component already registered, so F3–F7 only replace file contents and never edit the registry; `trims.ts` (all fire trim constants, starting values); gates; pair trim; `cabin` and `hall` reverb rows; `tools/fire-bench.ts`; `HP_DEBUG_FINITE` | F0a, F0b | **Rain byte identity** vs F0b hashes, with and without a muted fire layer; fire-only render non-silent and finite; partial-block invariance (1, 100, 128, 1000, 4096); no allocation (heap test); shell excluding the bed ≤ 0.05 `rainUnit`; `cabin`/`hall` RT60 within ±25 % of 0.35 s and 2.2 s and the old spaces' impulse responses unchanged. Listening gate: a fire-only render is a steady noise roar at distances 1, 5 and 20 m. | `packages/engine/src/engine.ts`, `packages/engine/src/fire/*` (all stubs), `reverb.ts` (table rows), `packages/engine/src/index.ts`, `tools/fire-bench.ts`, tests |
+| **F1** Engine mixer and fire shell | `Engine.setMix`, `setLayer`, `setFireParams`, `pushFireTimeline`, `drainFireEvents`; `FireVoice` shell with a **stub bed** (filtered noise) to prove the chain: gust input, distance, housing blend, `FireEventRing`, the `FireEngineEvent` type; `registry.ts` plus **pre-created stub files** for every later component (`bed,gust,crackle,voices,candidates,species,gas,coal,electric,candle,stove,flue,modal,foley/index`), each exporting a no-op component already registered, so F3–F7 only replace file contents and never edit the registry; `trims.ts` (all fire trim constants); gates; pair trim; `cabin` and `hall` reverb rows; `tools/fire-bench.ts`; `HP_DEBUG_FINITE` | F0a, F0b | **Rain byte identity** vs F0b hashes, with and without a muted fire layer; fire-only render non-silent and finite; partial-block invariance (1, 100, 128, 1000, 4096); no allocation (heap test); shell excluding the bed ≤ 0.05 `rainUnit`; `cabin`/`hall` RT60 within ±25 % of 0.35 s and 2.2 s and the old spaces' impulse responses unchanged. Listening gate: a fire-only render is a steady noise roar at distances 1, 5 and 20 m. | `packages/engine/src/engine.ts`, `packages/engine/src/fire/*` (all stubs), `reverb.ts` (table rows), `packages/engine/src/index.ts`, `tools/fire-bench.ts`, tests |
 | **F2** Fire director | `fireDirector`, chunk, cycle, `tended/steady/sleep`, events, `fireSliceHash`, `FIRE_DIRECTOR_VERSION` 1; golden hashes | F0a | Pure and overlap-consistent; boundary continuity; sleep floor at `life.sleepMin` ±1 %; ≤ 2 ms per 300 s chunk; `startSec` 3600 equals the run from 0; event rates within 20 % of 5.4 | `packages/scene/src/fire/director.ts` and test |
 | **F3** Bed | Roar, lapping, hiss, gust drift, wood and moisture shaping of the bed; fire-only loudness trim for the bed | F1 | Spectral tilt −5 to −9 dB/oct; lapping modulation depth ≥ 3 dB at 0.5–6 Hz; bed alone −24..−18 LUFS at defaults; roar, lapping, hiss and gust ≤ 0.30 `rainUnit`; evidence in `hold-please-audio/F3/`. Listening gate: a bed with `crackle` 0 should read as a fire roar, not static or a fan. | `packages/engine/src/fire/{bed,gust}.ts`, tests |
 | **F4** Crackle | Candidate streams, thinning, power-law amplitudes, clusters, 24-voice pool, tick/pop/sizzle/thump voices, stereo/ITD, event masking, `FireEngineEvent` emission | F1 | Amplitude slope −2 ± 0.5 over ≥ 1.5 decades; Fano > 1.2; rate within ±25 % of scheduled and `∝ intensity^1.5`; changing `burn.crackle` keeps candidate positions fixed (test); voices ≤ 24 with faded steal; no allocation; ≤ 0.2 `rainUnit` for the event system; evidence. Listening gate: wet vs dry wood, pine vs oak. | `packages/engine/src/fire/{crackle,voices,candidates,species}.ts`, tests |
@@ -1093,7 +1095,7 @@ Split points if a job overruns (two fix rounds used): F19 into hearth compositio
 | **F6** Stove and flue | Modal bank, door blend, thermal ticks that continue in embers, intake whoosh, flue resonators and moan, chiminea cavity, sauna and forge colour | F1, F4 | Door closed vs open: > 2 kHz energy down ≥ 6 dB, body modes 80–1200 Hz present; flue resonances at `(2n−1)c/4L` within 3 %; moan follows the wind voice's gust; modal bank costs 0 when silent; stove, modal and flue ≤ 0.20 `rainUnit`; evidence. Listening gate: closed stove with wind, L = 4 m and 8 m. | `packages/engine/src/fire/{stove,flue,modal}.ts`, tests |
 | **F7** Foley | Kettle, clock, purr, poker, night, sauna steam; consumption of the director events | F1 | Each voice finite and bounded; clock tick spacing 1 s ± 0.3 %; purr fundamental 21–27 Hz with harmonics; kettle ramps; total foley ≤ 0.10 `rainUnit`; evidence. Listening gate: each foley alone at 0.5. | `packages/engine/src/fire/foley/*.ts`, tests |
 | **F8a** Audio measurement and CI | Per-component and total CPU against the caps (4.9) for every preset and an everything-on scene; CI render smoke over all fire and mix presets; the fire random-sweep test; MP3 check (spectrum guard, 4.4); loudness table via `tests/audio/loudness.ts` | F2, F3, F4, F5, F6, F7 | Fire ≤ 1.0 `rainUnit`, rain+fire ≤ 2.0 (three runs, in the PR); smoke test green in CI inside its time budget; section 8 audio checks run for every archetype and the results are written into the PR (failures become F8b tasks, not edits here) | `tests/audio/fire-*.test.ts`, `tools/fire-metrics.ts` (additive), `/project-out` evidence |
-| **F8b** Audio calibration | Tune every preset and the trims against the section 4.2 targets: `FIRE_PRESETS` values, `PAIR_TRIM_DB`, the component trims in `trims.ts`; replace `[E]` values with measured ones where F8a measured them; field recordings are used only for measurement **if the owner provides them** under `/project-out/fireplace/recordings/` (none exist today, there is no sourcing path); without them the harness bounds are the only gate and the PR says so | F8a | Section 4.2 targets for **every** fire and mix preset; section 8 checks pass; the `[E]` list in this document updated in the same PR | `packages/scene/src/fire/presets.ts`, `packages/engine/src/fire/trims.ts`, `packages/engine/src/gain-staging.ts` (additive constants), `docs/fireplace.md` (`[E]` list) |
+| **F8b** Audio calibration | Tune every preset and the trims against the section 4.2 targets: `FIRE_PRESETS` values, `PAIR_TRIM_DB`, the component trims in `trims.ts`; field recordings are used only for measurement **if the owner provides them** under `/project-out/fireplace/recordings/` (none exist today, there is no sourcing path); without them the harness bounds are the only gate and the PR says so | F8a | Section 4.2 targets for **every** fire and mix preset; section 8 checks pass | `packages/scene/src/fire/presets.ts`, `packages/engine/src/fire/trims.ts`, `packages/engine/src/gain-staging.ts` (additive constants) |
 | **F9** Server storage and flag | `FIRE_ENABLED`, `GET /api/config`, `POST/GET /api/scenes` for v1 and v2, `feature_disabled`, `/healthz` field, SQLite backup note, `sharePage` meta | F0a | v1 rows and ids unchanged (fixtures); v2 round trip; flag off = today's behaviour for every route (test matrix); backup procedure in the PR; migration check (no new migration needed) | `apps/server/src/{config,app,scenes}.ts` (additive), `apps/server/src/routes/config.ts`, tests |
 | **F10** Layered stream and capacity | `SceneRenderer` with `setMix` and fire chunks; cost-weighted capacity (`MAX_RENDER_UNITS`); `FIRE_COST`; 503 semantics; 160 kbps decision | F1, F2, F9 | Fire-only, rain+fire and rain-only broadcasts render; capacity sum respected (test); flag off ⇒ identical capacity behaviour with `MAX_RENDERS`; per-stream cost measured and recorded | `apps/server/src/stream/*`, `packages/scene/src/fire/cost.ts` (the `FIRE_COST` value only), tests |
 | **F11** NL and Alexa | LLM schema with fire groups (flag-gated), prompt edit, few-shots, parse/clamp, fire preset names in Alexa vocabulary and interaction models (generated), README note | F0a, F9 | Schema round trip; a sample of 20 prompts through the parser with a stub model yields valid mixes; flag off = v1 schema exactly; Alexa compile check; no skill republish | `apps/server/src/nl/*`, `apps/server/src/alexa/*`, `alexa/models/*` (generated) |
@@ -1132,23 +1134,23 @@ A job may start as soon as **its** dependencies have merged; the waves only grou
 
 ### 9.3 Briefing a build job
 
-Each build brief carries: the playbook path; this doc's section numbers for the job; the job's row (deliverables, acceptance, owned files); the rule "edit only owned files"; the `BUN_CONFIG_REGISTRY` setting; the evidence folders; the fix-round limit of 3; the documentation rule (a module header says what the file is; comments only for a non-obvious why; no history or roadmap in code or docs); the flag rule (everything behind `FIRE_ENABLED`); and "do not edit `docs/fireplace.md` except in the job that owns the estimate" (F8b updates the `[E]` values; F26a updates "as built").
+Each build brief carries: the playbook path; this doc's section numbers for the job; the job's row (deliverables, acceptance, owned files); the rule "edit only owned files"; the `BUN_CONFIG_REGISTRY` setting; the evidence folders; the fix-round limit of 3; the documentation rule (a module header says what the file is; comments only for a non-obvious why; no history or roadmap in code or docs); the flag rule (everything behind `FIRE_ENABLED`); and "do not edit `docs/fireplace.md` except in the job that owns the as-built pass" (F26a).
 
 ## 10. Risks and open questions
 
-1. **No ground-truth audio.** The research found no published event rates, spectra or amplitude exponents for burning wood; the model is a power-law analogy (Houle & Sethna, Sethna et al.), and the roar slope comes from Chadwick & James whose α range (about 2.2–3.4) was not re-checked. F8b calibrates against 3–5 field recordings used only for measurement. Until then every number marked **[E]** is a starting value. Mitigation: the metrics harness (F0b) exists before the first fire sound.
+1. **No ground-truth audio.** The research found no published event rates, spectra or amplitude exponents for burning wood; the model is a power-law analogy (Houle & Sethna, Sethna et al.), and the roar slope comes from Chadwick & James whose α range (about 2.2–3.4) was not re-checked. The shipped values are tuned against harness bounds only (section 11).
 2. **Fire may sound fake.** The usual causes (flat spectrum, regular crackle, no body, one voice type, no lifecycle) each have a countermeasure here, but the owner's ear is the judge. Mitigation: listening gates with saved evidence; F3, F4 and F8b are the places to iterate; a fix round costs one job, not a redesign.
-3. **Phone performance numbers are estimates.** GPU budgets and particle counts have not been profiled; the stateless-particle and RGBA8 choices avoid the known mobile pitfalls, but F19 and F24 must measure on a mid-range Android phone and an older iPhone. If no device is available the PR states the gap.
-4. **Visual bar.** The rain scene reached 5–6/10 against 9/10; the fire gate is 8/10 and may not be reached in three rounds. The rule is to ship the best result and record the score (decision 10); the lit-room approach is the lesson applied. A critic score is a heuristic.
-5. **Cost and capacity.** Rain+fire per stream can be about 2× today's. With `MAX_RENDER_UNITS` 3 on a small Dokploy server, concurrency drops for layered mixes. F25 measures; the flag makes it reversible. The server's CPU plan (cores) is not recorded anywhere in the repo.
+3. **Phone performance is unmeasured.** Budgets and particle counts were measured on an Apple M3 Max (Metal) and throttled-desktop SwiftShader only; the stateless-particle and RGBA8 choices avoid the known mobile pitfalls.
+4. **Visual bar.** The gate was 8/10 and was not reached; each visual job shipped its best of three rounds (scores 5 to 7 of 10 from a small vision model). A critic score is a heuristic.
+5. **Cost and capacity.** Rain+fire per stream costs about 1.3 to 1.4 rain broadcasts and fire alone about 0.9 (`docs/load-fire.md`); `FIRE_COST` is 1.0 and `MAX_RENDER_UNITS` 12 is recommended at 1 CPU and 256 MiB. The flag makes it reversible.
 6. **Scene v2 blast radius.** Every consumer of `Scene` is affected (store, persist, mixes, share, NL, Alexa, stream). Mitigations: expand/contract, v1-form for rain-only, fixtures from master (F0b), flag gating, SQLite backup before the first writer deploy, and F9/F12 shipping readers first. Rollback: set `FIRE_ENABLED=0` (v2 rows stay in the database, `GET /api/scenes/:id` still serves them, the client shows them as unavailable); redeploying the old server image is not safe once v2 rows exist (the old `GET /api/scenes/:id` throws on `v:2`), so the SQLite backup from F26a is the way back. Old cached clients ignore the `scene2` and `mixes2` keys (2.6) and cannot destroy v2 data.
 7. **No config route existed.** `/api/config` is new surface (GET, no state, no auth). Alternative considered: extend `/api/llm/status`, rejected because it is about the LLM connection.
-8. **CodeRabbit quota** has been out since 2026-12-17; jobs fall back to the manual review in the playbook. A review gap on large PRs (F1, F8a) is a risk; the manual review is done by a second agent with the diff and the acceptance criteria.
+8. **Review gaps.** Some jobs were reviewed manually by a second agent because CodeRabbit was unavailable.
 9. **The existing flaky CI test** ("ten minutes of random rain and surface sweeps stay finite and below -1 dBFS", `tests/audio/render.test.ts`) may fail unrelated to a PR; the playbook says re-run once and report it. The fire sweep test is shorter to avoid adding a second flake.
 10. **Shadertoy sources were not read** (blocked in research). No Shadertoy code is used; the techniques are standard and re-derived. If a job wants to adapt a shader it must record the licence first (many are CC BY-NC-SA).
 11. **Cross-engine floating point.** Browser (V8) and server (JSC) can differ in the last bit; the design requires seed-stable behaviour inside each engine and equal golden hashes on the CI runner, not bit equality across engines. Perceptually identical is enough.
-12. **Alexa.** The skill is not republished here; fire preset names reach it only when the owner updates the skill. `ALEXA_SKILL_ID` must stay the full `amzn1.ask.skill…` id (a short id previously crashed deploys).
-13. **MP3 at 128 kbps** may smear transients; F10 measures and may raise the fire-bearing streams to 160 kbps.
+12. **Alexa.** The skill is not republished by the release; fire preset names reach it only when the owner republishes the models (`alexa/README.md`). `ALEXA_SKILL_ID` must stay the full `amzn1.ask.skill…` id (a short id previously crashed deploys).
+13. **MP3 at 128 kbps** may smear transients; the wood-stove crackle onset is lost after decode (section 11). 160 kbps was not measured.
 14. **Open question for the owner (does not block):** whether to keep "tended" as the default life mode for the hero preset (a fire that changes over an hour) or `steady` (a constant fire for sleep). The doc defaults to `tended` for hearth presets and `steady` for `fire/embers` and `fire/gas-log`.
 
 ### 10.1 Differences from the decision log
@@ -1163,3 +1165,24 @@ Each build brief carries: the playbook path; this doc's section numbers for the 
 | No remote fire timeline route | The function is cheap and identical on both sides; the rain route exists for a reason that does not apply (5.6) |
 | Capacity: `MAX_RENDER_UNITS` (unset means the value of `MAX_RENDERS`), `MAX_RENDERS` kept | Weighted units were required; an unset new variable keeps production behaviour unchanged until F26b |
 | Fire layer ids use the base `0x66697200` rather than ids from 14 | A distinct high range cannot collide with the director constants or later rain ids |
+
+
+## 11. Known limits
+
+These limits are present in the shipped build.
+
+- Audio was built and tested by measurement, not by listening. No field recordings exist; the harness bounds in `tools/fire-metrics.ts` are the only calibration.
+- Visual quality was scored by a small vision model at 5 to 7 of 10, and photographic realism at 2 to 6. The visual gates G1 to G5 (8 of 10) were not reached.
+- Phone performance has not been measured on a device. The numbers come from an Apple M3 Max with Metal and from throttled-desktop SwiftShader only.
+- 105 of the section 8 harness checks fail (146 failed at the start of calibration, 133 before the last crackle round). The failing groups are envelope cross-correlation over 5 s (26), median crest over 1 s (20), Fano factor (16), amplitude distribution (11), median crest over 5 s (10), envelope autocorrelation (4), audible-onset count (4), and 2 each for the 1 to 8 m centroid, event rate against intensity^1.5, high-roar contrast, sleep centroid, sleep event rate, the distance centroid sweep and the intensity centroid sweep.
+- Bonfire crackle onsets are 26.66 % below the target count. The wood-stove crackle onset is lost after MP3 decode. Stove-open registers 252 of 357 audible scheduled onsets (29.4 % low). The wood-hearth intensity sweep has a 50.3 % maximum error against 25 %.
+- Shared wind limits the distance loss for candle (8.92 dB over 1 to 8 m) and leaf-pile (14.60 dB).
+- The everything-on stress scene (about 1.05 rainUnit against a cap of 1.0) and mix/cabin-storm (about 2.0 against 2.0) sit at or over their CPU caps (section 4.9). Neither is a user preset. The load numbers come from a loaded laptop in Docker, not from the production host.
+- The picture does not follow the director's burn cycle. `fire.curves` is not passed to the fire scene (`apps/web/src/visuals/fire/playerStage.ts` passes only the ember curves when the fire layer is muted), so the picture follows the parameters, Intensity included, and not the director's burn, heat and mass curves.
+- On a landscape desktop the open control panel covers the right 40 % of the picture (it starts at x 777 of 1280), so the window of the rain+fire mixes, which sits on the right, is hidden. The "Hide interface" button in the panel header (key `H`) hides the panel; the Show button in the corner brings it back.
+- A seek with the lifecycle scrubber restarts the engine, so it moves both layers of a mix to the same scene second. The rain has no clock of its own, and a scrub cannot move the fire alone.
+- The Alexa interaction models carry the 22 fire slot values but are not republished by the release. Republish them after the fire layer is enabled (`alexa/README.md`).
+- Rain visuals on main are byte-identical (SHA-256 of PNGs; SwiftShader, 640×360, tier 2, seed 101, t = 3 s, 10 cases including window-storm `ac98a60efea6…`) to 7cf0ef3, the last rain-visual commit before the fire work, and to 8031d3c. They differ from the v1.0.0 tag in all 10 cases, because the design pushes #43 and #44 changed the rain shaders after v1.0.0 and have been in production since.
+- Of the 13 fire gallery heroes (Metal, 1280×720, seed 101, t = 3 s), 9 are identical to 8031d3c and 4 changed on purpose: wood-hearth and mix/hearth-rain by the phase wrap fix (#99), gas-log and coal-grate by the smoke and sparks fix (#100).
+- Metal tier-1 bench on main (15 presets × 2 viewports, 30 cases): median 16.7 ms and p95 16.7 to 16.8 ms on an Apple M3 Max, against the gate of p95 ≤ 25 ms. A hidden tab for 10 s makes 0 requestAnimationFrame calls, 0 timers and 0 GL draws. The laptop was not idle during the run (load average 14 to 35).
+- Fire streams use MP3 at 128 kbps; 160 kbps was not measured. The stream tool does not report underruns.
