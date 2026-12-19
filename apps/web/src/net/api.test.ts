@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { createDefaultScene } from "@hold-please/scene";
+import { createDefaultScene, MixSchema } from "@hold-please/scene";
 import { ApiError, getScene, nl, saveScene } from "./api";
 
 const scene = createDefaultScene(42);
@@ -119,4 +119,27 @@ test.each([
     code,
     retryAfterSec: status === 429 ? 720 : undefined,
   });
+});
+
+test("sends a v2 base with mixer state and accepts a layered result and notes", async () => {
+  const base = MixSchema.parse({
+    v: 2,
+    name: "Cabin",
+    layers: [
+      { type: "rain", gain: -8 },
+      { type: "fire", solo: true },
+    ],
+  });
+  const result = {
+    scene: base,
+    notes: ["Wind outside."],
+    source: "user" as const,
+    model: "custom",
+    clamped: [],
+  };
+  fetcher.mockResolvedValueOnce(Response.json(result));
+  expect(await nl("turn down the rain", base)).toEqual(result);
+  expect(fetcher.mock.lastCall?.[1]?.body).toBe(
+    JSON.stringify({ prompt: "turn down the rain", base }),
+  );
 });

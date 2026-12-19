@@ -86,7 +86,14 @@ test("layer edits post the right worklet messages and a seek restarts both timel
   const mix = MIX_PRESETS["mix/hearth-rain"];
   store.applyCapabilities(fireOn);
   store.loadMix(mix);
+  expect(host.firePosition()).toBe(0);
+  host.seekFire(600);
+  expect(host.firePosition()).toBe(600);
   await host.play();
+  await nextTick();
+  expect(sent).toContainEqual(
+    expect.objectContaining({ type: "restart", position: 600 }),
+  );
   const construct = options?.processorOptions as {
     fireChunk?: { t0: number };
   };

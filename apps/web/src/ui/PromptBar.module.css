@@ -243,3 +243,16 @@
   outline: 2px solid var(--mint);
   outline-offset: 2px;
 }
+
+.dock[data-fire] .chips button,
+.dock[data-fire] .actions button,
+.dock[data-fire] .hint button {
+  min-height: 44px;
+}
+.dock[data-fire] .chips button {
+  flex: 0 0 auto;
+  max-width: 90%;
+  white-space: normal;
+  text-wrap: balance;
+  padding-block: 4px;
+}

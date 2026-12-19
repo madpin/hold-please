@@ -29,20 +29,26 @@ export function FireParam({
   const name = label ?? param.label;
   if (param.kind === "choice")
     return (
-      <Section label={name}>
-        <ChipGroup
-          label={name}
-          value={String(value)}
-          options={param.values.map((v) => ({
-            value: v,
-            label: v.charAt(0).toUpperCase() + v.slice(1),
-          }))}
-          onChange={set}
-        />
-      </Section>
+      <div data-param={path}>
+        <Section label={name}>
+          <ChipGroup
+            label={name}
+            value={String(value)}
+            options={param.values.map((v) => ({
+              value: v,
+              label: v.charAt(0).toUpperCase() + v.slice(1),
+            }))}
+            onChange={set}
+          />
+        </Section>
+      </div>
     );
   if (param.kind === "boolean")
-    return <Switch label={name} checked={Boolean(value)} onChange={set} />;
+    return (
+      <div data-param={path}>
+        <Switch label={name} checked={Boolean(value)} onChange={set} />
+      </div>
+    );
   const pos = toPosition(path, Number(value), param);
   const text = valueText(path, Number(value), param);
   const log = path === "fire.distance";
@@ -50,7 +56,7 @@ export function FireParam({
     param.integer || param.unit === "min" || param.unit === "cm" ? 1 : 0.01;
   const locked = readOnly || path === "fuel.wood";
   return (
-    <div className={s.param} data-readonly={locked}>
+    <div className={s.param} data-param={path} data-readonly={locked}>
       <div className={s.caption}>
         <label htmlFor={id}>{name}</label>
         <span>{text}</span>

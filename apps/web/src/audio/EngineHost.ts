@@ -292,6 +292,12 @@ export async function play() {
           }
       };
     }
+    if (
+      initialSeek?.seed === player.getState().scene.seed &&
+      needsFire(mixNow())
+    )
+      seekFire(initialSeek.position);
+    initialSeek = undefined;
     start = ctx.currentTime;
     if (resumeSleep !== undefined) setSleepRemaining(resumeSleep);
     envelope(1.7);
@@ -351,8 +357,12 @@ export function loadScene() {
  * player opened at `sec` would. Reads the current mix; changes no store state.
  */
 export function seekFire(sec: number) {
-  if (!ctx || !node || background.active || !Number.isFinite(sec)) return;
+  if (background.active || !Number.isFinite(sec)) return;
   const position = Math.max(0, sec);
+  if (!ctx || !node) {
+    initialSeek = { seed: player.getState().scene.seed, position };
+    return;
+  }
   const audio = ctx;
   timeline = undefined;
   fire?.dispose();
@@ -368,6 +378,11 @@ export function seekFire(sec: number) {
       position,
       fireChunk: startFire(scene, position),
     });
+    if (audio.state !== "running") {
+      // The worklet can acknowledge a paused seek only after rendering resumes.
+      origin = localClock();
+      sceneOffset = position;
+    }
     playback.advance(position, heldSeed);
     if (!fire) syncFire();
   };
@@ -382,6 +397,19 @@ export function seekFire(sec: number) {
   }, 40);
 }
 let seekToken = 0;
+// Before first playback, keep a seek with the mix it belongs to.
+let initialSeek: { seed: number; position: number } | undefined;
+
+export const fireSeed = (sceneSeed: number) =>
+  node && !background.active ? heldSeed : sceneSeed;
+
+export function firePosition() {
+  if (background.active) return background.time;
+  if (node) return sceneTime();
+  return initialSeek?.seed === player.getState().scene.seed
+    ? initialSeek.position
+    : 0;
+}
 let resumeSleep: number | undefined;
 function setSleepRemaining(seconds: number) {
   if (!ctx) return;
