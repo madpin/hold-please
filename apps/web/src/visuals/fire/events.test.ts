@@ -103,6 +103,89 @@ test("dedupe uses kind and frame and keeps exact lifetime boundaries", () => {
   expect(events.sample(2.1)).toHaveLength(3);
 });
 
+test("an engine restart accepts the same pop frame again", () => {
+  const events = createEvents();
+  const pop = { kind: "pop", frame: 48000, amp: 1, x: 0 } as const;
+  events.event(pop, 10);
+  events.event({ ...pop, kind: "relay", frame: 0 }, 19);
+  events.event(pop, 20);
+  expect(events.sample(10)).toEqual([{ ...pop, at: 10 }]);
+  expect(events.sample(20)).toEqual([{ ...pop, at: 20 }]);
+});
+
+test("a seek back dedupes replay in the new epoch while old sparks finish", () => {
+  const events = createEvents();
+  const pop = { kind: "pop", frame: 48000, amp: 1, x: 0 } as const;
+  events.event(pop, 10);
+  events.event({ ...pop, kind: "relay", frame: 0 }, 10.1);
+  events.event(pop, 11.1);
+  events.event(pop, 11.2);
+  expect(events.sample(11.2)).toEqual([
+    { ...pop, at: 10 },
+    { ...pop, at: 11.1 },
+  ]);
+});
+
+test("small frame regressions keep dedupe keys in the same epoch", () => {
+  const events = createEvents();
+  const pop = { kind: "pop", frame: 48000, amp: 1, x: 0 } as const;
+  const tick = { ...pop, kind: "tick", frame: 48000 - 4096 } as const;
+  events.event(pop, 1);
+  events.event(tick, 0.9);
+  events.event(pop, 1.1);
+  expect(events.sample(1.1)).toEqual([
+    { ...tick, at: 0.9 },
+    { ...pop, at: 1 },
+  ]);
+});
+
+test("history stays bounded across restarts and releases evicted keys", () => {
+  const events = createEvents();
+  for (let epoch = 0; epoch < 4; epoch++) {
+    events.event({ kind: "relay", frame: 0, amp: 1, x: 0 }, epoch / 2);
+    for (const [kind, limit] of [
+      ["pop", 256],
+      ["collapse", 16],
+    ] as const) {
+      const first = { kind, frame: 8000, amp: 1, x: 0 };
+      for (let i = 0; i <= limit; i++) {
+        events.event(
+          { ...first, frame: first.frame + i },
+          epoch / 2 + i / 1000,
+        );
+      }
+      const at = epoch / 2 + 0.3;
+      expect(
+        events.sample(at).filter((event) => event.kind === kind),
+      ).toHaveLength(limit);
+      events.event(first, at);
+      events.event(first, at + 0.01);
+      const retained = events
+        .sample(at + 0.01)
+        .filter((event) => event.kind === kind);
+      expect(retained).toHaveLength(limit);
+      expect(retained.filter((event) => event.frame === first.frame)).toEqual([
+        { ...first, at },
+      ]);
+    }
+  }
+});
+
+test("evicting an old epoch's event keeps the matching current key", () => {
+  const events = createEvents();
+  const collapse = { kind: "collapse", frame: 48000, amp: 1, x: 0 } as const;
+  events.event(collapse, 1);
+  events.event({ ...collapse, kind: "relay", frame: 0 }, 1.1);
+  events.event(collapse, 2.1);
+  for (let i = 1; i < 16; i++) {
+    events.event({ ...collapse, frame: collapse.frame + i }, 2.1 + i / 100);
+  }
+  events.event(collapse, 2.3);
+  expect(
+    events.sample(2.3).filter((event) => event.frame === collapse.frame),
+  ).toEqual([{ ...collapse, at: 2.1 }]);
+});
+
 test("bounded history keeps the newest events and the last 16 collapses", () => {
   const events = createEvents();
   for (let i = 4999; i >= 0; i--) {
@@ -155,7 +238,7 @@ test("nearby pops soft-saturate with a bounded 1 ms light change", () => {
   expect(peak).toBeLessThan(sumPeak);
 });
 
-test("dense 60 s light series stays within three general flashes per rolling second", () => {
+function expectFlashLimit(restartAt: number) {
   const events = createEvents();
   const stream: { event: FireVisualEvent; at: number }[] = [];
   let seed = 193;
@@ -175,7 +258,7 @@ test("dense 60 s light series stays within three general flashes per rolling sec
       stream.push({
         event: {
           kind: flashKinds[i % flashKinds.length],
-          frame,
+          frame: frame - (second >= restartAt ? restartAt * 48000 : 0),
           amp: 0.55 + 0.45 * random(),
           x: 0,
         },
@@ -220,4 +303,12 @@ test("dense 60 s light series stays within three general flashes per rolling sec
   for (let i = 3; i < flashes.length; i++) {
     expect(flashes[i] - flashes[i - 3]).toBeGreaterThan(1);
   }
+}
+
+test("dense 60 s light series stays within three general flashes per rolling second", () => {
+  expectFlashLimit(Infinity);
+});
+
+test("a dense light series across a restart stays within three flashes per rolling second", () => {
+  expectFlashLimit(30);
 });
