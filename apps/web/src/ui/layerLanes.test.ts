@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { defaultFireLayer, type Layers, UNITY } from "../state/layers";
 import {
   canRemove,
   fireLit,
   gainText,
   lanes,
+  MS_TARGET_PX,
   missingLayer,
   muteNotice,
 } from "./layerLanes";
@@ -81,5 +83,19 @@ describe("fireLit", () => {
     expect(
       fireLit({ rain: meta({ solo: true }), fire: { ...fire, solo: true } }),
     ).toBe(true);
+  });
+});
+
+describe("M/S hit area", () => {
+  test("the .ms button is at least 44x44 and a lane never gets narrower than its targets plus name", () => {
+    const css = readFileSync(
+      new URL("./LayerStrip.module.css", import.meta.url),
+      "utf8",
+    );
+    const rule = /\.ms\.ms \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(MS_TARGET_PX).toBeGreaterThanOrEqual(44);
+    expect(rule).toContain(`width: ${MS_TARGET_PX}px`);
+    expect(rule).toContain(`height: ${MS_TARGET_PX}px`);
+    expect(css).toContain("minmax(140px, 1fr)");
   });
 });
