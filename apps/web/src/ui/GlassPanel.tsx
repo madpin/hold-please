@@ -104,7 +104,9 @@ export function GlassPanel() {
   const scroller = useRef<HTMLDivElement>(null);
   const tabList = useEdgeFade();
   useTabIndicator(tabList, `${tab}|${tabs.map((t) => t.id).join()}`);
-  // Peek can't scroll, so it always shows the top: title, transport, scenes.
+  // Peek can't scroll, so it always shows the top: title, transport and, with
+  // the layer strip, the strip. Focus or a popover can still scroll the clipped
+  // area, so snap it back.
   useLayoutEffect(() => {
     if (snap === 0) scroller.current?.scrollTo({ top: 0 });
   }, [snap]);
@@ -159,10 +161,22 @@ export function GlassPanel() {
       className={hasFire ? `${s.panel} ${lit.panel}` : s.panel}
       data-idle={idle}
       data-snap={snap}
+      data-layers={fireOn || undefined}
       data-collapsed={prefs.collapsed}
     >
       <SheetHandle panel={panel} snap={snap} setSnap={setSnap} />
-      <div ref={scroller} className={s.panelScroll}>
+      <div
+        ref={scroller}
+        className={s.panelScroll}
+        onScroll={(e) => {
+          if (
+            snap === 0 &&
+            e.currentTarget.scrollTop &&
+            matchMedia("(max-width: 720px)").matches
+          )
+            e.currentTarget.scrollTop = 0;
+        }}
+      >
         <header className={s.panelTitle}>
           <small>
             <span className={s.eq} data-playing={playing} aria-hidden="true">

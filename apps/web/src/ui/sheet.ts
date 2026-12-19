@@ -2,7 +2,8 @@
 export const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
-// Peek fits title, transport and the scene cards; half adds the controls.
+// Peek fits title, transport and the layer strip (or the scene cards without
+// one); half adds the controls.
 export const PEEK_MIN = 316;
 export function heights(viewport: number) {
   const full = Math.max(0, Math.round(viewport));
