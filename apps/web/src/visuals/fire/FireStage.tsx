@@ -31,11 +31,21 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
     if (fireRef) fireRef.current = api;
     const observer = new ResizeObserver(api.resize);
     observer.observe(node.current.parentElement ?? node.current);
-    const visibility = () => (document.hidden ? api.pause() : api.resume());
+    let inView = true;
+    const visibility = () =>
+      document.hidden || !inView ? api.pause() : api.resume();
+    const intersection = new IntersectionObserver((entries) => {
+      const latest = entries.at(-1);
+      if (!latest) return;
+      inView = latest.isIntersecting && latest.intersectionRatio > 0;
+      visibility();
+    });
+    intersection.observe(node.current.parentElement ?? node.current);
     document.addEventListener("visibilitychange", visibility);
     visibility();
     return () => {
       observer.disconnect();
+      intersection.disconnect();
       document.removeEventListener("visibilitychange", visibility);
       api.destroy();
       scene.current = null;

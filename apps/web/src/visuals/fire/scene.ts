@@ -54,7 +54,7 @@ export function createFireScene(
   let rain: Partial<VisualParams> | null = null;
   let prior: number | undefined,
     raf = 0,
-    paused = false,
+    paused = document.hidden,
     dead = false,
     broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
@@ -77,6 +77,7 @@ export function createFireScene(
     textures.clear();
   }
   function draw() {
+    if (paused || dead) return;
     const tier = controller.stats.tier;
     canvas.hidden = tier === 0;
     if (!tier || context.lost || dead) return;
@@ -184,7 +185,10 @@ export function createFireScene(
     const before = controller.stats.tier;
     if (prior !== undefined)
       controller.sample(stamp - prior, quality === "auto");
-    const dt = prior === undefined ? 0 : Math.max(0, (stamp - prior) / 1000);
+    const dt =
+      prior === undefined
+        ? 0
+        : Math.min(0.1, Math.max(0, (stamp - prior) / 1000));
     reduction = easeMotion(Number(overrideMotion ?? motion.matches), dt);
     dim = easeDim(targetDim, dt);
     prior = stamp;
