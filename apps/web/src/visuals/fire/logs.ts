@@ -30,6 +30,10 @@ void main(){
     color=vec4(radiant,charred,ash,1.);
 }`;
 
+export function lifecyclePhase(time: number, updatesPerSecond: number) {
+  return Math.floor(time * updatesPerSecond) / updatesPerSecond;
+}
+
 const createLogs: CreatePass = (gl, sources) => {
   const heat = program(gl, sources.vertex, heatSource);
   const logs = program(gl, sources.vertex, sources.log);
@@ -42,12 +46,12 @@ const createLogs: CreatePass = (gl, sources) => {
       const scale = tier === 2 ? 1 : 0.5;
       const w = Math.max(1, Math.round(frame.width * scale));
       const h = Math.max(1, Math.round(frame.height * scale));
-      const tick = Math.floor(time * (tier === 2 ? 8 : 4));
+      const phase = lifecyclePhase(time, tier === 2 ? 8 : 4);
       const [x, y] = housing.light;
       const key = [
         w,
         h,
-        tick,
+        phase,
         tier,
         x,
         y,
@@ -62,7 +66,6 @@ const createLogs: CreatePass = (gl, sources) => {
       ].join(",");
       if (key === previous) return;
       if (!logs.use() || !heat.use()) return;
-      const phase = (((tick / (tier === 2 ? 8 : 4)) % 1000) + 1000) % 1000;
       const seedOffset = (seed >>> 0) % 1021;
       gl.disable(gl.BLEND);
       field.bind(96, 48);

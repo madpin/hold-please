@@ -56,7 +56,7 @@ void main() {
     gl_Position=vec4((center+pixelOffset/viewport)*2.-1.,0.,1.);
     heat=clamp((1.13-.83*age-.38*max(delta.y,0.))*(.84+.24*randoms.w),0.,1.);
     float ignition=burst ? min(1.,sqrt(activity)*1.6) : smoothstep(0.,.16,min(.86,2.1*sqrt(activity))-birth.w);
-    float gustFront=.5+.5*sin(6.283*(localTime-t)/2.+4.*birth.y);
+    float gustFront=.5+.5*sin(6.28318530718*(localTime-t)/2.+4.*birth.y);
     opacity=ignition*(burst ? 1. : .66+.34*gustFront)*(.60+.40*birth.z)*
         smoothstep(0.,.045,t)*(1.-smoothstep(.63,1.,age));
     if (spark || gl_InstanceID>=40) opacity*=1.-reduced;

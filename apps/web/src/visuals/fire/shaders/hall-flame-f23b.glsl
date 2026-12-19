@@ -32,7 +32,7 @@ void main() {
         color=vec4(0.);
         return;
     }
-    float t=mod(time,1000.);
+    float t=time;
     float y=max(0.,p.y);
     float roll=noise(vec2(t*.57,6.1))-.5;
     float shift=roll*.32*y-gust*.25*y;

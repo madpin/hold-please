@@ -115,7 +115,7 @@ export function createRainWindow(
         housing.light[0],
         housing.light[1] + 0.1,
       );
-      gl.uniform1f(sky.loc("time"), time % 1000);
+      gl.uniform1f(sky.loc("time"), time);
       gl.uniform1f(sky.loc("strike"), flash);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, flame);
@@ -146,7 +146,7 @@ export function createRainWindow(
         0.86 / (sy * height),
       );
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1f(glass.loc("time"), time % 1000);
+      gl.uniform1f(glass.loc("time"), time);
       gl.uniform1f(glass.loc("aspect"), w / h);
       gl.uniform1f(glass.loc("density"), p.intensity * p.glass);
       gl.uniform1f(glass.loc("glass"), p.glass);
@@ -189,7 +189,7 @@ export function createRainWindow(
       gl.uniform1f(finish.loc("strike"), flash);
       gl.uniform1f(finish.loc("dim"), frame.dim);
       gl.uniform1f(finish.loc("rain"), p.intensity);
-      gl.uniform1f(finish.loc("time"), time % 1000);
+      gl.uniform1f(finish.loc("time"), time);
       if (!flash) {
         gl.enable(gl.SCISSOR_TEST);
         const mx = Math.ceil(0.038 / sx);

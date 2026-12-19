@@ -167,7 +167,7 @@ const createComposite: CreatePass = (gl, sources) => {
         }
         room = wall.texture;
         const phase =
-          (frame.phase % 1000) * uniforms.flickerHz * 2 * Math.PI +
+          frame.phase * uniforms.flickerHz * 2 * Math.PI +
           ((frame.seed >>> 0) % 4093) / 31;
         illumination =
           (0.66 + 0.66 * uniforms.burn) *
@@ -341,7 +341,7 @@ function layer(name: "flame" | "smoke"): CreatePass {
           (0.68 + 0.58 * u.fire.size) *
           (1 - 0.6 * u.fuel.coal);
         const seed = ((frame.seed >>> 0) % 4093) / 31;
-        const time = frame.phase % 1000;
+        const time = frame.phase;
         gl.uniform2f(shader.loc("screen"), width / unit, height / unit);
         gl.uniform2f(
           shader.loc("origin"),

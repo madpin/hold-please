@@ -15,9 +15,10 @@ export function flameLight(
   hz: number,
 ) {
   const steps = Math.max(1, Math.round(1000 * hz));
-  const phase = ((((time % 1000) + 1000) % 1000) / 1000) * steps;
-  const i = Math.min(Math.floor(phase), steps - 1);
-  const t = phase - i;
+  const phase = (time / 1000) * steps;
+  const step = Math.floor(phase);
+  const t = phase - step;
+  const i = ((step % steps) + steps) % steps;
   const next = (i + 1) % steps;
   const blend = t * t * (3 - 2 * t);
   function wobble(channel: number) {
