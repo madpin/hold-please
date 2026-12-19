@@ -38,6 +38,8 @@ export class BackgroundOutput {
   private suspendTimer?: ReturnType<typeof setTimeout>;
   private stoppedLocal = false;
   private connecting = false;
+  // Set by a capacity failure for the `show` that follows it.
+  private retryAfterSec?: number;
   private startup = { opus: 2.7, mp3: 4.5 };
   lastHandoff: { startupMs: number; offsetErrorSec: number } | undefined;
 
@@ -62,7 +64,11 @@ export class BackgroundOutput {
     if (!playing) return;
     const controller = new AbortController();
     this.saving = controller;
-    player.setState({ background: "connecting", streamNotice: "" });
+    player.setState({
+      background: "connecting",
+      streamNotice: "",
+      streamRetryAt: null,
+    });
     const timeout = setTimeout(() => {
       if (!controller.signal.aborted)
         this.show("Could not reach the server. Try again.");
@@ -130,6 +136,7 @@ export class BackgroundOutput {
           background: "stream",
           playing: true,
           streamNotice: "",
+          streamRetryAt: null,
         });
         this.updateLevel();
         this.metadata();
@@ -139,7 +146,8 @@ export class BackgroundOutput {
         this.connecting = true;
         if (this.remaining() <= 0.1) this.pause();
       },
-      failed: (message, position) => {
+      failed: (message, position, retryAfterSec) => {
+        this.retryAfterSec = retryAfterSec;
         if (this.active) {
           if (!this.connecting) this.position = position;
           this.connecting = true;
@@ -240,7 +248,16 @@ export class BackgroundOutput {
     this.connecting = false;
     clearInterval(this.monitor);
     this.stream?.stop();
-    player.setState({ background: "local", streamNotice: message });
+    const retryAfterSec = this.retryAfterSec;
+    this.retryAfterSec = undefined;
+    player.setState({
+      background: "local",
+      streamNotice: message,
+      streamRetryAt:
+        message && retryAfterSec !== undefined
+          ? Date.now() + retryAfterSec * 1000
+          : null,
+    });
   }
 
   async returnLocal(

@@ -22,6 +22,7 @@ import {
   rateToPosition,
   sliderValue,
 } from "../units";
+import { ConfigNotice } from "./ConfigNotice";
 import { Icon } from "./Icon";
 import { LayerStrip } from "./LayerStrip";
 import lit from "./Lit.module.css";
@@ -192,6 +193,7 @@ export function GlassPanel() {
           </button>
           <SceneTitle name={scene.name} />
         </header>
+        <ConfigNotice />
         <TransportBar />
         {fireOn && <LayerStrip tabs={tabs} />}
         <div className={s.details}>

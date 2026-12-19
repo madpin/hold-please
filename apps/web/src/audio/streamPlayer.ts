@@ -76,11 +76,23 @@ export function streamUrl(
 
 export const STREAM_TIMEOUT = 8000;
 const unavailable = "Background audio could not start. Tap to retry.";
-export const capacityNotice = "Busy, try again in a moment";
+export const capacityNotice = "The server is full right now.";
+export const CAPACITY_RETRY_SEC = 30;
+
+// Seconds from a Retry-After header (delta or HTTP date); 30 when absent or unusable.
+export function capacityRetrySec(header: string | null, now = Date.now()) {
+  const value = header?.trim() ?? "";
+  const sec = /^\d+$/.test(value)
+    ? Number(value)
+    : Math.ceil((Date.parse(value) - now) / 1000);
+  return Number.isFinite(sec) && sec >= 0
+    ? Math.min(sec, 600)
+    : CAPACITY_RETRY_SEC;
+}
 
 type Callbacks = {
   playing: (position: number, startupMs: number, format: Format) => void;
-  failed: (message: string, position: number) => void;
+  failed: (message: string, position: number, retryAfterSec?: number) => void;
   reconnecting: (position: number) => void;
 };
 
@@ -148,10 +160,10 @@ export class StreamPlayer {
     let timeout: ReturnType<typeof setTimeout>;
     let stallTimer: ReturnType<typeof setTimeout> | undefined;
     let stalledAt = 0;
-    const fail = (message: string) => {
+    const fail = (message: string, retryAfterSec?: number) => {
       const position = this.position;
       this.stop();
-      this.callbacks.failed(message, position);
+      this.callbacks.failed(message, position, retryAfterSec);
     };
     const drop = () => {
       if (!started || this.reconnectUsed) return fail(unavailable);
@@ -190,16 +202,18 @@ export class StreamPlayer {
       if (started) return drop();
       checking = true;
       let code: number | undefined;
+      let retryAfter: string | null = null;
       try {
         const response = await fetch(url, {
           signal: controller.signal,
           cache: "no-store",
         });
         code = response.status;
+        retryAfter = response.headers.get("Retry-After");
         void response.body?.cancel().catch(() => {});
       } catch {}
       if (controller.signal.aborted) return;
-      if (code === 503) fail(capacityNotice);
+      if (code === 503) fail(capacityNotice, capacityRetrySec(retryAfter));
       else if (format === "opus") this.connect("mp3", deadline, resumeAt);
       else fail(unavailable);
     };
