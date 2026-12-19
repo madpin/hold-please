@@ -56,7 +56,17 @@ if (
   !Number.isSafeInteger(Number(values.seed))
 )
   throw Error("Invalid dimensions, time, seed or tier");
-if ([values.idle, values.perf, values.accessibility].filter(Boolean).length > 1)
+if (
+  values.perf !== undefined &&
+  !["fixed", "governor", "gate"].includes(values.perf)
+)
+  throw Error("--perf must be fixed, governor or gate");
+if (values.rain && values.perf !== undefined)
+  throw Error("--perf needs the fire route and cannot combine with --rain");
+if (
+  [values.idle, values.perf !== undefined, values.accessibility].filter(Boolean)
+    .length > 1
+)
   throw Error("Use only one of --idle, --perf and --accessibility");
 if (values.rain && values.bench)
   throw Error("--bench needs the fire route and cannot combine with --rain");
@@ -197,7 +207,7 @@ try {
     ws.send(JSON.stringify({ id, method, params }));
     const timer = setTimeout(
       () => pending.get(id)?.fail(Error(`CDP timeout: ${method}`)),
-      values.perf ? 90000 : 30000,
+      values.perf !== undefined ? 90000 : 30000,
     );
     try {
       return await reply;
@@ -267,7 +277,7 @@ try {
   });
   if (values.idle) {
     await checkFireVisibility(call, evaluate);
-  } else if (values.perf) {
+  } else if (values.perf !== undefined) {
     await profileFire({
       mode: values.perf,
       resume: !!values["resume-perf"],
