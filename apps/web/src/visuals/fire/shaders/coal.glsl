@@ -1,4 +1,5 @@
 #define HAS_SURROUND
+uniform float gust;
 // Overlapping angular pieces occlude the contact embers in the row behind them.
 vec3 coalLayer(vec3 c,vec2 p,float row,float power) {
     bool chips=row==3.;
@@ -87,6 +88,42 @@ vec3 surround(vec2 p) {
             float fade=smoothstep(0.,.20,h)*(1.-smoothstep(.38,1.26,h+wave*.21));
             c+=burn*ribbon*fade*(.39+.74*wave)*mix(vec3(.10,.24,.89),
                 vec3(2.56,.69,.13),smoothstep(.05,.46,h));
+        }
+    }
+    if(smoke>0. && abs(pan.x)<.5 && pan.y>0. && pan.y<.64){
+        float h=pan.y/.64;
+        vec2 flow=vec2(pan.x*5.1+seed*.07,pan.y*3.2-phase*.34);
+        float n=noise(flow);
+        float fold=noise(flow*1.9+vec2(2.3*n,phase*.07));
+        float lean=.05*sin(phase*.5+h*4.)+.24*h*(n-.5);
+        float body=exp(-pow((pan.x-lean)/(.17+.24*h),2.));
+        float wisp=smoothstep(.28,.80,.55*n+.55*fold);
+        float edge=1.-smoothstep(.38,.50,abs(pan.x));
+        float veil=smoothstep(0.,.10,h)*(1.-smoothstep(.30,1.,h))*body*wisp*edge;
+        vec3 tone=vec3(.050,.048,.050)+power*vec3(.34,.17,.085)*(1.-h)*(1.-h);
+        c=mix(c,tone,clamp(smoke*1.74*veil,0.,.825));
+    }
+    if(sparks>0. && abs(pan.x)<.47 && pan.y>.03 && pan.y<.46){
+        float count=36.*clamp(sparks/.65,0.,1.);
+        for(int i=0;i<36;i++){
+            float id=float(i);
+            float seen=clamp(count-id,0.,1.);
+            if(seen<=0.) break;
+            float lane=hash(vec2(id,seed+31.));
+            float rate=hash(vec2(id+7.,seed+5.));
+            float a=fract(phase*(.38+rate*.32)+hash(vec2(id,seed+71.)));
+            float sway=(.018+.035*rate)*sin(a*5.+lane*19.);
+            float drift=(gust-.5)*.24*a+sway;
+            vec2 pos=vec2((lane-.5)*.60+drift*a,.047+a*(.23+.16*rate));
+            float large=step(34.,id);
+            float radius=mix(.00155,.00285,rate)+large*.0021;
+            vec2 tail=vec2((gust-.5)*.0015+cos(a*5.+lane*19.)*.0014,
+                           .003+rate*.003+large*.003);
+            float core=blob(pan-pos,vec2(1./radius));
+            float streak=1.-smoothstep(0.,radius,line(pan,pos,pos-tail));
+            float fade=smoothstep(0.,.065,a)*(1.-smoothstep(.76,1.,a));
+            float glow=(.95+1.85*rate)*(.82+.18*sin(phase*9.+id));
+            c+=vec3(1.,.51,.19)*burn*seen*fade*glow*(core+.46*streak);
         }
     }
     vec2 drawer=pan+vec2(0.,.148);

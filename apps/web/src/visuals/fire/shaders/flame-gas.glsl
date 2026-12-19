@@ -72,6 +72,29 @@ vec3 surround(vec2 p) {
         cavity=logSurface(p,cavity,vec2(-.302,-.090),vec2(-.035,-.071),.034,power,true);
         cavity=logSurface(p,cavity,vec2(.034,-.087),vec2(.308,-.060),.030,power,true);
         cavity=logSurface(p,cavity,vec2(-.106,-.105),vec2(.092,-.069),.023,power,true);
+        if(smoke>0.){
+            vec2 q=vec2(p.x,p.y+.04);
+            float h=clamp(q.y/.26,0.,1.);
+            vec2 flow=vec2(q.x*7.+seed*.05,q.y*4.-phase*.3);
+            float n=noise(flow);
+            float fold=noise(flow*1.8+vec2(2.1*n,phase*.06));
+            float body=exp(-pow(q.x/.30,2.))*smoothstep(.02,.20,q.y)*(1.-smoothstep(.55,1.,h));
+            float veil=body*smoothstep(.30,.82,.55*n+.55*fold);
+            cavity=mix(cavity,vec3(.040,.044,.056)+power*vec3(.20,.12,.10)*(1.-h),clamp(smoke*3.2*veil,0.,.7));
+        }
+        if(sparks>0.){
+            float count=12.*clamp(sparks/.20,0.,1.);
+            for(int i=0;i<12;i++){
+                float h=hash(vec2(float(i),seed+53.));
+                float seen=clamp(count-float(i),0.,1.);
+                if(seen<=0.) break;
+                float a=fract(phase*(.34+h*.46)+h*9.);
+                vec2 pos=vec2((h-.5)*.50+sin(a*5.+h*13.)*.02*a,-.016+a*.215);
+                vec2 d=(p-pos)*vec2(325.,mix(310.,190.,h));
+                cavity+=vec3(1.,.47,.19)*burn*seen*exp(-dot(d,d))
+                    *smoothstep(0.,.06,a)*(1.-smoothstep(.80,1.,a))*(.36+.44*h);
+            }
+        }
         float lip=abs(p.y+.119);
         cavity+=amber*.19*power*exp(-lip*118.);
     }

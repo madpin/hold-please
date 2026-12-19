@@ -1,6 +1,6 @@
 // Tests for the fire uniform mapping, registry selection and stage choice.
 import { expect, test } from "bun:test";
-import { FIRE_PRESETS } from "@hold-please/scene";
+import { FIRE_PRESETS, woodFraction } from "@hold-please/scene";
 import { fireParams } from "./params";
 import { housingFor, rooms, stageSelection } from "./registry";
 
@@ -17,12 +17,52 @@ test("wood diameter, zoom and combustion track scene controls", () => {
   expect(a.projection).toBe(1);
   expect(b.clear[0]).toBeGreaterThan(a.clear[0]);
 });
-test("gas selects a burner, cools the palette and suppresses particulate", () => {
+test("gas selects a burner and cools the palette", () => {
   const gas = FIRE_PRESETS["fire/gas-log"].layers[0].params;
   expect(housingFor(gas).flame).toBe("gas");
   expect(fireParams(gas).clear[2]).toBeGreaterThan(fireParams(wood).clear[2]);
-  expect(fireParams(gas).sparks).toBe(0);
-  expect(fireParams(gas).smoke).toBe(0);
+});
+
+test("coal and gas particulate track the Look controls", () => {
+  const coal = FIRE_PRESETS["fire/coal-grate"].layers[0].params;
+  const gas = FIRE_PRESETS["fire/gas-log"].layers[0].params;
+  for (const key of ["smoke", "sparks"] as const) {
+    const sweep = (params: typeof wood) =>
+      [0, 0.5, 1].map(
+        (value) =>
+          fireParams({ ...params, look: { ...params.look, [key]: value } })[
+            key
+          ],
+      );
+    const [coalOff, coalHalf, coalFull] = sweep(coal);
+    const [gasOff, gasHalf, gasFull] = sweep(gas);
+    expect(coalOff).toBe(0);
+    expect(gasOff).toBe(0);
+    expect(coalHalf).toBeGreaterThan(0);
+    expect(gasHalf).toBeGreaterThan(0);
+    expect(coalFull).toBeGreaterThan(coalHalf);
+    expect(gasFull).toBeGreaterThan(gasHalf);
+    expect(coalFull).toBeGreaterThan(gasFull);
+  }
+});
+
+test("wood particulate keeps its existing mapping and electric emits none", () => {
+  for (const preset of Object.values(FIRE_PRESETS)) {
+    const params = preset.layers[0].params;
+    const { fuel, look } = params;
+    if (fuel.coal || fuel.gas) continue;
+    const wood = woodFraction(fuel);
+    const mapped = fireParams(params);
+    expect(mapped.smoke).toBe(look.smoke * (1 + fuel.moisture) * wood);
+    expect(mapped.sparks).toBe(look.sparks * (1 + fuel.resin) * wood);
+  }
+  const electric = FIRE_PRESETS["fire/electric-flame"].layers[0].params;
+  expect(
+    fireParams({
+      ...electric,
+      look: { ...electric.look, smoke: 1, sparks: 1 },
+    }),
+  ).toMatchObject({ smoke: 0, sparks: 0 });
 });
 test("director curves interpolate and hold endpoints", () => {
   const curves = {

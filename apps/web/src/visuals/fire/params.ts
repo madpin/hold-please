@@ -27,6 +27,20 @@ function sample(points: FireCurve | undefined, t: number, fallback: number) {
   return previous[1];
 }
 
+// Particulate per unit of fuel relative to dry wood: coal fumes and spits
+// somewhat, burner gas barely, electric not at all.
+const SMOKE = { coal: 0.8, gas: 0.25 };
+const SPARKS = { coal: 0.7, gas: 0.2 };
+
+function particulate(
+  control: number,
+  woodTerm: number,
+  fuel: FireParams["fuel"],
+  weight: { coal: number; gas: number },
+) {
+  return woodTerm + control * (weight.coal * fuel.coal + weight.gas * fuel.gas);
+}
+
 export function fireParams(
   p: FireParams,
   curves: FireTimelineChunk["curves"] = {},
@@ -35,6 +49,7 @@ export function fireParams(
   const { fire, fuel, room, look } = p;
   const burn = sample(curves.burn, t, fire.intensity);
   const heat = sample(curves.heat, t, burn);
+  const wood = woodFraction(fuel);
   const brightness = (0.25 + 0.75 * burn) * (0.7 + 0.3 * look.glow);
   const clear = [
     brightness * (0.46 - 0.24 * fuel.gas),
@@ -55,13 +70,23 @@ export function fireParams(
     draft: sample(curves.draft, t, p.flue.draft),
     diameter: fireDiameter(fire.size),
     flickerHz: flickerHz(fire.size),
-    wood: woodFraction(fuel),
+    wood,
     enclosure: housingEnclosure(fire.housing, p.stove.door).enclosure,
     preset: nearestPreset(p),
     flameScale: 0.4 + 1.2 * burn,
     logShift: 0,
     logRadius: fuel.logSize / 200,
-    smoke: look.smoke * (1 + fuel.moisture) * woodFraction(fuel),
-    sparks: look.sparks * (1 + fuel.resin) * woodFraction(fuel),
+    smoke: particulate(
+      look.smoke,
+      look.smoke * (1 + fuel.moisture) * wood,
+      fuel,
+      SMOKE,
+    ),
+    sparks: particulate(
+      look.sparks,
+      look.sparks * (1 + fuel.resin) * wood,
+      fuel,
+      SPARKS,
+    ),
   };
 }
