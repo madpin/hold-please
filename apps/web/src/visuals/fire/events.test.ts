@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { connectFireScene, publishFireEvents } from "../../audio/fireEvents";
+import {
+  connectFireScene,
+  publishFireEvents,
+  restartFireEvents,
+} from "../../audio/fireEvents";
 import { frameTime } from "../../audio/timing";
 import {
   createEvents,
@@ -124,6 +128,33 @@ test("a seek back dedupes replay in the new epoch while old sparks finish", () =
     { ...pop, at: 10 },
     { ...pop, at: 11.1 },
   ]);
+});
+
+test("an announced restart accepts a frame only 100 frames below the old highest", () => {
+  const events = createEvents();
+  const pop = { kind: "pop", frame: 48000, amp: 1, x: 0 } as const;
+  events.event(pop, 10);
+  events.event({ ...pop, frame: 48100 }, 10.1);
+  events.restart();
+  events.event(pop, 10.5);
+  events.event(pop, 10.6);
+  expect(events.sample(10.6).map((e) => e.at)).toEqual([10, 10.1, 10.5]);
+});
+
+test("the audio bus restart reaches a connected scene before the new engine's events", () => {
+  const events = createEvents();
+  const disconnect = connectFireScene(events);
+  try {
+    const pop = [{ kind: "pop", frame: 24000, amp: 1, x: 0 }] as const;
+    publishFireEvents(pop, 1, 48000);
+    restartFireEvents();
+    publishFireEvents(pop, 2, 48000);
+    publishFireEvents(pop, 2, 48000);
+    expect(events.sample(2.5).map((e) => e.at)).toEqual([1.5, 2.5]);
+  } finally {
+    disconnect();
+  }
+  restartFireEvents();
 });
 
 test("small frame regressions keep dedupe keys in the same epoch", () => {

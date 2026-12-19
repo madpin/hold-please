@@ -6,7 +6,7 @@ import { currentMix, fireAvailable, player } from "../state/store";
 import type { RainGlass } from "../visuals/renderer";
 import { scheduleFlash } from "../visuals/schedule";
 import { BackgroundOutput } from "./background";
-import { publishFireEvents } from "./fireEvents";
+import { publishFireEvents, restartFireEvents } from "./fireEvents";
 import type { FirePlayback } from "./fireTimeline";
 import { mediaSession } from "./mediaSession";
 import { FIRE_PARAM_RAMP_SEC, fireParamsOf, mixUpdates } from "./mixLayers";
@@ -256,6 +256,7 @@ export async function play() {
         if (data.type === "ready") {
           origin = data.origin;
           sceneOffset = data.sceneOffset;
+          restartFireEvents();
         }
         if (data.type === "meters") {
           timeline?.advance(data.time, data.seed);

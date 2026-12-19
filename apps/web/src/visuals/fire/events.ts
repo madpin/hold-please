@@ -12,7 +12,8 @@ const lightFloor = -0.01;
 const lightWindow = 0.28;
 const historyLimit = 256;
 const longHistoryLimit = 16;
-// Allow small out-of-order inserts without mistaking them for an engine restart.
+// Backstop for a restart the bus did not announce: engine frames restart at 0, so a drop of
+// more than 4096 frames (about 85 ms at 48 kHz, far above any out-of-order insert) starts a new epoch.
 const restartGuard = 4096;
 const sparkLifetime = 3.3;
 const lifetime: Record<FireVisualEvent["kind"], number> = {
@@ -143,6 +144,11 @@ export function createEvents(latencyOffset = 0) {
       .sort(compare);
   }
   return {
+    // A new engine numbers frames from 0 again: forget the old keys, let accepted sparks finish.
+    restart() {
+      keys.clear();
+      highestFrame = -Infinity;
+    },
     event(event: FireVisualEvent, at: number) {
       if (highestFrame - event.frame > restartGuard) {
         keys.clear();

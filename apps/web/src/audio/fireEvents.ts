@@ -6,6 +6,12 @@ import { frameTime } from "./timing";
 export type FireEventListener = (events: readonly TimedFireEvent[]) => void;
 
 const listeners = new Set<FireEventListener>();
+const restartListeners = new Set<() => void>();
+
+// Called when the worklet builds a new engine (seek, quality change, scene restart): its frames start at 0.
+export function restartFireEvents() {
+  for (const listener of restartListeners) listener();
+}
 
 export function subscribeFireEvents(listener: FireEventListener): () => void {
   listeners.add(listener);
@@ -17,10 +23,17 @@ export function subscribeFireEvents(listener: FireEventListener): () => void {
 // Feeds a fire scene (`FireScene.event`) from the bus; returns the unsubscribe.
 export function connectFireScene(scene: {
   event(e: TimedFireEvent, at: number): void;
+  restart?(): void;
 }): () => void {
-  return subscribeFireEvents((events) => {
+  const stop = subscribeFireEvents((events) => {
     for (const e of events) scene.event(e, e.at);
   });
+  const restart = () => scene.restart?.();
+  restartListeners.add(restart);
+  return () => {
+    stop();
+    restartListeners.delete(restart);
+  };
 }
 
 // `origin` is the worklet's currentTime at engine frame 0, as in the "ready" message.

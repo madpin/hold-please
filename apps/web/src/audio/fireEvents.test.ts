@@ -6,6 +6,7 @@ import type { TimedFireEvent } from "../visuals/fire/events";
 import {
   connectFireScene,
   publishFireEvents,
+  restartFireEvents,
   subscribeFireEvents,
 } from "./fireEvents";
 
@@ -39,4 +40,13 @@ test("a connected fire scene receives each event at its audio time", () => {
   publishFireEvents([], 2, 24000);
   stop();
   expect(calls).toEqual([["tick", 2 + 480 / 24000]]);
+});
+
+test("restartFireEvents notifies connected scenes until they disconnect", () => {
+  let restarts = 0;
+  const stop = connectFireScene({ event: () => {}, restart: () => restarts++ });
+  restartFireEvents();
+  stop();
+  restartFireEvents();
+  expect(restarts).toBe(1);
 });
