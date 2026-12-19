@@ -68,6 +68,8 @@ export function compositionPass(
         gl.uniform1f(loc("seed"), (frame.seed >>> 0) % 997);
         gl.uniform1f(loc("burn"), u.burn);
         gl.uniform1f(loc("heat"), u.heat);
+        if (source === "electric")
+          gl.uniform1f(loc("reduced"), frame.reduction);
         gl.uniform1f(loc("flicker"), calm(light.flicker, 1, frame.reduction));
         gl.uniform1f(loc("gust"), u.gust);
         gl.uniform1f(loc("size"), u.fire.size);

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { captureAccessibility } from "./fire-accessibility";
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -27,22 +28,33 @@ const { values } = parseArgs({
     fuel: { type: "string" },
     sheet: { type: "boolean" },
     rain: { type: "boolean" },
+    accessibility: { type: "string" },
+    timeout: { type: "string", default: "150" },
   },
 });
 const width = Number(values.w),
   height = Number(values.h),
   time = Number(values.t),
-  tier = Number(values.tier);
+  tier = Number(values.tier),
+  timeout = Number(values.timeout);
 if (
   ![width, height].every((x) => Number.isSafeInteger(x) && x > 0) ||
   ![0, 1, 2].includes(tier) ||
   !Number.isFinite(time) ||
+  !Number.isFinite(timeout) ||
+  timeout <= 0 ||
   !Number.isSafeInteger(Number(values.seed))
 )
   throw Error("Invalid dimensions, time, seed or tier");
 if (values.rain && values.bench)
   throw Error("--bench needs the fire route and cannot combine with --rain");
-const out = resolve(values.out ?? process.env.HP_OUT_DIR ?? ".out");
+const out = resolve(
+  values.out ??
+    process.env.HP_OUT_DIR ??
+    (values.accessibility && process.env.NAMELESS_PROJECT_OUT
+      ? join(process.env.NAMELESS_PROJECT_OUT, "hold-please-shots/F24a")
+      : ".out"),
+);
 const url = new URL(values.url ?? "http://127.0.0.1:5186");
 const chrome =
   values.chrome ??
@@ -57,6 +69,14 @@ const profile = mkdtempSync(join(tmpdir(), "fire-shots-"));
 let server: Bun.Subprocess | undefined,
   browser: Bun.Subprocess | undefined,
   socket: WebSocket | undefined;
+const watchdog = setTimeout(() => {
+  console.error(`Capture exceeded ${timeout}s`);
+  process.exitCode = 1;
+  socket?.close();
+  browser?.kill();
+  server?.kill();
+}, timeout * 1000);
+
 async function until<T>(probe: () => Promise<T | undefined>) {
   const deadline = performance.now() + 30000;
   while (performance.now() < deadline) {
@@ -101,6 +121,8 @@ try {
       values.gpu ? "--use-angle=metal" : "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
       "--disable-background-networking",
+      "--disable-audio-output",
+      "--autoplay-policy=no-user-gesture-required",
       "--no-first-run",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
@@ -190,7 +212,7 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  if (values.rain)
+  if (values.rain || values.accessibility)
     await call("Page.addScriptToEvaluateOnNewDocument", {
       source: `
   let stamp=0,next=0; const frames=new Map();
@@ -229,9 +251,19 @@ try {
       )) || undefined
     );
   });
-  await Bun.sleep(2300);
-  const benchmark = values.bench
-    ? await evaluate(`(async()=>{
+  if (values.accessibility) {
+    await captureAccessibility(
+      values.accessibility,
+      tier,
+      call,
+      evaluate,
+      out,
+      errors,
+    );
+  } else {
+    await Bun.sleep(2300);
+    const benchmark = values.bench
+      ? await evaluate(`(async()=>{
       const gl = document.querySelector("canvas").getContext("webgl2");
       const info = gl.getExtension("WEBGL_debug_renderer_info");
       const renderer = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
@@ -258,48 +290,50 @@ try {
       const samples = elapsed.slice(8).sort((a, b) => a - b);
       return { renderer, gpuMedianMs: samples[16], gpuP95Ms: samples[30] };
   })()`)
-    : undefined;
-  const frames: string[] = [];
-  let stats: unknown;
-  for (let i = 0; i < (values.sheet ? 10 : 1); i++) {
-    const t = time + i / 10;
-    stats = await evaluate(
-      values.rain
-        ? `stepRain(${t * 1000});window.__hpVisuals.stats`
-        : `window.__fireShot(${t})`,
+      : undefined;
+    const frames: string[] = [];
+    let stats: unknown;
+    for (let i = 0; i < (values.sheet ? 10 : 1); i++) {
+      const t = time + i / 10;
+      stats = await evaluate(
+        values.rain
+          ? `stepRain(${t * 1000});window.__hpVisuals.stats`
+          : `window.__fireShot(${t})`,
+      );
+      const shot = await call("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+      });
+      if (!shot.data) throw Error("Empty screenshot");
+      frames.push(shot.data);
+    }
+    let data = frames[0];
+    if (values.sheet)
+      data = String(
+        await evaluate(
+          `(async()=>{const c=document.createElement("canvas");c.width=${width * 5};c.height=${height * 2};const ctx=c.getContext("2d");const frames=${JSON.stringify(frames)};for(const [i,src] of frames.entries()){const im=new Image();im.src="data:image/png;base64,"+src;await im.decode();ctx.drawImage(im,(i%5)*${width},Math.floor(i/5)*${height});}return c.toDataURL().split(",")[1]})()`,
+        ),
+      );
+    const png = Buffer.from(data, "base64");
+    mkdirSync(out, { recursive: true });
+    const file = join(
+      out,
+      `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}${values.distance ? `-d${values.distance}` : ""}${values.stage ? `-${values.stage}` : ""}-tier${tier}${values.burn || values.size || values.fuel ? `-${width}x${height}` : ""}${values.sheet ? "-sheet" : ""}.png`,
     );
-    const shot = await call("Page.captureScreenshot", {
-      format: "png",
-      fromSurface: true,
-    });
-    if (!shot.data) throw Error("Empty screenshot");
-    frames.push(shot.data);
+    await Bun.write(file, png);
+    console.log(
+      JSON.stringify({
+        file,
+        benchmark,
+        sha256: createHash("sha256").update(png).digest("hex"),
+        stats,
+        errors,
+      }),
+    );
+    if (errors.length) process.exitCode = 1;
   }
-  let data = frames[0];
-  if (values.sheet)
-    data = String(
-      await evaluate(
-        `(async()=>{const c=document.createElement("canvas");c.width=${width * 5};c.height=${height * 2};const ctx=c.getContext("2d");const frames=${JSON.stringify(frames)};for(const [i,src] of frames.entries()){const im=new Image();im.src="data:image/png;base64,"+src;await im.decode();ctx.drawImage(im,(i%5)*${width},Math.floor(i/5)*${height});}return c.toDataURL().split(",")[1]})()`,
-      ),
-    );
-  const png = Buffer.from(data, "base64");
-  mkdirSync(out, { recursive: true });
-  const file = join(
-    out,
-    `${values.rain ? "rain" : values.preset.replace(/[^\w-]/g, "-")}-${values.seed}-t${time}${values.burn ? `-b${values.burn}` : ""}${values.size ? `-size${values.size}` : ""}${values.fuel ? `-${values.fuel}` : ""}${values.distance ? `-d${values.distance}` : ""}${values.stage ? `-${values.stage}` : ""}-tier${tier}${values.burn || values.size || values.fuel ? `-${width}x${height}` : ""}${values.sheet ? "-sheet" : ""}.png`,
-  );
-  await Bun.write(file, png);
-  console.log(
-    JSON.stringify({
-      file,
-      benchmark,
-      sha256: createHash("sha256").update(png).digest("hex"),
-      stats,
-      errors,
-    }),
-  );
-  if (errors.length) process.exitCode = 1;
 } finally {
+  clearTimeout(watchdog);
   socket?.close();
   browser?.kill();
   server?.kill();

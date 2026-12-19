@@ -152,6 +152,7 @@ void main() {
     float rise=p.y-.136;
     if(rise>-.015 && rise<.51 && abs(p.x)<.39){
         float pulse=.51+.49*pow(.5+.5*cos((t-5.8)*1.35),5.);
+        if(reduced>0.) pulse=mix(pulse,.6,reduced);
         float density=0.;
         int count=detail.x>1.5?4:2;
         for(int i=0;i<4;i++){

@@ -213,9 +213,10 @@ export function createFireScene(
     resize();
     stop();
     start();
-    wake.setRunning(!paused && quality !== 0);
+    wake.setRunning(!paused && !context.lost && quality !== 0);
   }
   function onLost() {
+    wake.setRunning(false);
     release();
     stop();
     fallback(canvas, fireParams(params, curves, clock()).clear, dim);
@@ -224,6 +225,7 @@ export function createFireScene(
     broken = false;
     resize();
     start();
+    wake.setRunning(!paused && quality !== 0);
   }
   const context = watchContext(canvas, gl, onLost, restore);
   setQuality(quality);
@@ -269,7 +271,7 @@ export function createFireScene(
     },
     resume() {
       paused = false;
-      wake.setRunning(quality !== 0);
+      wake.setRunning(!context.lost && quality !== 0);
       start();
     },
     destroy() {
