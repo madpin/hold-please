@@ -212,7 +212,7 @@ test("shows capacity and keeps playing locally", async () => {
   probeStatus = 503;
   emit("error");
   await flush();
-  expect(player.getState().streamNotice).toBe("Busy, try again in a moment");
+  expect(player.getState().streamNotice).toBe("The server is full right now.");
   expect(player.getState().playing).toBe(true);
   expect(localCalls).toEqual([]);
 });

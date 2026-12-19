@@ -12,10 +12,12 @@ import { Icon } from "./ui/Icon";
 import { ImmersiveChip } from "./ui/ImmersiveChip";
 import connection from "./ui/Llm.module.css";
 import { fireLit, muteNotice } from "./ui/layerLanes";
+import n from "./ui/notices.module.css";
 import { Onboarding } from "./ui/Onboarding";
 import s from "./ui/Player.module.css";
 import { cycle } from "./ui/PresetCarousel";
 import { sky } from "./ui/SceneArt";
+import { StreamNotice } from "./ui/StreamNotice";
 import { Toast } from "./ui/Toast";
 import { backdropCss } from "./visuals/backdrop";
 import { fromScene, safeArea } from "./visuals/params";
@@ -33,6 +35,7 @@ const Stage = lazy(() =>
   import("./visuals/Stage").then((m) => ({ default: m.Stage })),
 );
 export function App() {
+  const streamRetryAt = player((state) => state.streamRetryAt);
   const { scene, begun, notice, streamNotice, prefs, preset, transitionScene } =
     player();
   const fireOn = player(fireAvailable);
@@ -175,10 +178,17 @@ export function App() {
       <div
         aria-live="polite"
         className={
-          streamNotice || notice.startsWith("Audio could") ? s.error : s.sr
+          streamNotice || notice.startsWith("Audio could")
+            ? `${s.error} ${n.row}`
+            : s.sr
         }
       >
-        {notice.startsWith("Audio could") ? notice : streamNotice || notice}
+        <span>
+          {notice.startsWith("Audio could") ? notice : streamNotice || notice}
+        </span>
+        {streamNotice && streamRetryAt !== null && (
+          <StreamNotice key={streamRetryAt} retryAt={streamRetryAt} />
+        )}
       </div>
     </main>
   );

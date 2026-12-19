@@ -3,6 +3,7 @@ import { type AnyScene, clampMix, clampScene } from "@hold-please/scene";
 import { useRef, useState } from "react";
 import { ApiError, type SavedScene, saveScene } from "../net/api";
 import { shareLink } from "../net/shareLink";
+import { splitAny } from "../state/layers";
 import {
   addMix,
   listAllMixes,
@@ -18,7 +19,12 @@ import s from "./Sheet.module.css";
 import { shareText } from "./scenes";
 import { Toast } from "./Toast";
 
+export const FIRE_REFUSED = "This server can’t save fire scenes yet.";
+export const isFireRefused = (error: unknown) =>
+  error instanceof ApiError && error.code === "feature_disabled";
+
 function saveError(error: unknown) {
+  if (isFireRefused(error)) return FIRE_REFUSED;
   if (error instanceof ApiError) {
     if (error.status === 429)
       return error.retryAfterSec === undefined
@@ -39,6 +45,7 @@ export function ShareSheet() {
   const fireOn = player(fireAvailable);
   const [name, setName] = useState("");
   const [message, setMessage] = useState({ text: "", error: false });
+  const [fireRefused, setFireRefused] = useState(false);
   const supportsShare = typeof navigator.share === "function";
   const localLink = result && shareLink(location.origin, result.url);
 
@@ -76,6 +83,7 @@ export function ShareSheet() {
   async function save(scene: AnyScene, shareImmediately: boolean) {
     const attempt = ++saveAttempt.current;
     setBusy(true);
+    setFireRefused(false);
     setSnapshot(scene);
     setName(scene.name);
     setMessage({ text: "Saving mix…", error: false });
@@ -94,8 +102,10 @@ export function ShareSheet() {
         else void copy(url);
       }
     } catch (error) {
-      if (attempt === saveAttempt.current)
+      if (attempt === saveAttempt.current) {
+        setFireRefused(isFireRefused(error));
         setMessage({ text: saveError(error), error: true });
+      }
     } finally {
       if (attempt === saveAttempt.current) setBusy(false);
     }
@@ -196,6 +206,23 @@ export function ShareSheet() {
               </button>
             </form>
           </details>
+        </div>
+      ) : !busy && snapshot && fireRefused ? (
+        <div className={s.controls}>
+          <button
+            type="button"
+            className={s.action}
+            onClick={() => void save(splitAny(snapshot).scene, true)}
+          >
+            Save without fire
+          </button>
+          <button
+            type="button"
+            className={s.action}
+            onClick={() => setOpen(false)}
+          >
+            Cancel
+          </button>
         </div>
       ) : !busy && snapshot ? (
         <button
