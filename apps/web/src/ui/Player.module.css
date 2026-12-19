@@ -983,7 +983,8 @@
   }
 }
 
-/* Mobile bottom sheet: peek = title, transport, scenes; half and full add controls. */
+/* Mobile bottom sheet: peek = title, transport and the layer strip (scenes when
+   there is no strip); half and full add controls. */
 @media (max-width: 720px) {
   .brand {
     top: max(16px, env(safe-area-inset-top));
@@ -1085,6 +1086,7 @@
     overflow: hidden;
     padding-bottom: 0;
   }
+  .panel[data-snap="0"][data-layers] .details,
   .panel[data-snap="0"] .sound,
   .panel[data-snap="0"] [data-prompt-bar],
   .panel:not([data-snap="2"]) .heading,
