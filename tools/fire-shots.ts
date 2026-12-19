@@ -25,6 +25,8 @@ const { values } = parseArgs({
     bench: { type: "boolean" },
     burn: { type: "string" },
     size: { type: "string" },
+    smoke: { type: "string" },
+    sparks: { type: "string" },
     fuel: { type: "string" },
     sheet: { type: "boolean" },
     rain: { type: "boolean" },
@@ -236,6 +238,8 @@ try {
   for (const key of [
     "burn",
     "size",
+    "smoke",
+    "sparks",
     "fuel",
     "distance",
     "stage",

@@ -57,6 +57,15 @@ export function FireDemo() {
       params.fire[key] = n;
     }
   }
+  for (const key of ["smoke", "sparks"] as const) {
+    if (query.has(key)) {
+      const raw = query.get(key) ?? "";
+      const n = raw.trim() ? Number(raw) : Number.NaN;
+      if (!Number.isFinite(n) || n < 0 || n > 1)
+        throw Error(`Invalid fire ${key}`);
+      params.look[key] = n;
+    }
+  }
   if (query.has("distance")) {
     const distance = Number(query.get("distance"));
     if (!(distance >= 0.3 && distance <= 30))

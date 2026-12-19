@@ -89,6 +89,29 @@ vec3 surround(vec2 p) {
                 vec3(2.56,.69,.13),smoothstep(.05,.46,h));
         }
     }
+    if(smoke>0. && abs(pan.x)<.5 && pan.y>0. && pan.y<.64){
+        float h=pan.y/.64;
+        vec2 flow=vec2(pan.x*5.1+seed*.07,pan.y*3.2-phase*.34);
+        float n=noise(flow);
+        float fold=noise(flow*1.9+vec2(2.3*n,phase*.07));
+        float lean=.05*sin(phase*.5+h*4.)+.24*h*(n-.5);
+        float body=exp(-pow((pan.x-lean)/(.17+.24*h),2.));
+        float wisp=smoothstep(.28,.80,.55*n+.55*fold);
+        float veil=smoothstep(0.,.10,h)*(1.-smoothstep(.30,1.,h))*body*wisp;
+        vec3 tone=vec3(.050,.048,.050)+power*vec3(.34,.17,.085)*(1.-h)*(1.-h);
+        c=mix(c,tone,clamp(smoke*1.05*veil,0.,.8));
+    }
+    if(sparks>0.){
+        for(int i=0;i<14;i++){
+            float h=hash(vec2(float(i),seed+31.));
+            float pick=hash(vec2(float(i)+7.,seed+5.));
+            float seen=clamp((sparks-pick*.96)*7.,0.,1.);
+            float a=fract(phase*(.30+h*.42)+h*11.);
+            vec2 pos=vec2((h-.5)*.62+sin(a*5.+h*19.)*.035*a,.06+a*.50);
+            vec2 d=(pan-pos)*vec2(330.,mix(310.,130.,h*h));
+            c+=amber*burn*seen*exp(-dot(d,d))*pow(1.-a,2.)*(.4+2.6*pow(h,3.));
+        }
+    }
     vec2 drawer=pan+vec2(0.,.148);
     float cavity=box(drawer,vec2(.387,.038),.011);
     vec3 ashes=vec3(.043,.043,.049)+power*vec3(.33,.096,.031)*blob(drawer,vec2(3.7,19.));
