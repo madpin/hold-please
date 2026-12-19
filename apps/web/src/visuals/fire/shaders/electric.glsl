@@ -2,6 +2,7 @@
 precision highp float;
 in vec2 uv;
 out vec4 color;
+uniform float reduced;
 uniform vec3 led;
 /* geometry */
 
@@ -109,6 +110,7 @@ vec3 crystals(vec3 c, vec2 p, float power, float loop) {
     float edge=mask(closest+.21*sin(a*5.)-.89,.17);
     float twinkle=pow(max(0.,sin(loop*(1.+floor(stone*3.))+stone*394.)),12.);
     float flash=step(.73,stone)*twinkle*exp(-13.*dot(toward+vec2(.065,-.045),toward+vec2(.065,-.045)));
+    flash*=1.-reduced;
     vec3 glass=vec3(.089,.113,.132)*(.52+.85*facet);
     glass+=power*led*(.10+1.50*stone*facet+flash*1.9);
     glass+=vec3(.83,.88,1.)*flash*power*(.10+.77*power);
@@ -189,6 +191,7 @@ vec3 insert(vec3 room, vec2 p, float power) {
     float pulse=.71+.29*sin(loop);
     float channel=.5+.5*cos(loop+.8+p.x*4.4);
     float crossfade=mix(pulse,1.21-.48*pulse,channel);
+    if(reduced>0.) crossfade=mix(crossfade,.78,reduced);
     vec2 lens=p;
     lens.x+=haze*power*.004*sin(47.*p.y-loop*2.)*exp(-sq((p.y+.071)*19.));
     vec2 panelUV=p-vec2(0.,.019);

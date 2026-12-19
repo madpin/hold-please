@@ -1,3 +1,4 @@
+import { calm } from "../appearance";
 import { program, target } from "../flame";
 import living, { flameLight, wallLuminance } from "../rooms/living";
 import type { CreatePass, Housing } from "../types";
@@ -37,10 +38,12 @@ export function compositionPass(name: Composition): CreatePass {
         const scale = frame.tier === 2 ? 0.75 : 0.5;
         output.bind(frame.width * scale, frame.height * scale);
         gl.disable(gl.BLEND);
-        const t = frame.reducedMotion ? 0 : frame.time;
+        const t = frame.phase;
         const motion = fireMotion(t, u.draft, u.gust);
         const lamp = flameLight(housing.light, t, frame.seed, u.flickerHz);
-        const power = wallLuminance(u.burn, u.heat, u.look.glow) * lamp.flicker;
+        const power =
+          wallLuminance(u.burn, u.heat, u.look.glow) *
+          calm(lamp.flicker, 1, frame.reduction);
         const zoom = Math.min(
           1.35,
           Math.max(0.52, (housing.camera[2] / u.fire.distance) ** 0.36),
@@ -58,8 +61,8 @@ export function compositionPass(name: Composition): CreatePass {
         gl.uniform4f(
           shader.loc("motion"),
           motion.phase,
-          motion.gutter,
-          motion.bellows,
+          motion.gutter * (1 - frame.reduction),
+          motion.bellows * (1 - frame.reduction),
           motion.gust,
         );
         gl.uniform4f(
@@ -77,14 +80,14 @@ export function compositionPass(name: Composition): CreatePass {
           u.enclosure,
         );
         gl.uniform1f(shader.loc("seed"), (frame.seed >>> 0) % 8191);
-        gl.uniform1f(shader.loc("reduced"), Number(frame.reducedMotion));
+        gl.uniform1f(shader.loc("reduced"), frame.reduction);
         if (hearth) {
           gl.uniform3f(shader.loc("hearthOrigin"), ...housing.light);
           gl.uniform1f(shader.loc("hearthZoom"), u.projection);
           gl.uniform2f(
             shader.loc("hearthWobble"),
-            lamp.x - housing.light[0],
-            lamp.y - housing.light[1],
+            (lamp.x - housing.light[0]) * (1 - frame.reduction),
+            (lamp.y - housing.light[1]) * (1 - frame.reduction),
           );
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(

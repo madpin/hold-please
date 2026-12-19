@@ -3,6 +3,7 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform vec2 anchor;
+uniform float reduced;
 uniform float aspect, zoom, phase, seed, burn, heat, door, flameSize, smoke, sparks, haze;
 uniform int detail;
 
@@ -37,7 +38,8 @@ vec3 metal(float d,float textureValue,float key) {
 }
 const vec3 amber=vec3(1.,.36,.096);
 float lightPulse(float speed) {
-    return 1.+.045*sin(phase*speed+seed)+.025*sin(phase*speed*1.76+seed*.61);
+    float flicker=1.+.045*sin(phase*speed+seed)+.025*sin(phase*speed*1.76+seed*.61);
+    return reduced==0. ? flicker : mix(flicker,1.,reduced);
 }
 
 vec3 cabin(vec2 p,float power) {

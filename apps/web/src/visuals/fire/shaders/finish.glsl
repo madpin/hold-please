@@ -6,6 +6,7 @@ out vec4 color;
 uniform sampler2D scene, glow0, glow1, glow2;
 uniform bool bloomEnabled;
 uniform float frame,grain;
+// DIM
 float hash(vec2 p){
  vec3 a=fract(p.xyx*vec3(.1031,.11369,.13787));
  a+=dot(a,a.yzx+19.19);
@@ -27,5 +28,5 @@ void main(){
  float v=hash(vec2(pixel.x,floor(pixel.y*.5))+vec2(67.,113.));
  h=mix(h,1.-h,mod(pixel.x,2.));
  v=mix(v,1.-v,mod(pixel.y,2.));
- color=vec4(c+(h-v)*1.95/255.+(n-.5)*grain*grainField*shadow,1.);
+ color=vec4(nightLight(c)+(h-v)*1.95/255.+(n-.5)*grain*grainField*shadow,1.);
 }

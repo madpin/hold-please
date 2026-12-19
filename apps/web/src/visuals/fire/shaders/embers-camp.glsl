@@ -4,7 +4,7 @@ precision highp float;
 uniform vec2 viewport, source;
 uniform float time, seed, zoom, burn, gust, activity, burst;
 uniform int style;
-uniform bool reduced;
+uniform float reduced, normalCount;
 out vec2 across;
 out float opacity, warmth;
 
@@ -27,7 +27,7 @@ vec2 route(float age, vec4 n) {
 void main() {
     float id=float(gl_InstanceID);
     vec4 n=vec4(random(id+.8),random(id+97.4),random(id+223.6),random(id+341.9));
-    float cycle=fract(time*(reduced?.11:.28)+n.z);
+    float cycle=fract(time*.28+n.z);
     float age=cycle/(.45+.50*n.y);
     float keep=smoothstep(.03,.94,activity)*.8+.2;
     across=vec2((gl_VertexID&1)==0?-1.:1.,(gl_VertexID&2)==0?-1.:1.);
@@ -43,13 +43,15 @@ void main() {
     float pixelScale=clamp(min(viewport.x,viewport.y)/720.,.55,2.);
     float large=pow(n.w,7.);
     float radius=(1.03+3.75*large)*pixelScale;
-    float tail=reduced?0.:(2.0+10.5*pow(n.y,4.))*(1.-large*.86)*(1.-age*.64)*pixelScale;
+    float tail=(1.-reduced)*(2.0+10.5*pow(n.y,4.))*(1.-large*.86)*(1.-age*.64)*pixelScale;
     vec2 sprite=vec2(-path.y,path.x)*radius*2.35*across.x+
                 path*(radius*2.35+tail)*across.y;
     vec2 center=source+zoom*min(viewport.x,viewport.y)/viewport*(root+here);
     gl_Position=vec4((center+sprite/viewport)*2.-1.,0.,1.);
     opacity=smoothstep(0.,.04,age)*(1.-smoothstep(.59,1.,age))*
             (.60+.40*n.y)*min(1.22,.67+.42*sqrt(burn)+burst*.37);
+    if(id>=40.) opacity*=1.-reduced;
+    if(id>=normalCount) opacity*=reduced;
     warmth=1.-age*.65;
 }
 #else

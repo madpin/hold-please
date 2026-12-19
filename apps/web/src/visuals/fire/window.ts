@@ -1,12 +1,11 @@
 // Rain glass shading on the living-room pane.
 
-import { Flashes } from "../flash";
 import { clamp, normalize, palette } from "../params";
-import type { RainGlass } from "../renderer";
 import glassSource from "../shaders/glass.glsl?raw";
 import { program, target } from "./flame";
 import living, { livingPane } from "./rooms/living";
 import type { Frame } from "./types";
+import type { windowWeather } from "./windowWeather";
 
 function windowRegion(
   width: number,
@@ -36,49 +35,17 @@ function windowRegion(
   };
 }
 
-export function windowWeather(clock: () => number) {
-  const flashes = new Flashes();
-  const hits: { x: number; y: number; size: number; at: number }[] = [];
-  let seed = 1489;
-  return {
-    hits,
-    light(time: number, reduced: boolean) {
-      const onset = Math.max(...flashes.onsets.filter((at) => at <= time));
-      if (!Number.isFinite(onset)) return 0;
-      const rise = clamp((time - onset) / 0.1);
-      const envelope = flashes.value(time, reduced);
-      return Math.min(
-        envelope,
-        rise * rise * (3 - 2 * rise) * (reduced ? 0.3 : 1),
-      );
-    },
-    flash(strength, at = clock()) {
-      // Distant thunder lights the cloud bank without a visible channel.
-      flashes.add(at, strength, clock());
-    },
-    glassHit(x, size = 0.5) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      if (hits.length === 24) hits.shift();
-      hits.push({
-        x: clamp(x),
-        y: 0.07 + (0.86 * seed) / 4294967296,
-        size: 0.008 + 0.014 * clamp(size),
-        at: clock(),
-      });
-    },
-  } satisfies Pick<RainGlass, "flash" | "glassHit"> & {
-    light(time: number, reduced: boolean): number;
-    hits: typeof hits;
-  };
-}
-
 export function createRainWindow(
   gl: WebGL2RenderingContext,
   sources: Readonly<Record<string, string>>,
   weather: ReturnType<typeof windowWeather>,
 ) {
   const sky = program(gl, sources.vertex, sources["window-backdrop"]);
-  const finish = program(gl, sources.vertex, sources["window-finish"]);
+  const finish = program(
+    gl,
+    sources.vertex,
+    sources["window-finish"].replace("// DIM", sources.dim),
+  );
   const backdrop = target(gl);
   const pane = target(gl);
   const hits = new Float32Array(24 * 4);
@@ -110,8 +77,9 @@ export function createRainWindow(
         p = normalize(rain);
         colors = palette(p.timeOfDay);
       }
-      const time = frame.reducedMotion ? frame.time * 0.25 : frame.time;
-      const flash = p.flash * weather.light(frame.time, frame.reducedMotion);
+      const time = frame.phase;
+      const flash =
+        p.flash * weather.light(frame.time, false) * (1 - frame.reduction);
       let glass = glassPrograms.get(frame.tier);
       if (!glass) {
         // Reuse the rain shader's cap and trail field up to its material evaluation.
@@ -193,12 +161,20 @@ export function createRainWindow(
         weather.hits.shift();
       for (const [i, hit] of weather.hits.entries()) {
         hits.set(
-          [hit.x, hit.y, hit.size, clamp(3 - (frame.time - hit.at), 0, 3)],
+          [
+            hit.x,
+            hit.y,
+            hit.size * (1 - frame.reduction),
+            clamp(3 - (frame.time - hit.at), 0, 3),
+          ],
           i * 4,
         );
       }
       gl.uniform4fv(glass.loc("hits[0]"), hits);
-      gl.uniform1i(glass.loc("hitCount"), weather.hits.length);
+      gl.uniform1i(
+        glass.loc("hitCount"),
+        frame.reduction === 1 ? 0 : weather.hits.length,
+      );
       draw();
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -211,6 +187,7 @@ export function createRainWindow(
       gl.uniform2f(finish.loc("halfPane"), ...livingPane.half);
       gl.uniform1f(finish.loc("skew"), livingPane.skew);
       gl.uniform1f(finish.loc("strike"), flash);
+      gl.uniform1f(finish.loc("dim"), frame.dim);
       gl.uniform1f(finish.loc("rain"), p.intensity);
       gl.uniform1f(finish.loc("time"), time % 1000);
       if (!flash) {

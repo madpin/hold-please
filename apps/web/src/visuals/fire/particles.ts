@@ -6,7 +6,7 @@ import type { CreatePass, Pass } from "./types";
 
 export function particleCounts(tier: Tier, reduced: boolean) {
   if (!tier) return { embers: 0, sparks: 0 };
-  if (reduced) return { embers: 40, sparks: 20 };
+  if (reduced) return { embers: 40, sparks: 0 };
   return tier === 1
     ? { embers: 60, sparks: 120 }
     : { embers: 200, sparks: 400 };
@@ -126,8 +126,8 @@ const createParticles: CreatePass = (gl, sources) => {
   }
   return {
     draw(frame) {
-      const { time, seed, uniforms, reducedMotion } = frame;
-      const { embers, sparks } = particleCounts(frame.tier, reducedMotion);
+      const { time, phase, seed, uniforms, reduction } = frame;
+      const { embers, sparks } = particleCounts(frame.tier, reduction === 1);
       if (time < previousTime) {
         active = [];
         seen.clear();
@@ -171,7 +171,7 @@ const createParticles: CreatePass = (gl, sources) => {
         priorSeed = seed;
       }
       const loc = shader.loc;
-      const localTime = ((time % 16) + 16) % 16;
+      const localTime = ((phase % 16) + 16) % 16;
       gl.uniform1f(loc("localTime"), localTime);
       gl.uniform1f(loc("burn"), uniforms.burn);
       gl.uniform1f(loc("projection"), uniforms.projection);
@@ -183,7 +183,7 @@ const createParticles: CreatePass = (gl, sources) => {
         frame.housing.light[0],
         frame.housing.light[1],
       );
-      gl.uniform1i(loc("reduced"), +reducedMotion);
+      gl.uniform1f(loc("reduced"), reduction);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       instances(ambient);

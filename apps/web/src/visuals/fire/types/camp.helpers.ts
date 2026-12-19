@@ -1,3 +1,4 @@
+import { calm } from "../appearance";
 import { program, target } from "../flame";
 import { flameLight } from "../rooms/living";
 import type { CreatePass, Frame, Housing } from "../types";
@@ -40,14 +41,9 @@ export function compositionPass(
         frame.textures.delete(layer);
         if (!shader.use()) return;
         const { width, height, uniforms: u, housing } = frame;
-        const time = ((frame.time % 1000) + 1000) % 1000;
+        const time = ((frame.phase % 1000) + 1000) % 1000;
         const { x, y, scale } = composition(frame);
-        const light = flameLight(
-          [x, y, 0],
-          frame.reducedMotion ? 0 : time,
-          frame.seed,
-          u.flickerHz,
-        );
+        const light = flameLight([x, y, 0], time, frame.seed, u.flickerHz);
         const full = frame.tier === 2;
         const resolution =
           layer === "room" ? (full ? 0.65 : 0.43) : full ? 0.54 : 0.34;
@@ -61,14 +57,20 @@ export function compositionPass(
           height / Math.min(width, height),
         );
         gl.uniform2f(loc("origin"), x, y);
-        gl.uniform2f(loc("lightOffset"), light.x - x, light.y - y);
+        gl.uniform2f(
+          loc("lightOffset"),
+          calm(light.x - x, 0, frame.reduction),
+          calm(light.y - y, 0, frame.reduction),
+        );
         gl.uniform1f(loc("zoom"), scale);
-        const noiseTime = ((frame.time % 16384) + 16384) % 16384;
-        gl.uniform1f(loc("time"), noiseTime * (frame.reducedMotion ? 0.32 : 1));
+        const noiseTime = ((frame.phase % 16384) + 16384) % 16384;
+        gl.uniform1f(loc("time"), noiseTime);
         gl.uniform1f(loc("seed"), (frame.seed >>> 0) % 997);
         gl.uniform1f(loc("burn"), u.burn);
         gl.uniform1f(loc("heat"), u.heat);
-        gl.uniform1f(loc("flicker"), light.flicker);
+        if (source === "electric")
+          gl.uniform1f(loc("reduced"), frame.reduction);
+        gl.uniform1f(loc("flicker"), calm(light.flicker, 1, frame.reduction));
         gl.uniform1f(loc("gust"), u.gust);
         gl.uniform1f(loc("size"), u.fire.size);
         gl.uniform1f(loc("flameScale"), u.flameScale);
@@ -77,7 +79,7 @@ export function compositionPass(
         gl.uniform1f(loc("glow"), u.look.glow);
         gl.uniform1f(
           loc("haze"),
-          frame.tier === 2 && !frame.reducedMotion ? u.look.haze : 0,
+          frame.tier === 2 ? u.look.haze * (1 - frame.reduction) : 0,
         );
         gl.uniform1f(loc("draft"), u.draft);
         gl.uniform1i(loc("full"), Number(full));
@@ -129,7 +131,7 @@ const particles: CreatePass = (gl, sources) => {
       frame.textures.delete("particles");
       if (!shader.use()) return;
       const { x, y, scale } = composition(frame);
-      const { width, height, housing, tier, uniforms, reducedMotion } = frame;
+      const { width, height, housing, tier, uniforms, reduction } = frame;
       const { burn, sparks, gust } = uniforms;
       if (sparks <= 0 || burn <= 0) return;
       const style =
@@ -139,22 +141,23 @@ const particles: CreatePass = (gl, sources) => {
             ? 2
             : 1;
       const lift = style === 3 ? 0.648 : style === 2 ? 0.135 : 0.15;
-      const localTime = ((frame.time % 100) + 100) % 100;
-      const burst = frame.events.reduce(
-        (sum, event) =>
-          event.kind === "relay" ||
-          event.kind === "sizzle" ||
-          event.kind === "gust"
-            ? sum
-            : sum + event.amp * Math.exp(-3 * (frame.time - event.at)),
-        0,
-      );
+      const localTime = ((frame.phase % 100) + 100) % 100;
+      const burst =
+        (1 - reduction) *
+        frame.events.reduce(
+          (sum, event) =>
+            event.kind === "relay" ||
+            event.kind === "sizzle" ||
+            event.kind === "gust"
+              ? sum
+              : sum + event.amp * Math.exp(-3 * (frame.time - event.at)),
+          0,
+        );
       const base = style === 3 ? 22 : style === 2 ? 40 : 102;
-      const count = reducedMotion
-        ? 14
-        : tier === 2
-          ? base
-          : Math.ceil(base * 0.63);
+      const normalCount = tier === 2 ? base : Math.ceil(base * 0.63);
+      const count =
+        reduction === 1 ? 40 : Math.max(normalCount, reduction ? 40 : 0);
+
       output.bind(width, height);
       gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0, 0, 0, 0);
@@ -177,7 +180,8 @@ const particles: CreatePass = (gl, sources) => {
       );
       gl.uniform1f(loc("burst"), Math.min(1, burst));
       gl.uniform1i(loc("style"), style);
-      gl.uniform1i(loc("reduced"), Number(reducedMotion));
+      gl.uniform1f(loc("reduced"), reduction);
+      gl.uniform1f(loc("normalCount"), normalCount);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);

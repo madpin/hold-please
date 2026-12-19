@@ -132,7 +132,7 @@ vec3 flameVolume(vec2 q,float t,float gas,float turbulence) {
     return light;
 }
 vec3 sparks(vec2 q,float speed,float spread,float shower) {
-    if(q.y<-.095 || q.y>.66 || abs(q.x)>.55 || reduced>.5) return vec3(0.);
+    if(q.y<-.095 || q.y>.66 || abs(q.x)>.55 || reduced>=1.) return vec3(0.);
     vec3 c=vec3(0.);
     int count=detail.x>1.5?48:26;
     float t=motion.x;
@@ -155,7 +155,7 @@ vec3 sparks(vec2 q,float speed,float spread,float shower) {
         float glow=edge(d,390.)*.22+cover(d-size,.0015);
         c+=temperature(clamp(1.15-age*.8,0.,1.))*glow*(1.-smoothstep(.25,1.08+k,age))*(.35+.65*shower);
     }
-    return c;
+    return (1.-reduced)*(c);
 }
 void finishScene(vec3 c) {
     float d=hash(gl_FragCoord.xy)-hash(gl_FragCoord.xy+vec2(23.,17.));

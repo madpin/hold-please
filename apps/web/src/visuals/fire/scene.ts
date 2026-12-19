@@ -6,6 +6,8 @@ import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
+import { calm, motionPhase, transition, unit } from "./appearance";
+import { watchContext } from "./context";
 import { createEvents, eventMotion, type FireVisualEvent } from "./events";
 import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
@@ -21,7 +23,9 @@ import type {
   Pass,
   Room,
 } from "./types";
-import { createRainWindow, windowWeather } from "./window";
+import { screenWakeLock } from "./wakeLock";
+import { createRainWindow } from "./window";
+import { windowWeather } from "./windowWeather";
 
 const fragments = import.meta.glob<string>("./shaders/*.glsl", {
   query: "?raw",
@@ -44,6 +48,7 @@ export function createFireScene(
   const controller = new QualityController();
   const clock = opts.clock ?? visualClock();
   let { params, curves, quality = "auto" } = opts;
+  const wake = screenWakeLock(document, navigator);
   const weather = windowWeather(clock);
   let pane: ReturnType<typeof createRainWindow> | undefined;
   let rain: Partial<VisualParams> | null = null;
@@ -51,12 +56,19 @@ export function createFireScene(
     raf = 0,
     paused = false,
     dead = false,
-    lost = false,
     broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
   const textures = new Map<Pass, WebGLTexture>();
   const events = createEvents(opts.eventLatencyOffset);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let overrideMotion = opts.reducedMotion;
+  const initialMotion = overrideMotion ?? motion.matches;
+  const easeMotion = transition(Number(initialMotion));
+  const phaseAt = motionPhase(initialMotion);
+  let dim = unit(opts.dim ?? 0);
+  let targetDim = dim;
+  const easeDim = transition(dim);
+  let reduction = Number(initialMotion);
   function release() {
     pane?.destroy();
     pane = undefined;
@@ -67,24 +79,25 @@ export function createFireScene(
   function draw() {
     const tier = controller.stats.tier;
     canvas.hidden = tier === 0;
-    if (!tier || lost || dead) return;
+    if (!tier || context.lost || dead) return;
     const time = clock();
     const uniforms = fireParams(params, curves, time);
     const currentEvents = events.sample(time);
-    const reducedMotion = opts.reducedMotion ?? motion.matches;
-    uniforms.flameScale *= 1 + events.light(time, reducedMotion, currentEvents);
-    if (!reducedMotion && currentEvents.length) {
+    const phase = phaseAt(time, reduction);
+    const motionWeight = 1 - reduction;
+    uniforms.flameScale *=
+      1 + motionWeight * events.light(time, false, currentEvents);
+    if (motionWeight && currentEvents.length) {
       const effect = eventMotion(time, currentEvents);
-      uniforms.flameScale *= effect.flame;
-      uniforms.gust += effect.lean;
-      uniforms.smoke += 0.2 * effect.steam;
-      uniforms.logShift = 0.025 * effect.logShift;
+      uniforms.flameScale *= calm(effect.flame, 1, reduction);
+      uniforms.gust += effect.lean * motionWeight;
+      uniforms.smoke += 0.2 * effect.steam * motionWeight;
+      uniforms.logShift = 0.025 * effect.logShift * motionWeight;
     }
     if (!gl || broken) {
-      fallback(canvas, uniforms.clear);
+      fallback(canvas, uniforms.clear, dim);
       return;
     }
-    recover(canvas);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(...uniforms.clear, 1);
@@ -118,11 +131,13 @@ export function createFireScene(
       housing,
       room,
       window: rain,
-      reducedMotion,
+      reduction,
+      phase,
+      dim,
     };
     try {
       for (const name of housing.passes) {
-        if (name === "haze" && (tier !== 2 || frame.reducedMotion)) {
+        if (name === "haze" && (tier !== 2 || reduction === 1)) {
           textures.delete("haze");
           continue;
         }
@@ -142,14 +157,16 @@ export function createFireScene(
         pane ??= createRainWindow(gl, sources, weather);
         pane.draw(frame);
       }
+      if (frame.presented && !gl.isContextLost()) recover(canvas);
     } catch (error) {
+      if (gl.isContextLost()) return;
       // A failed link or incomplete target would otherwise throw every frame.
       console.error(error);
       broken = true;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       release();
       canvas.hidden = false;
-      fallback(canvas, uniforms.clear);
+      fallback(canvas, uniforms.clear, dim);
     }
   }
   function resize() {
@@ -163,10 +180,13 @@ export function createFireScene(
   }
   function tick(stamp: number) {
     raf = 0;
-    if (paused || dead || lost) return;
+    if (paused || dead || context.lost) return;
     const before = controller.stats.tier;
     if (prior !== undefined)
       controller.sample(stamp - prior, quality === "auto");
+    const dt = prior === undefined ? 0 : Math.max(0, (stamp - prior) / 1000);
+    reduction = easeMotion(Number(overrideMotion ?? motion.matches), dt);
+    dim = easeDim(targetDim, dt);
     prior = stamp;
     if (before !== controller.stats.tier) {
       broken = false;
@@ -181,7 +201,7 @@ export function createFireScene(
     controller.reset();
   }
   function start() {
-    if (!raf && !paused && !dead && !lost && controller.stats.tier)
+    if (!raf && !paused && !dead && !context.lost && controller.stats.tier)
       raf = requestAnimationFrame(tick);
   }
   function setQuality(q: Quality) {
@@ -193,24 +213,21 @@ export function createFireScene(
     resize();
     stop();
     start();
+    wake.setRunning(!paused && !context.lost && quality !== 0);
   }
-  function onLost(e: Event) {
-    e.preventDefault();
-    lost = true;
-    pane = undefined;
-    active.clear();
-    textures.clear();
+  function onLost() {
+    wake.setRunning(false);
+    release();
     stop();
-    fallback(canvas, fireParams(params, curves, clock()).clear);
+    fallback(canvas, fireParams(params, curves, clock()).clear, dim);
   }
   function restore() {
-    lost = false;
     broken = false;
     resize();
     start();
+    wake.setRunning(!paused && quality !== 0);
   }
-  canvas.addEventListener("webglcontextlost", onLost);
-  canvas.addEventListener("webglcontextrestored", restore);
+  const context = watchContext(canvas, gl, onLost, restore);
   setQuality(quality);
   const disconnectEvents = connectFireScene(events);
   return {
@@ -219,6 +236,12 @@ export function createFireScene(
       events.event(e, at);
     },
     setQuality,
+    setDim(value: number) {
+      targetDim = unit(value);
+    },
+    setReducedMotion(value?: boolean) {
+      overrideMotion = value;
+    },
     resize,
     setParams(p: FireParams, c?: FireTimelineChunk["curves"]) {
       if (
@@ -243,19 +266,22 @@ export function createFireScene(
     },
     pause() {
       paused = true;
+      wake.setRunning(false);
       stop();
     },
     resume() {
       paused = false;
+      wake.setRunning(!context.lost && quality !== 0);
       start();
     },
     destroy() {
       dead = true;
+      wake.destroy();
       disconnectEvents();
       stop();
       release();
-      canvas.removeEventListener("webglcontextlost", onLost);
-      canvas.removeEventListener("webglcontextrestored", restore);
+      recover(canvas);
+      context.destroy();
     },
   };
 }

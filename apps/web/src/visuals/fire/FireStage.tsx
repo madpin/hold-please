@@ -18,14 +18,13 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
   useEffect(() => {
     windowRain.current = rain;
   }, [rain]);
-  const { seed, clock, reducedMotion } = fire;
+  const { seed, clock } = fire;
   useEffect(() => {
     if (!node.current) return;
     const api = createFireScene(node.current, {
       ...initial.current,
       seed,
       clock,
-      reducedMotion,
     });
     api.setWindow(windowRain.current ?? null);
     scene.current = api;
@@ -42,7 +41,7 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
       scene.current = null;
       if (fireRef) fireRef.current = null;
     };
-  }, [seed, clock, reducedMotion, fireRef]);
+  }, [seed, clock, fireRef]);
   useEffect(
     () => scene.current?.setParams(fire.params, fire.curves),
     [fire.params, fire.curves],
@@ -51,12 +50,17 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
     () => scene.current?.setQuality(fire.quality ?? "auto"),
     [fire.quality],
   );
+  useEffect(
+    () => scene.current?.setReducedMotion(fire.reducedMotion),
+    [fire.reducedMotion],
+  );
+  useEffect(() => scene.current?.setDim(fire.dim ?? 0), [fire.dim]);
   useEffect(() => scene.current?.setWindow(rain ?? null), [rain]);
   return (
     <div
       className="hp-stage"
       aria-hidden="true"
-      style={{ background: "#15100f" }}
+      style={{ background: "#15100f", pointerEvents: "none" }}
     >
       <canvas ref={node} />
     </div>

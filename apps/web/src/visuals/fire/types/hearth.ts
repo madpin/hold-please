@@ -11,7 +11,7 @@ const haze: CreatePass = (gl, sources) => {
     draw(frame) {
       frame.textures.delete("haze");
       const room = frame.textures.get("room");
-      if (!room || frame.tier !== 2 || frame.reducedMotion || !shader.use())
+      if (!room || frame.tier !== 2 || frame.reduction === 1 || !shader.use())
         return;
       const w = frame.width,
         h = frame.height;
@@ -27,9 +27,10 @@ const haze: CreatePass = (gl, sources) => {
       );
       gl.uniform1f(shader.loc("scale"), frame.uniforms.projection);
       gl.uniform1f(shader.loc("heat"), frame.uniforms.heat);
+      gl.uniform1f(shader.loc("motionWeight"), 1 - frame.reduction);
       gl.uniform1f(
         shader.loc("phase"),
-        (frame.time % 1000) + (frame.seed % 73),
+        (frame.phase % 1000) + (frame.seed % 73),
       );
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       frame.textures.set("haze", output.texture);

@@ -45,11 +45,9 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
           housing.light[0] + (0.48 - housing.light[0]) * portrait,
           housing.light[1],
         );
-        gl.uniform1f(
-          shader.loc("phase"),
-          (frame.time % 1000) * (frame.reducedMotion ? 0.35 : 1),
-        );
+        gl.uniform1f(shader.loc("phase"), frame.phase % 1000);
         gl.uniform1f(shader.loc("seed"), (frame.seed >>> 0) % 4093);
+        gl.uniform1f(shader.loc("reduced"), frame.reduction);
         gl.uniform1f(shader.loc("burn"), u.burn);
         gl.uniform1f(shader.loc("heat"), u.heat * (0.65 + 0.35 * u.look.glow));
         gl.uniform1f(shader.loc("door"), stoveDoor(u.enclosure));
@@ -60,11 +58,11 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
         gl.uniform1f(shader.loc("smoke"), u.smoke);
         gl.uniform1f(
           shader.loc("sparks"),
-          frame.tier === 2 && !frame.reducedMotion ? u.sparks : 0,
+          frame.tier === 2 ? u.sparks * (1 - frame.reduction) : 0,
         );
         gl.uniform1f(
           shader.loc("haze"),
-          frame.tier === 2 && !frame.reducedMotion ? u.look.haze : 0,
+          frame.tier === 2 ? u.look.haze * (1 - frame.reduction) : 0,
         );
         gl.uniform1i(shader.loc("detail"), Number(frame.tier === 2));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
