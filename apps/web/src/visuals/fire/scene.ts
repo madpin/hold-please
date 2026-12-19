@@ -22,6 +22,7 @@ import type {
   Pass,
   Room,
 } from "./types";
+import { screenWakeLock } from "./wakeLock";
 import { createRainWindow, windowWeather } from "./window";
 
 const fragments = import.meta.glob<string>("./shaders/*.glsl", {
@@ -45,6 +46,7 @@ export function createFireScene(
   const controller = new QualityController();
   const clock = opts.clock ?? visualClock();
   let { params, curves, quality = "auto" } = opts;
+  const wake = screenWakeLock(document, navigator);
   const weather = windowWeather(clock);
   let pane: ReturnType<typeof createRainWindow> | undefined;
   let rain: Partial<VisualParams> | null = null;
@@ -204,6 +206,7 @@ export function createFireScene(
     resize();
     stop();
     start();
+    wake.setRunning(!paused && quality !== 0);
   }
   function onLost(e: Event) {
     e.preventDefault();
@@ -257,14 +260,17 @@ export function createFireScene(
     },
     pause() {
       paused = true;
+      wake.setRunning(false);
       stop();
     },
     resume() {
       paused = false;
+      wake.setRunning(quality !== 0);
       start();
     },
     destroy() {
       dead = true;
+      wake.destroy();
       disconnectEvents();
       stop();
       release();
