@@ -53,6 +53,7 @@ export function createRainWindow(
   let rain: Frame["window"];
   let p = normalize({});
   let colors = palette(p.timeOfDay);
+  let lastGlassTier = 0;
   const glassPrograms = new Map<number, ReturnType<typeof program>>();
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -81,7 +82,13 @@ export function createRainWindow(
       const time = frame.phase;
       const flash =
         p.flash * weather.light(frame.time, false) * (1 - frame.reduction);
-      let glass = glassPrograms.get(frame.tier);
+      // Keep the linked glass program during an automatic cut. The smaller pane
+      // targets save fill without dropping the window while a new variant links.
+      const glassTier =
+        frame.qualityStep >= FireStep.FlameDetail && lastGlassTier === 2
+          ? 2
+          : frame.tier;
+      let glass = glassPrograms.get(glassTier);
       if (!glass) {
         // Reuse the rain shader's cap and trail field up to its material evaluation.
         const end = glassSource.indexOf("  float coarse=");
@@ -96,13 +103,14 @@ export function createRainWindow(
         glass = program(
           gl,
           sources.vertex,
-          frame.tier === 1
+          glassTier === 1
             ? source.replace("#version 300 es", "#version 300 es\n#define LITE")
             : source,
         );
-        glassPrograms.set(frame.tier, glass);
+        glassPrograms.set(glassTier, glass);
       }
       if (!glass.use() || !finish.use() || !sky.use()) return;
+      lastGlassTier = glassTier;
       const scale = frame.tier === 1 ? 0.65 : 1;
       gl.activeTexture(gl.TEXTURE0);
       gl.disable(gl.BLEND);
