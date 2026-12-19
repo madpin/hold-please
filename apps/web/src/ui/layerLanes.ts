@@ -82,3 +82,6 @@ export function fireLit(layers: Layers) {
 export function muteNotice(type: LayerKind, muted: boolean) {
   return `${LAYER_NAMES[type]} ${muted ? "muted" : "on"}`;
 }
+
+/** Minimum M/S (mute/solo) tap target in CSS px; LayerStrip.module.css `.ms` must match. */
+export const MS_TARGET_PX = 44;
