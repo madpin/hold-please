@@ -898,13 +898,13 @@ With both layers, the room has a **window** in its back wall. The window region 
 | Embers | 60 | 200 | 40, slower |
 | Sparks (pool) | 120 | 400 | 0–20, no streaks |
 | Smoke | 1 layer, quarter-res | 2 layers, half-res | 1, slower |
-| Flame resolution | 0.5× of the 0.6× canvas | 0.5×, hero raymarch 12–16 steps | tier's |
+| Flame resolution | 0.5× of the 0.5× internal resolution | 0.5×, hero raymarch 12–16 steps | tier's |
 | fbm octaves / warp levels | 3 / 1 | 5 / 2 | 3 / 1 |
 | Bloom | off | 3 mips | 2 mips |
 | Heat haze | off or minimal | on | off |
 | Room soft shadows | off | 8–12 steps | tier's |
 
-Counts are starting values **[E]**, tuned on a phone in F24. **GPU budget:** tier 2 about 16 ms on a mid-range phone (room 3, flame 4, smoke 1.5, particles 2, bloom 2, composite 1.5, headroom 2), tier 1 about 25 ms. The governor's slow threshold is 20 ms median, so tier 2 stays under 16 ms. **Fire levers below the tier switch:** flame resolution scale, octaves, particle pool cap and haze on/off step down first (a gentle change); the governor never steps up. Hidden tab: 15 fps; ambient mode may cap at 30 fps. `highp` for the noise phase and time (the clock is passed unwrapped from a double, with float32 resolution below 8 ms through 24 h), `mediump` only for particles. Compile shaders asynchronously (`KHR_parallel_shader_compile` where present) and only the variant that is selected. No `readPixels`.
+The tier 2 GPU target is about 16 ms. Fire auto quality starts at tier 1 for viewports up to 600 CSS px wide and tier 2 otherwise. After warmup, three consecutive one-second windows above 25 ms p95 reduce internal resolution, then particle count, shadow and light passes, haze and streaks, flame detail, and finally frame rate (30 fps). Sustained overload at the cap selects tier 0. Automatic quality only steps down. Hidden and offscreen stages stop drawing and cancel their animation callback. `highp` for the noise phase and time (the clock is passed unwrapped from a double, with float32 resolution below 8 ms through 24 h), `mediump` only for particles. Compile shaders asynchronously (`KHR_parallel_shader_compile` where present) and only the variant that is selected. No `readPixels`.
 
 ### 7.7 Audio events to picture
 
