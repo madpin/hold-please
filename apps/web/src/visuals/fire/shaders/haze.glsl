@@ -5,7 +5,7 @@ in vec2 uv;
 out vec4 color;
 uniform sampler2D room;
 uniform vec2 screen, origin;
-uniform float phase,heat,scale;
+uniform float phase,heat,scale,motionWeight;
 void main(){
     vec2 p=(uv-origin)*screen/(min(screen.x,screen.y)*scale);
     float plume=exp(-dot(p*vec2(7.,4.)-vec2(0.,.48),p*vec2(7.,4.)-vec2(0.,.48)))*smoothstep(-.02,.04,p.y);
@@ -26,5 +26,5 @@ void main(){
         vec2 disc=sqrt(k/12.)*vec2(cos(k*goldenAngle),sin(k*goldenAngle));
         sum+=texture(room,sampleUV+pixel*disc);
     }
-    color=sum/13.;
+    color=motionWeight==1. ? sum/13. : mix(texture(room,uv),sum/13.,motionWeight);
 }

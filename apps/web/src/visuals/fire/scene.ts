@@ -6,6 +6,7 @@ import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
+import { calm, motionPhase, transition } from "./appearance";
 import { createEvents, eventMotion, type FireVisualEvent } from "./events";
 import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
@@ -57,6 +58,11 @@ export function createFireScene(
   const textures = new Map<Pass, WebGLTexture>();
   const events = createEvents(opts.eventLatencyOffset);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let overrideMotion = opts.reducedMotion;
+  const initialMotion = overrideMotion ?? motion.matches;
+  const easeMotion = transition(Number(initialMotion));
+  const phaseAt = motionPhase(initialMotion);
+  let reduction = Number(initialMotion);
   function release() {
     pane?.destroy();
     pane = undefined;
@@ -71,14 +77,16 @@ export function createFireScene(
     const time = clock();
     const uniforms = fireParams(params, curves, time);
     const currentEvents = events.sample(time);
-    const reducedMotion = opts.reducedMotion ?? motion.matches;
-    uniforms.flameScale *= 1 + events.light(time, reducedMotion, currentEvents);
-    if (!reducedMotion && currentEvents.length) {
+    const phase = phaseAt(time, reduction);
+    const motionWeight = 1 - reduction;
+    uniforms.flameScale *=
+      1 + motionWeight * events.light(time, false, currentEvents);
+    if (motionWeight && currentEvents.length) {
       const effect = eventMotion(time, currentEvents);
-      uniforms.flameScale *= effect.flame;
-      uniforms.gust += effect.lean;
-      uniforms.smoke += 0.2 * effect.steam;
-      uniforms.logShift = 0.025 * effect.logShift;
+      uniforms.flameScale *= calm(effect.flame, 1, reduction);
+      uniforms.gust += effect.lean * motionWeight;
+      uniforms.smoke += 0.2 * effect.steam * motionWeight;
+      uniforms.logShift = 0.025 * effect.logShift * motionWeight;
     }
     if (!gl || broken) {
       fallback(canvas, uniforms.clear);
@@ -118,11 +126,12 @@ export function createFireScene(
       housing,
       room,
       window: rain,
-      reducedMotion,
+      reduction,
+      phase,
     };
     try {
       for (const name of housing.passes) {
-        if (name === "haze" && (tier !== 2 || frame.reducedMotion)) {
+        if (name === "haze" && (tier !== 2 || reduction === 1)) {
           textures.delete("haze");
           continue;
         }
@@ -167,6 +176,8 @@ export function createFireScene(
     const before = controller.stats.tier;
     if (prior !== undefined)
       controller.sample(stamp - prior, quality === "auto");
+    const dt = prior === undefined ? 0 : Math.max(0, (stamp - prior) / 1000);
+    reduction = easeMotion(Number(overrideMotion ?? motion.matches), dt);
     prior = stamp;
     if (before !== controller.stats.tier) {
       broken = false;
@@ -219,6 +230,9 @@ export function createFireScene(
       events.event(e, at);
     },
     setQuality,
+    setReducedMotion(value?: boolean) {
+      overrideMotion = value;
+    },
     resize,
     setParams(p: FireParams, c?: FireTimelineChunk["curves"]) {
       if (

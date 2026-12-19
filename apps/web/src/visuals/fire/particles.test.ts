@@ -8,7 +8,7 @@ describe("fire particle populations", () => {
     expect(particleCounts(1, false)).toEqual({ embers: 60, sparks: 120 });
     expect(particleCounts(2, false)).toEqual({ embers: 200, sparks: 400 });
     for (const tier of [1, 2] as const)
-      expect(particleCounts(tier, true)).toEqual({ embers: 40, sparks: 20 });
+      expect(particleCounts(tier, true)).toEqual({ embers: 40, sparks: 0 });
   });
   test("trajectories can be sampled out of order or after a long seek", () => {
     for (const kind of ["ember", "spark"] as const) {

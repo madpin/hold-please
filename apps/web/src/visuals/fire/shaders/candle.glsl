@@ -2,7 +2,7 @@ void main() {
     vec2 p=scenePoint();
     float t=motion.x;
     float flutter=noise(vec2(t*2.7,17.));
-    float gutter=motion.y*step(.5,1.-reduced);
+    float gutter=motion.y;
     float lean=(flutter-.48)*.028+.092*gutter;
     vec2 lamp=vec2(lean*.53,.064);
     vec3 key=warm((p-lamp)*vec2(4.5,4.),.64)*(1.-.53*gutter);

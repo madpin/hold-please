@@ -1,4 +1,5 @@
 // Living-room lighting and offscreen pass.
+import { calm } from "../appearance";
 import type { CreatePass, RGB, Room } from "../types";
 
 function signedHash(index: number, seed: number) {
@@ -125,7 +126,7 @@ const create: CreatePass = (gl, sources) => {
       const { housing, uniforms } = frame;
       const light = flameLight(
         housing.light,
-        frame.reducedMotion ? 0 : frame.time,
+        frame.phase,
         frame.seed,
         uniforms.flickerHz,
       );
@@ -140,11 +141,15 @@ const create: CreatePass = (gl, sources) => {
         housing.camera[2] / uniforms.projection,
       );
       gl.uniform3f(locations.origin, ...housing.light);
-      gl.uniform2f(locations.light, light.x, light.y);
+      gl.uniform2f(
+        locations.light,
+        calm(light.x, housing.light[0], frame.reduction),
+        calm(light.y, housing.light[1], frame.reduction),
+      );
       gl.uniform1f(
         locations.power,
         wallLuminance(uniforms.burn, uniforms.heat, uniforms.look.glow) *
-          light.flicker,
+          calm(light.flicker, 1, frame.reduction),
       );
       const radius = 0.34;
       gl.uniform1f(locations.radius, radius);

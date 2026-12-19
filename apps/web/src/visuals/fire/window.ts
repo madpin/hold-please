@@ -110,8 +110,9 @@ export function createRainWindow(
         p = normalize(rain);
         colors = palette(p.timeOfDay);
       }
-      const time = frame.reducedMotion ? frame.time * 0.25 : frame.time;
-      const flash = p.flash * weather.light(frame.time, frame.reducedMotion);
+      const time = frame.phase;
+      const flash =
+        p.flash * weather.light(frame.time, false) * (1 - frame.reduction);
       let glass = glassPrograms.get(frame.tier);
       if (!glass) {
         // Reuse the rain shader's cap and trail field up to its material evaluation.
@@ -193,12 +194,20 @@ export function createRainWindow(
         weather.hits.shift();
       for (const [i, hit] of weather.hits.entries()) {
         hits.set(
-          [hit.x, hit.y, hit.size, clamp(3 - (frame.time - hit.at), 0, 3)],
+          [
+            hit.x,
+            hit.y,
+            hit.size * (1 - frame.reduction),
+            clamp(3 - (frame.time - hit.at), 0, 3),
+          ],
           i * 4,
         );
       }
       gl.uniform4fv(glass.loc("hits[0]"), hits);
-      gl.uniform1i(glass.loc("hitCount"), weather.hits.length);
+      gl.uniform1i(
+        glass.loc("hitCount"),
+        frame.reduction === 1 ? 0 : weather.hits.length,
+      );
       draw();
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

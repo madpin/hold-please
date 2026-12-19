@@ -38,7 +38,8 @@ export interface Frame {
   uniforms: ReturnType<typeof fireParams>;
   housing: Housing;
   room: Room;
-  reducedMotion: boolean;
+  reduction: number;
+  phase: number;
   // Pass outputs are owned by their producer and valid until its next draw.
   textures: Map<Pass, WebGLTexture>;
   window: Partial<VisualParams> | null;

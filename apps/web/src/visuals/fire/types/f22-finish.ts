@@ -36,7 +36,7 @@ export const cabinFinish: CreatePass = (gl, sources) => {
         );
         bloom ??= program(gl, sources.vertex, sources.bloom);
         if (karis.use() && bloom.use()) {
-          count = frame.reducedMotion ? 2 : 3;
+          count = 3;
           for (let i = 0; i < count; i++) {
             const shader = i ? bloom : karis;
             shader.use();
@@ -63,10 +63,7 @@ export const cabinFinish: CreatePass = (gl, sources) => {
       }
       gl.uniform1i(finish.loc("bloomEnabled"), Number(count > 0));
       gl.uniform1f(finish.loc("grain"), frame.tier === 1 ? 0.005 : 0.012);
-      gl.uniform1f(
-        finish.loc("frame"),
-        Math.floor(frame.time * (frame.reducedMotion ? 4 : 24)) % 61,
-      );
+      gl.uniform1f(finish.loc("frame"), Math.floor(frame.phase * 24) % 61);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     destroy() {
