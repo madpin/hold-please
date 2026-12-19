@@ -40,7 +40,7 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
       inView = latest.isIntersecting && latest.intersectionRatio > 0;
       visibility();
     });
-    intersection.observe(node.current.parentElement ?? node.current);
+    intersection.observe(node.current);
     document.addEventListener("visibilitychange", visibility);
     visibility();
     return () => {

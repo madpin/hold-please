@@ -59,13 +59,13 @@ export async function checkFireVisibility(
   await Bun.sleep(100);
   assert((await sample("resumed", 1000, false)).draws > 0);
   await evaluate(
-    'document.querySelector(".hp-stage").style.transform = "translateX(200vw)"',
+    'document.querySelector("canvas").style.transform = "translateX(200vw)"',
   );
   await Bun.sleep(500);
   assert.deepEqual(await sample("offscreen", 2000, false), idle);
   const before = await counters();
   await evaluate("window.__fireShot(3)");
   assert.equal((await counters()).draws, before.draws);
-  await evaluate('document.querySelector(".hp-stage").style.transform = ""');
+  await evaluate('document.querySelector("canvas").style.transform = ""');
   assert((await sample("onscreen again", 1000, false)).draws > 0);
 }
