@@ -83,6 +83,7 @@ vec3 surround(vec2 p) {
             cavity=mix(cavity,vec3(.040,.044,.056)+power*vec3(.20,.12,.10)*(1.-h),clamp(smoke*3.2*veil,0.,.7));
         }
         if(sparks>0.){
+            float gain=1.+4.*max(0.,sparks-.10);
             for(int i=0;i<8;i++){
                 float h=hash(vec2(float(i),seed+53.));
                 float pick=hash(vec2(float(i)+3.,seed+17.));
@@ -90,7 +91,7 @@ vec3 surround(vec2 p) {
                 float a=fract(phase*(.34+h*.46)+h*9.);
                 vec2 pos=vec2((h-.5)*.50+sin(a*5.+h*13.)*.02*a,-.04+a*.27);
                 vec2 d=(p-pos)*vec2(420.,mix(400.,170.,h*h));
-                cavity+=amber*burn*seen*exp(-dot(d,d))*pow(1.-a,2.)*(.4+2.2*pow(h,3.));
+                cavity+=amber*burn*gain*seen*exp(-dot(d,d))*pow(1.-a,2.)*(.4+2.2*pow(h,3.));
             }
         }
         float lip=abs(p.y+.119);
