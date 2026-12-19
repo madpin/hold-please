@@ -121,3 +121,27 @@ test("layer edits post the right worklet messages and a seek restarts both timel
   expect(restart?.fireChunk?.t0).toBe(expected.t0);
   expect(restart?.fireChunk?.t1).toBe(expected.t1);
 });
+
+test("a seek puts the rain and fire timelines on the same scene second, with the rain chunk following the restart", async () => {
+  for (const position of [3700, 0, 905]) {
+    const from = sent.length;
+    host.seekFire(position);
+    await nextTick();
+    const after = sent.slice(from);
+    const restart = after.find((m) => m.type === "restart") as
+      | Extract<ProcessorMessage, { type: "restart" }>
+      | undefined;
+    const rain = after.find((m) => m.type === "timeline") as
+      | Extract<ProcessorMessage, { type: "timeline" }>
+      | undefined;
+    const start = Math.floor(position / 300) * 300;
+    expect(restart?.position).toBe(position);
+    expect(restart?.fireChunk?.t0).toBe(start);
+    expect(rain?.chunk.t0).toBe(start);
+    expect(rain?.chunk.t1).toBe(restart?.fireChunk?.t1 ?? Number.NaN);
+    expect(rain?.chunk.seed).toBe(restart?.fireChunk?.seed ?? Number.NaN);
+    expect(after.indexOf(rain as Sent)).toBeGreaterThan(
+      after.indexOf(restart as Sent),
+    );
+  }
+});
