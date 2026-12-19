@@ -168,7 +168,11 @@ export function GlassPanel() {
         ref={scroller}
         className={s.panelScroll}
         onScroll={(e) => {
-          if (snap === 0 && e.currentTarget.scrollTop)
+          if (
+            snap === 0 &&
+            e.currentTarget.scrollTop &&
+            matchMedia("(max-width: 720px)").matches
+          )
             e.currentTarget.scrollTop = 0;
         }}
       >
