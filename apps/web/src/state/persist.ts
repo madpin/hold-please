@@ -149,13 +149,9 @@ export function restorePrefs(reduced: boolean, storage?: StorageLike): Prefs {
     !["off", "calm", "full"].includes(p.visuals)
   )
     return defaults;
-  if ("advanced" in p && !validAdvanced(p.advanced)) {
-    const { advanced: _, ...rest } = p;
-    return rest;
-  }
-  if ("dim" in p && typeof p.dim !== "boolean") {
-    const { dim: _, ...rest } = p;
-    return rest;
-  }
-  return p;
+  const { advanced, dim, ...rest } = p;
+  const clean = { ...rest } as typeof p;
+  if ("advanced" in p && validAdvanced(advanced)) clean.advanced = advanced;
+  if ("dim" in p && typeof dim === "boolean") clean.dim = dim;
+  return clean;
 }
