@@ -37,7 +37,7 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
     const intersection = new IntersectionObserver((entries) => {
       const latest = entries.at(-1);
       if (!latest) return;
-      inView = latest.isIntersecting && latest.intersectionRatio > 0;
+      inView = latest.isIntersecting;
       visibility();
     });
     intersection.observe(node.current);

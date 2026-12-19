@@ -111,8 +111,42 @@ export async function profileFire(p: Profile) {
   const prefix = `${p.gpu ? "metal" : "swiftshader"}-${p.width}x${p.height}-dpr${p.dpr}-cpu${p.cpu}-${p.mode}`;
   mkdirSync(p.out, { recursive: true });
   const checkpoint = Bun.file(join(p.out, `${prefix}.json`));
-  const rows: Result[] =
-    p.resume && (await checkpoint.exists()) ? await checkpoint.json() : [];
+  // Rows only transfer between runs that measured the same experiment.
+  const config = JSON.stringify({
+    observeSeconds: p.observeSeconds,
+    params: [...p.url.searchParams]
+      .filter(([key]) => !["preset", "tier", "quality", "t"].includes(key))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  });
+  let rows: Result[] = [];
+  if (p.resume && (await checkpoint.exists())) {
+    const saved = (await checkpoint.json().catch(() => null)) as {
+      config?: string;
+      rows?: Result[];
+    } | null;
+    if (saved?.config === config && Array.isArray(saved.rows))
+      rows = saved.rows;
+    else console.warn("Ignoring checkpoint from a different configuration");
+  }
+  const savedRenderer = () => rows.at(-1)?.renderer ?? "";
+  const save = async () => {
+    const table = [
+      "| Preset | Quality | Frames timed | Median ms | p95 ms | Governor steps |",
+      "|---|---|---:|---:|---:|---|",
+      ...rows.map(
+        (r) =>
+          `| ${r.preset} | ${r.quality} | ${r.samples.length} | ${r.median ?? "idle"} | ${r.p95 ?? "idle"} | ${r.states.map((s) => `${s.tier}/${s.step}`).join(" → ")}${r.settled ? "" : " (time limit)"} |`,
+      ),
+    ];
+    await Bun.write(
+      join(p.out, `${prefix}.json`),
+      JSON.stringify({ config, rows }, null, 2),
+    );
+    await Bun.write(
+      join(p.out, `${prefix}.md`),
+      [`# ${prefix}`, "", savedRenderer(), "", ...table, ""].join("\n"),
+    );
+  };
   await p.call("Emulation.setDeviceMetricsOverride", {
     width: p.width,
     height: p.height,
@@ -199,24 +233,11 @@ export async function profileFire(p: Profile) {
         row.p95,
         JSON.stringify(states),
       );
-      const table = [
-        "| Preset | Quality | Frames timed | Median ms | p95 ms | Governor steps |",
-        "|---|---|---:|---:|---:|---|",
-        ...rows.map(
-          (r) =>
-            `| ${r.preset} | ${r.quality} | ${r.samples.length} | ${r.median ?? "idle"} | ${r.p95 ?? "idle"} | ${r.states.map((s) => `${s.tier}/${s.step}`).join(" → ")}${r.settled ? "" : " (time limit)"} |`,
-        ),
-      ];
-      await Bun.write(
-        join(p.out, `${prefix}.json`),
-        JSON.stringify(rows, null, 2),
-      );
-      await Bun.write(
-        join(p.out, `${prefix}.md`),
-        [`# ${prefix}`, "", renderer, "", ...table, ""].join("\n"),
-      );
+      await save();
     }
   }
+  // A resumed run with nothing left still restores the Markdown report.
+  if (rows.length) await save();
 }
 
 async function measure(p: Profile, quality: number | "auto") {

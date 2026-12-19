@@ -56,6 +56,8 @@ if (
   !Number.isSafeInteger(Number(values.seed))
 )
   throw Error("Invalid dimensions, time, seed or tier");
+if ([values.idle, values.perf, values.accessibility].filter(Boolean).length > 1)
+  throw Error("Use only one of --idle, --perf and --accessibility");
 if (values.rain && values.bench)
   throw Error("--bench needs the fire route and cannot combine with --rain");
 const out = resolve(
