@@ -18,10 +18,13 @@
 }
 .lanes {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* A lane needs its two 44px M/S targets plus a readable name (140px); only a
+     narrower strip stacks the lanes. */
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
 }
 .lane {
+  isolation: isolate;
   container-type: inline-size;
   overflow: hidden;
   --tile: #ffb15c26;
@@ -29,10 +32,10 @@
   --bar: linear-gradient(90deg, #c4461a, #ff9a3c, #ffd9a0);
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
   min-width: 0;
   height: 52px;
-  padding: 0 6px 0 0;
+  padding: 0;
   border-radius: 16px;
   border: 1px solid var(--line);
   background: #ffffff0a;
@@ -127,13 +130,16 @@
   color: var(--muted);
   white-space: nowrap;
 }
+/* The button is the 44x44 target (MS_TARGET_PX in layerLanes.ts); the compact
+   30x30 chip is drawn by ::before, so neighbours never overlap. */
 .ms.ms {
   position: relative;
   flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  border: 1px solid var(--edge);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
   font-size: 12.5px;
   font-weight: 700;
   color: var(--muted);
@@ -141,14 +147,19 @@
 .ms::before {
   content: "";
   position: absolute;
-  inset: -7px -3px;
+  inset: 7px;
+  z-index: -1;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
 }
 .ms[aria-pressed="true"] {
   color: #2a1308;
+}
+.ms[aria-pressed="true"]::before {
   background: var(--icon);
   border-color: var(--icon);
 }
-.ms[data-kind="solo"][aria-pressed="true"] {
+.ms[data-kind="solo"][aria-pressed="true"]::before {
   background: #fff6e6;
   border-color: #fff6e6;
   box-shadow: 0 0 14px #fff6e699;
@@ -285,5 +296,32 @@
   }
   .body {
     gap: 7px;
+  }
+}
+/* Two lanes on a phone: the 44px M/S targets leave little for the name, so the
+   icon tile shrinks to a bare glyph, then gives way to a tinted name. */
+@container (max-width: 190px) {
+  .body {
+    gap: 5px;
+    padding: 0 2px 0 8px;
+  }
+  .tile {
+    width: 18px;
+    height: 18px;
+    background: none;
+  }
+  .lane:is([data-muted], [data-silenced]) .gain {
+    left: 31px;
+  }
+}
+@container (max-width: 160px) {
+  .tile {
+    display: none;
+  }
+  .name {
+    color: var(--icon);
+  }
+  .lane:is([data-muted], [data-silenced]) .gain {
+    left: 8px;
   }
 }
