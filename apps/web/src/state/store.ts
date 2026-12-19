@@ -46,6 +46,8 @@ export const player = create(() => ({
   playing: false,
   background: "local" as "local" | "connecting" | "stream",
   streamNotice: "",
+  // Epoch ms when a full server may be retried; null unless the stream was refused for capacity.
+  streamRetryAt: null as number | null,
   begun: false,
   tab: "Rain",
 }));
@@ -103,6 +105,19 @@ export function loadCapabilities(fetchImpl?: typeof fetch) {
     return capabilities;
   });
   return capabilitiesLoad;
+}
+
+// Asks again after /api/config gave no answer; success mounts the fire UI in place.
+let retrying: Promise<Capabilities> | undefined;
+export function retryCapabilities(fetchImpl?: typeof fetch) {
+  if (retrying) return retrying;
+  if (!state().capabilities.unreachable)
+    return Promise.resolve(state().capabilities);
+  capabilitiesLoad = undefined;
+  retrying = loadCapabilities(fetchImpl).finally(() => {
+    retrying = undefined;
+  });
+  return retrying;
 }
 
 player.subscribe((s, old) => {

@@ -114,3 +114,27 @@ test("loadMix applies the notice it is given", () => {
   expect(player.getState().notice).toBe("Scene loaded: Car");
   expect(player.getState().layers).toEqual(RAIN_ONLY);
 });
+
+test("retryCapabilities refetches only after an unreachable config", async () => {
+  const down = (async () =>
+    new Response("no", { status: 500 })) as unknown as typeof fetch;
+  player.setState({
+    capabilities: {
+      fire: false,
+      layers: ["rain"],
+      sceneVersions: [1],
+      unreachable: true,
+    } as never,
+  });
+  const ok = respond({
+    fire: true,
+    layers: ["rain", "fire"],
+    sceneVersions: [1, 2],
+  });
+  await store.retryCapabilities(ok.fetchImpl);
+  expect(ok.calls()).toBe(1);
+  expect(player.getState().capabilities.unreachable).toBeFalsy();
+  expect(store.fireAvailable(player.getState())).toBe(true);
+  await store.retryCapabilities(down);
+  expect(player.getState().capabilities.fire).toBe(true);
+});

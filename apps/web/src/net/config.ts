@@ -15,7 +15,7 @@ export const FALLBACK_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
   sceneVersions: [1],
 });
 
-export const CONFIG_TIMEOUT_MS = 5000;
+export const CONFIG_TIMEOUT_MS = 3000;
 
 const configBody = z.object({
   fire: z.boolean(),

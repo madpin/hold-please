@@ -990,6 +990,13 @@
     left: max(16px, env(safe-area-inset-left));
     font-size: 18px;
   }
+  /* Notices sit under the brand so the sheet stays reachable. */
+  .error {
+    top: calc(max(16px, env(safe-area-inset-top)) + 48px);
+    bottom: auto;
+    width: min(calc(100vw - 24px), 420px);
+    text-align: center;
+  }
   .panel {
     scroll-margin-top: max(12px, env(safe-area-inset-top));
     scroll-margin-bottom: max(10px, env(safe-area-inset-bottom));
