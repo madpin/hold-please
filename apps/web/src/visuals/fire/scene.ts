@@ -24,7 +24,8 @@ import type {
   Room,
 } from "./types";
 import { screenWakeLock } from "./wakeLock";
-import { createRainWindow, windowWeather } from "./window";
+import { createRainWindow } from "./window";
+import { windowWeather } from "./windowWeather";
 
 const fragments = import.meta.glob<string>("./shaders/*.glsl", {
   query: "?raw",
