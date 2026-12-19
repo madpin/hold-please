@@ -41,6 +41,7 @@ export interface Frame {
   reduction: number;
   phase: number;
   dim: number;
+  presented?: boolean;
   // Pass outputs are owned by their producer and valid until its next draw.
   textures: Map<Pass, WebGLTexture>;
   window: Partial<VisualParams> | null;

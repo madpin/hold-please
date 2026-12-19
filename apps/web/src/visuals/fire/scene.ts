@@ -7,6 +7,7 @@ import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
 import { calm, motionPhase, transition, unit } from "./appearance";
+import { watchContext } from "./context";
 import { createEvents, eventMotion, type FireVisualEvent } from "./events";
 import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
@@ -54,7 +55,6 @@ export function createFireScene(
     raf = 0,
     paused = false,
     dead = false,
-    lost = false,
     broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
   const textures = new Map<Pass, WebGLTexture>();
@@ -78,7 +78,7 @@ export function createFireScene(
   function draw() {
     const tier = controller.stats.tier;
     canvas.hidden = tier === 0;
-    if (!tier || lost || dead) return;
+    if (!tier || context.lost || dead) return;
     const time = clock();
     const uniforms = fireParams(params, curves, time);
     const currentEvents = events.sample(time);
@@ -97,7 +97,6 @@ export function createFireScene(
       fallback(canvas, uniforms.clear, dim);
       return;
     }
-    recover(canvas);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(...uniforms.clear, 1);
@@ -157,7 +156,9 @@ export function createFireScene(
         pane ??= createRainWindow(gl, sources, weather);
         pane.draw(frame);
       }
+      if (frame.presented && !gl.isContextLost()) recover(canvas);
     } catch (error) {
+      if (gl.isContextLost()) return;
       // A failed link or incomplete target would otherwise throw every frame.
       console.error(error);
       broken = true;
@@ -178,7 +179,7 @@ export function createFireScene(
   }
   function tick(stamp: number) {
     raf = 0;
-    if (paused || dead || lost) return;
+    if (paused || dead || context.lost) return;
     const before = controller.stats.tier;
     if (prior !== undefined)
       controller.sample(stamp - prior, quality === "auto");
@@ -199,7 +200,7 @@ export function createFireScene(
     controller.reset();
   }
   function start() {
-    if (!raf && !paused && !dead && !lost && controller.stats.tier)
+    if (!raf && !paused && !dead && !context.lost && controller.stats.tier)
       raf = requestAnimationFrame(tick);
   }
   function setQuality(q: Quality) {
@@ -213,23 +214,17 @@ export function createFireScene(
     start();
     wake.setRunning(!paused && quality !== 0);
   }
-  function onLost(e: Event) {
-    e.preventDefault();
-    lost = true;
-    pane = undefined;
-    active.clear();
-    textures.clear();
+  function onLost() {
+    release();
     stop();
     fallback(canvas, fireParams(params, curves, clock()).clear, dim);
   }
   function restore() {
-    lost = false;
     broken = false;
     resize();
     start();
   }
-  canvas.addEventListener("webglcontextlost", onLost);
-  canvas.addEventListener("webglcontextrestored", restore);
+  const context = watchContext(canvas, gl, onLost, restore);
   setQuality(quality);
   const disconnectEvents = connectFireScene(events);
   return {
@@ -282,8 +277,8 @@ export function createFireScene(
       disconnectEvents();
       stop();
       release();
-      canvas.removeEventListener("webglcontextlost", onLost);
-      canvas.removeEventListener("webglcontextrestored", restore);
+      recover(canvas);
+      context.destroy();
     },
   };
 }

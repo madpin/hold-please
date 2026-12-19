@@ -70,6 +70,7 @@ export const cabinFinish: CreatePass = (gl, sources) => {
       gl.uniform1f(finish.loc("grain"), frame.tier === 1 ? 0.005 : 0.012);
       gl.uniform1f(finish.loc("frame"), Math.floor(frame.phase * 24) % 61);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      frame.presented = true;
     },
     destroy() {
       finish.destroy();

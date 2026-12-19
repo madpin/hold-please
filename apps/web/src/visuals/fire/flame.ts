@@ -253,6 +253,7 @@ const createComposite: CreatePass = (gl, sources) => {
       gl.uniform1f(finish.loc("grain"), frame.tier === 1 ? 0.005 : 0.012);
       gl.uniform1f(finish.loc("frame"), Math.floor(frame.phase * 24) % 61);
       triangle();
+      frame.presented = true;
     },
     destroy() {
       for (const resource of [
