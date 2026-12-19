@@ -20,6 +20,7 @@ const families = [
 interface Profile {
   mode: string;
   resume: boolean;
+  observeSeconds: number;
   width: number;
   height: number;
   dpr: number;
@@ -105,6 +106,8 @@ export async function profileFire(p: Profile) {
     ![1, 2, 3].includes(p.dpr)
   )
     throw Error("Use --perf fixed|governor|gate, --cpu 1|4|6 and --dpr 1|2|3");
+  if (!Number.isFinite(p.observeSeconds) || p.observeSeconds < 0)
+    throw Error("--observe needs a non-negative number of seconds");
   const prefix = `${p.gpu ? "metal" : "swiftshader"}-${p.width}x${p.height}-dpr${p.dpr}-cpu${p.cpu}-${p.mode}`;
   mkdirSync(p.out, { recursive: true });
   const checkpoint = Bun.file(join(p.out, `${prefix}.json`));
@@ -239,10 +242,13 @@ async function measure(p: Profile, quality: number | "auto") {
     const settled =
       quality !== "auto" ||
       !s.tier ||
-      (elapsed >= 8000 &&
+      (elapsed >= Math.max(8000, p.observeSeconds * 1000) &&
         elapsed - (states.at(-1)?.time ?? 0) > 5000 &&
         performance.now() - lastSlow >= 4000);
-    if (!settled && elapsed < 50000) {
+    if (
+      !settled &&
+      elapsed < Math.max(50000, p.observeSeconds * 1000 + 30000)
+    ) {
       await Bun.sleep(400);
       continue;
     }

@@ -27,6 +27,7 @@ const { values } = parseArgs({
     bench: { type: "boolean" },
     perf: { type: "string" },
     "resume-perf": { type: "boolean" },
+    observe: { type: "string", default: "8" },
     cpu: { type: "string", default: "1" },
     dpr: { type: "string", default: "1" },
     burn: { type: "string" },
@@ -268,6 +269,7 @@ try {
     await profileFire({
       mode: values.perf,
       resume: !!values["resume-perf"],
+      observeSeconds: Number(values.observe),
       url,
       width,
       height,
