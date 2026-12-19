@@ -9,6 +9,8 @@
 | Repo | https://github.com/madpin/hold-please. Dokploy builds from its `Dockerfile`. |
 | Domain | https://hold-please.madpin.dev (HTTPS through Dokploy and Traefik) |
 
+The fireplace scene is documented in [fireplace.md](fireplace.md) (design and as built), [fireplace-ui.md](fireplace-ui.md) (UI) and [load-fire.md](load-fire.md) (capacity). This document covers the rain scene.
+
 Unconfirmed facts and measurements still to be made are marked `TODO` with an id (T1, T2, ...) and are listed in section 16.3. Decisions that need the owner are in section 16.2.
 
 ## 1. Summary

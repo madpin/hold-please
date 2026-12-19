@@ -73,6 +73,26 @@ It works on a phone too.
 <img src="docs/images/readme/gallery-mobile.webp" alt="Five phone screenshots in a row: tin roof at night, window storm, distant thunderstorm, forest after rain and city street at night" width="920">
 </div>
 
+## Fireplace
+
+A second scene: a procedural fireplace, generated like the rain. The crackle, roar, flue and room are synthesised live in the browser, and a WebGL2 renderer draws a lit room with the fire as its light. Nothing is sampled.
+
+<div align="center">
+<img src="docs/images/readme/fire-wood-hearth.webp" alt="A wood fire burning in a stone hearth in a dim living room, lit by the flames" width="720">
+<img src="docs/images/readme/fire-hearth-rain.webp" alt="The same hearth beside a window with rain running down the glass at night" width="720">
+</div>
+
+- Fuels: wood (six species, with moisture, resin and log size), gas, coal and electric, blended continuously.
+- 17 fire presets and 5 mixes (fire with rain), including campfire, stove, candle, torch, forge and sauna stove.
+- Fire layered with rain: "fire inside, rain on the window", each layer with its own gain, mute and solo.
+- A director gives the fire a life (kindling, roaring, embers, logs added, collapses) and a sleep burn-down; a Dim mode darkens the room for the night.
+- Distance, intensity, crackle, size, draft, housing and room, plus foley (poker, kettle, clock, cat purr).
+- Share links, My mixes, the prompt bar, MP3 and Opus streams and the Alexa skill cover it. The fire stage has an accessible description.
+
+The fireplace is off by default. Set `FIRE_ENABLED=1` to enable it. Rain-only behaviour is unchanged with the flag off. Fire streams cost render units; `MAX_RENDER_UNITS=12` is recommended at 1 CPU and 256 MiB (`docs/load-fire.md`).
+
+Limits, stated plainly: the audio was tuned by measurement and never by listening, with no field recordings; the visuals were scored 5 to 7 of 10 by a small vision model and the picture is stylised, not photographic; phone performance was never measured on a device; the picture follows the parameters, not the director's burn cycle. The full list is in [docs/fireplace.md](docs/fireplace.md) section 11 and the [v1.1.0 notes](docs/release-notes/v1.1.0.md).
+
 ## Controls
 
 The panel groups the settings by what you would change them for. Presets are a starting point; every slider is live.
@@ -169,25 +189,27 @@ Health check: `GET /healthz` returns `{"ok":true,"version":"…","db":true,…}`
 
 ### Configuration
 
-| Variable                  | Default                                                                                          | Purpose                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `PORT`                    | `3000`                                                                                           | HTTP port                                                                               |
-| `PUBLIC_URL`              | Local server URL in development                                                                  | Public HTTP(S) base URL, required in production                                         |
-| `DATA_DIR`                | `/data` (`.data/` with the dev command)                                                          | Writable data directory                                                                 |
-| `TRUST_PROXY_HOPS`        | `1`                                                                                              | Trusted proxies in front of the app (`2` for Cloudflare + Traefik). `0` uses the socket |
-| `SECRET`                  | Generated in development                                                                         | Base64-encoded 32-byte key, required in production                                      |
-| `NODE_ENV`                | `development`                                                                                    | Set to `production` in the container                                                    |
-| `OPENROUTER_API_KEY`      | Unset                                                                                            | Optional server fallback key                                                            |
-| `LLM_FALLBACK_DAILY`      | `40`                                                                                             | Shared OpenRouter upstream requests per UTC day, including retries                      |
-| `LLM_MODELS`              | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names                                                    |
-| `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Set to 1 to allow private custom LLM hosts and addresses in trusted setups              |
-| `MAX_RENDERS`             | `2`                                                                                              | Concurrent stream broadcasts. Set to 0 to disable streaming                             |
-| `MAX_LISTENERS`           | `50`                                                                                             | Concurrent listeners per broadcast                                                      |
-| `STREAM_OPUS`             | `1`                                                                                              | Enables the Ogg Opus stream. Set to 0 to return 406 for `?f=opus`                       |
-| `ALEXA_ENABLED`           | `0`                                                                                              | Set to `1` to enable the Alexa custom-skill endpoint                                    |
-| `ALEXA_SKILL_ID`          | Unset                                                                                            | Required when enabled, begins with `amzn1.ask.skill.`                                   |
-| `TIMELINE_CACHE_ENTRIES`  | `256`                                                                                            | Maximum director chunks in the shared LRU. Zero disables caching                        |
-| `TIMELINE_CACHE_BYTES`    | `5242880`                                                                                        | Total serialized bytes allowed in the director LRU. Zero disables caching               |
+| Variable                  | Default                                                                                          | Purpose                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `PORT`                    | `3000`                                                                                           | HTTP port                                                                                   |
+| `PUBLIC_URL`              | Local server URL in development                                                                  | Public HTTP(S) base URL, required in production                                             |
+| `DATA_DIR`                | `/data` (`.data/` with the dev command)                                                          | Writable data directory                                                                     |
+| `TRUST_PROXY_HOPS`        | `1`                                                                                              | Trusted proxies in front of the app (`2` for Cloudflare + Traefik). `0` uses the socket     |
+| `SECRET`                  | Generated in development                                                                         | Base64-encoded 32-byte key, required in production                                          |
+| `NODE_ENV`                | `development`                                                                                    | Set to `production` in the container                                                        |
+| `OPENROUTER_API_KEY`      | Unset                                                                                            | Optional server fallback key                                                                |
+| `LLM_FALLBACK_DAILY`      | `40`                                                                                             | Shared OpenRouter upstream requests per UTC day, including retries                          |
+| `LLM_MODELS`              | `nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,openrouter/free` | Ordered, comma-separated model names                                                        |
+| `ALLOW_PRIVATE_LLM_HOSTS` | `0`                                                                                              | Set to 1 to allow private custom LLM hosts and addresses in trusted setups                  |
+| `MAX_RENDERS`             | `2`                                                                                              | Concurrent stream broadcasts. Set to 0 to disable streaming                                 |
+| `MAX_RENDER_UNITS`        | `MAX_RENDERS`                                                                                    | Weighted render ceiling (rain 1, fire 1.0). 12 is recommended at 1 CPU and 256 MiB          |
+| `FIRE_ENABLED`            | `0`                                                                                              | Set to `1` to enable the fireplace scene (scene v2, fire presets, `/api/config` reports it) |
+| `MAX_LISTENERS`           | `50`                                                                                             | Concurrent listeners per broadcast                                                          |
+| `STREAM_OPUS`             | `1`                                                                                              | Enables the Ogg Opus stream. Set to 0 to return 406 for `?f=opus`                           |
+| `ALEXA_ENABLED`           | `0`                                                                                              | Set to `1` to enable the Alexa custom-skill endpoint                                        |
+| `ALEXA_SKILL_ID`          | Unset                                                                                            | Required when enabled, begins with `amzn1.ask.skill.`                                       |
+| `TIMELINE_CACHE_ENTRIES`  | `256`                                                                                            | Maximum director chunks in the shared LRU. Zero disables caching                            |
+| `TIMELINE_CACHE_BYTES`    | `5242880`                                                                                        | Total serialized bytes allowed in the director LRU. Zero disables caching                   |
 
 The LLM session cookie is `Secure` when `PUBLIC_URL` is HTTPS. Without any proxy set `TRUST_PROXY_HOPS=0`, otherwise clients can spoof `X-Forwarded-For` and evade rate limits.
 

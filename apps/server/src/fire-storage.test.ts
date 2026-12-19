@@ -92,7 +92,7 @@ test("healthz reports the flag", async () => {
   expect(await (await build(false).request("/healthz")).json()).toMatchObject({
     ok: true,
     fire: false,
-    version: "1.0.0",
+    version: "1.1.0",
   });
   expect(await (await build(true).request("/healthz")).json()).toMatchObject({
     fire: true,
