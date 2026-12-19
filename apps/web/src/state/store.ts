@@ -108,10 +108,16 @@ export function loadCapabilities(fetchImpl?: typeof fetch) {
 }
 
 // Asks again after /api/config gave no answer; success mounts the fire UI in place.
-export async function retryCapabilities(fetchImpl?: typeof fetch) {
-  if (!state().capabilities.unreachable) return state().capabilities;
+let retrying: Promise<Capabilities> | undefined;
+export function retryCapabilities(fetchImpl?: typeof fetch) {
+  if (retrying) return retrying;
+  if (!state().capabilities.unreachable)
+    return Promise.resolve(state().capabilities);
   capabilitiesLoad = undefined;
-  return loadCapabilities(fetchImpl);
+  retrying = loadCapabilities(fetchImpl).finally(() => {
+    retrying = undefined;
+  });
+  return retrying;
 }
 
 player.subscribe((s, old) => {
