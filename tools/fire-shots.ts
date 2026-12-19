@@ -26,6 +26,7 @@ const { values } = parseArgs({
     gpu: { type: "boolean" },
     bench: { type: "boolean" },
     perf: { type: "string" },
+    "resume-perf": { type: "boolean" },
     cpu: { type: "string", default: "1" },
     dpr: { type: "string", default: "1" },
     burn: { type: "string" },
@@ -266,6 +267,7 @@ try {
   } else if (values.perf) {
     await profileFire({
       mode: values.perf,
+      resume: !!values["resume-perf"],
       url,
       width,
       height,

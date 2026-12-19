@@ -19,6 +19,7 @@ const families = [
 
 interface Profile {
   mode: string;
+  resume: boolean;
   width: number;
   height: number;
   dpr: number;
@@ -106,7 +107,9 @@ export async function profileFire(p: Profile) {
     throw Error("Use --perf fixed|governor|gate, --cpu 1|4|6 and --dpr 1|2|3");
   const prefix = `${p.gpu ? "metal" : "swiftshader"}-${p.width}x${p.height}-dpr${p.dpr}-cpu${p.cpu}-${p.mode}`;
   mkdirSync(p.out, { recursive: true });
-  const rows: Result[] = [];
+  const checkpoint = Bun.file(join(p.out, `${prefix}.json`));
+  const rows: Result[] =
+    p.resume && (await checkpoint.exists()) ? await checkpoint.json() : [];
   await p.call("Emulation.setDeviceMetricsOverride", {
     width: p.width,
     height: p.height,
@@ -132,6 +135,8 @@ export async function profileFire(p: Profile) {
   ];
   for (const preset of p.mode === "gate" ? gateFamilies : families) {
     for (const quality of qualities) {
+      if (rows.some((row) => row.preset === preset && row.quality === quality))
+        continue;
       url.searchParams.set("preset", preset);
       url.searchParams.delete("t");
       if (quality === "auto") url.searchParams.delete("tier");
