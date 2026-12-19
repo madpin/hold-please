@@ -54,10 +54,31 @@ interface Result {
 const observe = `
 window.fireTiming = { enabled: false, stamps: [] };
 const nativeRAF = window.requestAnimationFrame.bind(window);
-const draw = WebGL2RenderingContext.prototype.drawArrays;
+const proto = WebGL2RenderingContext.prototype;
+const draw = proto.drawArrays, bind = proto.bindFramebuffer;
+const create = proto.createProgram, remove = proto.deleteProgram;
+const targets = new WeakMap(), programs = new Set();
+proto.bindFramebuffer = function(target, fb) {
+  if (target === this.FRAMEBUFFER || target === this.DRAW_FRAMEBUFFER) targets.set(this, fb);
+  return bind.call(this, target, fb);
+};
+proto.createProgram = function() {
+  const program = create.call(this);
+  if (program) programs.add(program);
+  return program;
+};
+proto.deleteProgram = function(program) {
+  programs.delete(program);
+  return remove.call(this, program);
+};
+fireTiming.link = gl => {
+  for (const program of programs)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+      throw Error(gl.getProgramInfoLog(program) || "Invalid fire program");
+};
 let submitted = false;
 WebGL2RenderingContext.prototype.drawArrays = function(...args) {
-  submitted = true;
+  if (!targets.get(this)) submitted = true;
   return draw.apply(this, args);
 };
 window.requestAnimationFrame = callback => nativeRAF(stamp => {
@@ -131,6 +152,14 @@ export async function profileFire(p: Profile) {
         const c = document.querySelector("canvas");
         const gl = c.getContext("webgl2"), ext = gl.getExtension("WEBGL_debug_renderer_info");
         window.fireStats = __fireShot(3);
+        if (${quality === 1 || quality === 2}) {
+          // A linked compositor can create its bloom programs on the next draw.
+          for (let i = 0; i < 4; i++) {
+            fireTiming.link(gl);
+            __fireShot(3);
+          }
+          gl.finish();
+        }
         if (innerWidth !== ${p.width} || innerHeight !== ${p.height} ||
             devicePixelRatio !== ${p.dpr})
           throw Error("Viewport metrics override did not take effect");
