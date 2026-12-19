@@ -47,7 +47,7 @@ const vec4 ports[9]=vec4[9](
 void main() {
     vec2 p=(uv-origin)*screen/extent;
     if(burn<=.017 || abs(p.x)>1.24 || p.y<-.18 || p.y>1.3){color=vec4(0);return;}
-    float y=max(p.y,0.), t=mod(time,1000.);
+    float y=max(p.y,0.), t=time;
     vec2 adv=vec2(5.7*p.x+seed,3.2*p.y-t*2.45);
     float eddy=fbm(adv*.72)-.5;
     vec2 flow=adv+vec2(eddy*4.8,-eddy*2.1);

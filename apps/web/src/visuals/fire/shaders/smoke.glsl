@@ -24,7 +24,7 @@ float fbm(vec2 p){
 void main(){
     vec2 p=(uv-origin)*screen/extent;
     if(p.y<.13||p.y>2.65||abs(p.x)>1.65||amount<.001){color=vec4(0);return;}
-    float t=mod(time,1000.);
+    float t=time;
     vec2 adv=vec2(2.7*p.x+seed,2.6*p.y-t*.63);
     float billow=fbm(adv);
     float drift=.19*p.y+gust*p.y*.24+.18*sin(3.2*p.y-t*.57);

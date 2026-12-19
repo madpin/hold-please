@@ -45,7 +45,7 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
           housing.light[0] + (0.48 - housing.light[0]) * portrait,
           housing.light[1],
         );
-        gl.uniform1f(shader.loc("phase"), frame.phase % 1000);
+        gl.uniform1f(shader.loc("phase"), frame.phase);
         gl.uniform1f(shader.loc("seed"), (frame.seed >>> 0) % 4093);
         gl.uniform1f(shader.loc("reduced"), frame.reduction);
         gl.uniform1f(shader.loc("burn"), u.burn);

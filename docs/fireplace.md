@@ -904,7 +904,7 @@ With both layers, the room has a **window** in its back wall. The window region 
 | Heat haze | off or minimal | on | off |
 | Room soft shadows | off | 8–12 steps | tier's |
 
-Counts are starting values **[E]**, tuned on a phone in F24. **GPU budget:** tier 2 about 16 ms on a mid-range phone (room 3, flame 4, smoke 1.5, particles 2, bloom 2, composite 1.5, headroom 2), tier 1 about 25 ms. The governor's slow threshold is 20 ms median, so tier 2 stays under 16 ms. **Fire levers below the tier switch:** flame resolution scale, octaves, particle pool cap and haze on/off step down first (a gentle change); the governor never steps up. Hidden tab: 15 fps; ambient mode may cap at 30 fps. `highp` for the noise phase and time (wrapped `mod(t, 1000.0)`), `mediump` only for particles. Compile shaders asynchronously (`KHR_parallel_shader_compile` where present) and only the variant that is selected. No `readPixels`.
+Counts are starting values **[E]**, tuned on a phone in F24. **GPU budget:** tier 2 about 16 ms on a mid-range phone (room 3, flame 4, smoke 1.5, particles 2, bloom 2, composite 1.5, headroom 2), tier 1 about 25 ms. The governor's slow threshold is 20 ms median, so tier 2 stays under 16 ms. **Fire levers below the tier switch:** flame resolution scale, octaves, particle pool cap and haze on/off step down first (a gentle change); the governor never steps up. Hidden tab: 15 fps; ambient mode may cap at 30 fps. `highp` for the noise phase and time (the clock is passed unwrapped from a double, with float32 resolution below 8 ms through 24 h), `mediump` only for particles. Compile shaders asynchronously (`KHR_parallel_shader_compile` where present) and only the variant that is selected. No `readPixels`.
 
 ### 7.7 Audio events to picture
 

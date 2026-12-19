@@ -28,10 +28,7 @@ const haze: CreatePass = (gl, sources) => {
       gl.uniform1f(shader.loc("scale"), frame.uniforms.projection);
       gl.uniform1f(shader.loc("heat"), frame.uniforms.heat);
       gl.uniform1f(shader.loc("motionWeight"), 1 - frame.reduction);
-      gl.uniform1f(
-        shader.loc("phase"),
-        (frame.phase % 1000) + (frame.seed % 73),
-      );
+      gl.uniform1f(shader.loc("phase"), frame.phase + (frame.seed % 73));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       frame.textures.set("haze", output.texture);
     },

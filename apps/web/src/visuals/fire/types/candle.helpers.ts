@@ -6,7 +6,7 @@ import type { CreatePass, Housing } from "../types";
 type Composition = "candle" | "torch" | "forge" | "sauna" | "hall";
 
 export function fireMotion(time: number, draft: number, gust: number) {
-  const phase = ((time % 1000) + 1000) % 1000;
+  const phase = Math.max(0, time);
   const gutter = Math.max(0, Math.cos(((phase - 5.2) * Math.PI) / 4)) ** 36;
   const bellows = Math.max(0, Math.cos(((phase - 4.2) * Math.PI) / 2)) ** 8;
   return { phase, gutter, bellows: bellows * (0.25 + 0.75 * draft), gust };

@@ -41,7 +41,7 @@ export function compositionPass(
         frame.textures.delete(layer);
         if (!shader.use()) return;
         const { width, height, uniforms: u, housing } = frame;
-        const time = ((frame.phase % 1000) + 1000) % 1000;
+        const time = frame.phase;
         const { x, y, scale } = composition(frame);
         const light = flameLight([x, y, 0], time, frame.seed, u.flickerHz);
         const full = frame.tier === 2;
@@ -63,8 +63,7 @@ export function compositionPass(
           calm(light.y - y, 0, frame.reduction),
         );
         gl.uniform1f(loc("zoom"), scale);
-        const noiseTime = ((frame.phase % 16384) + 16384) % 16384;
-        gl.uniform1f(loc("time"), noiseTime);
+        gl.uniform1f(loc("time"), frame.phase);
         gl.uniform1f(loc("seed"), (frame.seed >>> 0) % 997);
         gl.uniform1f(loc("burn"), u.burn);
         gl.uniform1f(loc("heat"), u.heat);
