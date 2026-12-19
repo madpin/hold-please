@@ -203,6 +203,34 @@ describe("prefs", () => {
     expect(advancedFor(prefs, "fire")).toBe(false);
   });
 
+  test("dim defaults to off and round-trips", () => {
+    const storage = memory();
+    save("prefs", stored, storage);
+    expect(restorePrefs(false, storage).dim).toBeUndefined();
+    save("prefs", { ...stored, dim: true }, storage);
+    expect(restorePrefs(false, storage).dim).toBe(true);
+    save("prefs", { ...stored, dim: false }, storage);
+    expect(restorePrefs(false, storage).dim).toBe(false);
+  });
+
+  test("a non-boolean dim is dropped", () => {
+    const storage = memory();
+    save("prefs", { ...stored, dim: "yes" }, storage);
+    expect("dim" in restorePrefs(false, storage)).toBe(false);
+  });
+
+  test("invalid advanced and dim are each dropped", () => {
+    const storage = memory();
+    save(
+      "prefs",
+      { ...stored, advanced: { rain: "yes" }, dim: "yes" },
+      storage,
+    );
+    const restored = restorePrefs(false, storage);
+    expect("dim" in restored).toBe(false);
+    expect("advanced" in restored).toBe(false);
+  });
+
   test("advanced is remembered per layer", () => {
     const storage = memory();
     save("prefs", { ...stored, advanced: { fire: true } }, storage);

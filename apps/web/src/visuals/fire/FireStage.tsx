@@ -4,19 +4,22 @@ import type { VisualParams } from "../params";
 import { createFireScene, type FireOptions, type FireScene } from "./index";
 export type FireProps = {
   fire: FireOptions;
-  rain?: Partial<VisualParams>;
+  // Null keeps the both-stage but hides the window rain (muted rain layer).
+  rain?: Partial<VisualParams> | null;
+  // Accessible description; without it the picture is hidden from assistive technology.
+  label?: string;
   fireRef?: React.RefObject<FireScene | null>;
 };
-export function FireStage({ fire, rain, fireRef }: FireProps) {
+export function FireStage({ fire, rain, label, fireRef }: FireProps) {
   const node = useRef<HTMLCanvasElement>(null);
   const scene = useRef<FireScene | null>(null);
   const initial = useRef(fire);
   useEffect(() => {
     initial.current = fire;
   }, [fire]);
-  const windowRain = useRef(rain);
+  const windowRain = useRef(rain ?? null);
   useEffect(() => {
-    windowRain.current = rain;
+    windowRain.current = rain ?? null;
   }, [rain]);
   const { seed, clock } = fire;
   useEffect(() => {
@@ -26,7 +29,7 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
       seed,
       clock,
     });
-    api.setWindow(windowRain.current ?? null);
+    api.setWindow(windowRain.current);
     scene.current = api;
     if (fireRef) fireRef.current = api;
     const observer = new ResizeObserver(api.resize);
@@ -69,7 +72,9 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
   return (
     <div
       className="hp-stage"
-      aria-hidden="true"
+      {...(label
+        ? { role: "img", "aria-label": label }
+        : { "aria-hidden": true })}
       style={{ background: "#15100f", pointerEvents: "none" }}
     >
       <canvas ref={node} />

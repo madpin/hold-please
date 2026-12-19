@@ -41,3 +41,11 @@
     box-shadow: none;
   }
 }
+:global(main[data-dim="true"]) {
+  --fire-light: color-mix(in srgb, #ffb15c 55%, #000);
+  --dim: #c4d6d1;
+}
+:global(main[data-dim="true"]) .panel {
+  --glass: #0a0604f2;
+  filter: brightness(0.6);
+}
