@@ -64,6 +64,7 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
           shader.loc("haze"),
           frame.tier === 2 ? u.look.haze * (1 - frame.reduction) : 0,
         );
+        if (variant === "coal") gl.uniform1f(shader.loc("gust"), u.gust);
         gl.uniform1i(shader.loc("detail"), Number(frame.tier === 2));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         frame.textures.set("room", output.texture);
