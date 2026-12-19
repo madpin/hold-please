@@ -12,6 +12,9 @@ const lightFloor = -0.01;
 const lightWindow = 0.28;
 const historyLimit = 256;
 const longHistoryLimit = 16;
+// Backstop for a restart the bus did not announce: engine frames restart at 0, so a drop of
+// more than 4096 frames (about 85 ms at 48 kHz, far above any out-of-order insert) starts a new epoch.
+const restartGuard = 4096;
 const sparkLifetime = 3.3;
 const lifetime: Record<FireVisualEvent["kind"], number> = {
   tick: sparkLifetime,
@@ -132,7 +135,8 @@ export function createEvents(latencyOffset = 0) {
     : Math.max(-0.05, Math.min(0.15, latencyOffset));
   const recent: TimedFireEvent[] = [];
   const collapses: TimedFireEvent[] = [];
-  const keys = new Set<string>();
+  const keys = new Map<string, TimedFireEvent>();
+  let highestFrame = -Infinity;
   const key = (event: FireVisualEvent) => `${event.kind}/${event.frame}`;
   function sample(time: number): readonly TimedFireEvent[] {
     return [...recent, ...collapses]
@@ -140,17 +144,29 @@ export function createEvents(latencyOffset = 0) {
       .sort(compare);
   }
   return {
+    // A new engine numbers frames from 0 again: forget the old keys, let accepted sparks finish.
+    restart() {
+      keys.clear();
+      highestFrame = -Infinity;
+    },
     event(event: FireVisualEvent, at: number) {
+      if (highestFrame - event.frame > restartGuard) {
+        keys.clear();
+        highestFrame = event.frame;
+      }
+      highestFrame = Math.max(highestFrame, event.frame);
       const id = key(event);
       if (keys.has(id)) return;
-      keys.add(id);
+      const timed = { ...event, at: at + offset };
+      keys.set(id, timed);
       const history = event.kind === "collapse" ? collapses : recent;
       const limit = event.kind === "collapse" ? longHistoryLimit : historyLimit;
-      history.push({ ...event, at: at + offset });
+      history.push(timed);
       history.sort(compare);
       if (history.length > limit) {
         const oldest = history.shift();
-        if (oldest) keys.delete(key(oldest));
+        if (oldest && keys.get(key(oldest)) === oldest)
+          keys.delete(key(oldest));
       }
     },
     sample,
