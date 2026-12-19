@@ -3,6 +3,7 @@
 import { clamp, normalize, palette } from "../params";
 import glassSource from "../shaders/glass.glsl?raw";
 import { program, target } from "./flame";
+import { FireStep } from "./governor";
 import living, { livingPane } from "./rooms/living";
 import type { Frame } from "./types";
 import type { windowWeather } from "./windowWeather";
@@ -52,6 +53,7 @@ export function createRainWindow(
   let rain: Frame["window"];
   let p = normalize({});
   let colors = palette(p.timeOfDay);
+  let lastGlassTier = 0;
   const glassPrograms = new Map<number, ReturnType<typeof program>>();
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -80,7 +82,13 @@ export function createRainWindow(
       const time = frame.phase;
       const flash =
         p.flash * weather.light(frame.time, false) * (1 - frame.reduction);
-      let glass = glassPrograms.get(frame.tier);
+      // Keep the linked glass program during an automatic cut. The smaller pane
+      // targets save fill without dropping the window while a new variant links.
+      const glassTier =
+        frame.qualityStep >= FireStep.FlameDetail && lastGlassTier === 2
+          ? 2
+          : frame.tier;
+      let glass = glassPrograms.get(glassTier);
       if (!glass) {
         // Reuse the rain shader's cap and trail field up to its material evaluation.
         const end = glassSource.indexOf("  float coarse=");
@@ -89,19 +97,20 @@ export function createRainWindow(
           .slice(0, end)
           .replace(
             "void main() {",
-            "uniform sampler2D interiorMap;\nuniform vec2 hearthOrigin, hearthSpan;\nvec2 paneCoordinates() { return uv; }\nvoid shadeWater(vec2 uv) {",
+            "uniform bool streaks;\nuniform sampler2D interiorMap;\nuniform vec2 hearthOrigin, hearthSpan;\nvec2 paneCoordinates() { return uv; }\nvoid shadeWater(vec2 uv) {",
           );
         const source = model + sources["window-lens"];
         glass = program(
           gl,
           sources.vertex,
-          frame.tier === 1
+          glassTier === 1
             ? source.replace("#version 300 es", "#version 300 es\n#define LITE")
             : source,
         );
-        glassPrograms.set(frame.tier, glass);
+        glassPrograms.set(glassTier, glass);
       }
       if (!glass.use() || !finish.use() || !sky.use()) return;
+      lastGlassTier = glassTier;
       const scale = frame.tier === 1 ? 0.65 : 1;
       gl.activeTexture(gl.TEXTURE0);
       gl.disable(gl.BLEND);
@@ -132,6 +141,10 @@ export function createRainWindow(
       );
       gl.generateMipmap(gl.TEXTURE_2D);
       glass.use();
+      gl.uniform1i(
+        glass.loc("streaks"),
+        Number(frame.qualityStep < FireStep.Atmosphere),
+      );
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, interior);
       gl.uniform1i(glass.loc("interiorMap"), 2);

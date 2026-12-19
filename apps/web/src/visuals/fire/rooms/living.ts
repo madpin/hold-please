@@ -1,5 +1,7 @@
 // Living-room lighting and offscreen pass.
+
 import { calm } from "../appearance";
+import { FireStep } from "../governor";
 import type { CreatePass, RGB, Room } from "../types";
 
 function signedHash(index: number, seed: number) {
@@ -156,7 +158,10 @@ const create: CreatePass = (gl, sources) => {
       gl.uniform1f(locations.radius, radius);
       gl.uniform1f(locations.seed, (frame.seed >>> 0) % 8191);
       gl.uniform1i(locations.surround, Number(housing.surround === "hearth"));
-      gl.uniform1i(locations.shadows, Number(frame.tier === 2));
+      gl.uniform1i(
+        locations.shadows,
+        Number(frame.tier === 2 && frame.qualityStep < FireStep.Lighting),
+      );
       gl.uniform1i(locations.wetWindow, Number(!!frame.window));
       gl.uniform1f(locations.windowOpen, uniforms.room.windowOpen);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

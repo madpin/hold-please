@@ -1,4 +1,5 @@
 import { program, target } from "../flame";
+import { FireStep } from "../governor";
 import type { CreatePass, Room } from "../types";
 
 const variants = {
@@ -34,7 +35,12 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
           Math.max(0.48, (housing.camera[2] / u.fire.distance) ** 0.52),
         );
         const fullScale = variant ? 0.64 : 0.8;
-        const resolution = frame.tier === 1 ? liteScale : fullScale;
+        const resolution =
+          frame.qualityStep >= FireStep.FlameDetail && variant
+            ? liteScale * 0.75
+            : frame.tier === 1
+              ? liteScale
+              : fullScale;
         output.bind(frame.width * resolution, frame.height * resolution);
         gl.disable(gl.BLEND);
         gl.uniform1f(shader.loc("aspect"), aspect);
@@ -58,11 +64,15 @@ export function createCabin(variant?: keyof typeof variants): CreatePass {
         gl.uniform1f(shader.loc("smoke"), u.smoke);
         gl.uniform1f(
           shader.loc("sparks"),
-          frame.tier === 2 ? u.sparks * (1 - frame.reduction) : 0,
+          frame.tier === 2 && frame.qualityStep < FireStep.Particles
+            ? u.sparks * (1 - frame.reduction)
+            : 0,
         );
         gl.uniform1f(
           shader.loc("haze"),
-          frame.tier === 2 ? u.look.haze * (1 - frame.reduction) : 0,
+          frame.tier === 2 && frame.qualityStep < FireStep.Atmosphere
+            ? u.look.haze * (1 - frame.reduction)
+            : 0,
         );
         if (variant === "coal") gl.uniform1f(shader.loc("gust"), u.gust);
         gl.uniform1i(shader.loc("detail"), Number(frame.tier === 2));

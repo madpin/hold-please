@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { checkFireVisibility } from "../tests/e2e/fire-visibility";
 import { captureAccessibility } from "./fire-accessibility";
+import { profileFire } from "./fire-perf";
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -23,6 +25,11 @@ const { values } = parseArgs({
     distance: { type: "string" },
     gpu: { type: "boolean" },
     bench: { type: "boolean" },
+    perf: { type: "string" },
+    "resume-perf": { type: "boolean" },
+    observe: { type: "string", default: "8" },
+    cpu: { type: "string", default: "1" },
+    dpr: { type: "string", default: "1" },
     burn: { type: "string" },
     size: { type: "string" },
     smoke: { type: "string" },
@@ -30,6 +37,7 @@ const { values } = parseArgs({
     fuel: { type: "string" },
     sheet: { type: "boolean" },
     rain: { type: "boolean" },
+    idle: { type: "boolean" },
     accessibility: { type: "string" },
     timeout: { type: "string", default: "150" },
   },
@@ -48,6 +56,18 @@ if (
   !Number.isSafeInteger(Number(values.seed))
 )
   throw Error("Invalid dimensions, time, seed or tier");
+if (
+  values.perf !== undefined &&
+  !["fixed", "governor", "gate"].includes(values.perf)
+)
+  throw Error("--perf must be fixed, governor or gate");
+if (values.rain && values.perf !== undefined)
+  throw Error("--perf needs the fire route and cannot combine with --rain");
+if (
+  [values.idle, values.perf !== undefined, values.accessibility].filter(Boolean)
+    .length > 1
+)
+  throw Error("Use only one of --idle, --perf and --accessibility");
 if (values.rain && values.bench)
   throw Error("--bench needs the fire route and cannot combine with --rain");
 const out = resolve(
@@ -187,7 +207,7 @@ try {
     ws.send(JSON.stringify({ id, method, params }));
     const timer = setTimeout(
       () => pending.get(id)?.fail(Error(`CDP timeout: ${method}`)),
-      30000,
+      values.perf !== undefined ? 90000 : 30000,
     );
     try {
       return await reply;
@@ -255,7 +275,25 @@ try {
       )) || undefined
     );
   });
-  if (values.accessibility) {
+  if (values.idle) {
+    await checkFireVisibility(call, evaluate);
+  } else if (values.perf !== undefined) {
+    await profileFire({
+      mode: values.perf,
+      resume: !!values["resume-perf"],
+      observeSeconds: Number(values.observe),
+      url,
+      width,
+      height,
+      dpr: Number(values.dpr),
+      cpu: Number(values.cpu),
+      gpu: !!values.gpu,
+      call,
+      evaluate,
+      out,
+      errors,
+    });
+  } else if (values.accessibility) {
     await captureAccessibility(
       values.accessibility,
       tier,

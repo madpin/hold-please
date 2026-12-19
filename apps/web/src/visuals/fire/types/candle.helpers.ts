@@ -1,5 +1,6 @@
 import { calm } from "../appearance";
 import { program, target } from "../flame";
+import { FireStep } from "../governor";
 import living, { flameLight, wallLuminance } from "../rooms/living";
 import type { CreatePass, Housing } from "../types";
 
@@ -35,7 +36,12 @@ export function compositionPass(name: Composition): CreatePass {
           shader.use();
         }
         const aspect = frame.width / frame.height;
-        const scale = frame.tier === 2 ? 0.75 : 0.5;
+        const scale =
+          frame.qualityStep >= FireStep.FlameDetail
+            ? 0.375
+            : frame.tier === 2
+              ? 0.75
+              : 0.5;
         output.bind(frame.width * scale, frame.height * scale);
         gl.disable(gl.BLEND);
         const t = frame.phase;
@@ -76,7 +82,9 @@ export function compositionPass(name: Composition): CreatePass {
           shader.loc("detail"),
           frame.tier,
           u.look.smoke,
-          u.look.sparks,
+          frame.qualityStep >= FireStep.Particles
+            ? u.look.sparks * 0.5
+            : u.look.sparks,
           u.enclosure,
         );
         gl.uniform1f(shader.loc("seed"), (frame.seed >>> 0) % 8191);

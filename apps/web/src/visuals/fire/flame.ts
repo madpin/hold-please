@@ -1,5 +1,7 @@
 // Flame, smoke and composite passes and their WebGL resources.
+
 import { calm } from "./appearance";
+import { FireStep } from "./governor";
 import { flameLight } from "./rooms/living";
 import type { CreatePass, Pass, RGB } from "./types";
 
@@ -211,7 +213,7 @@ const createComposite: CreatePass = (gl, sources) => {
       triangle();
       if (frame.window) textures.set("fire-composite", scene.texture);
       let count = 0;
-      if (frame.tier === 2) {
+      if (frame.tier === 2 && frame.qualityStep < FireStep.Lighting) {
         karis ??= program(
           gl,
           sources.vertex,
@@ -316,11 +318,13 @@ function layer(name: "flame" | "smoke"): CreatePass {
         const width = frame.width,
           height = frame.height;
         const scale =
-          name === "flame" && frame.tier === 2
-            ? 1
-            : name === "smoke" && frame.tier === 1
-              ? 0.25
-              : 0.5;
+          name === "flame" && frame.qualityStep >= FireStep.FlameDetail
+            ? 0.375
+            : name === "flame" && frame.tier === 2
+              ? 1
+              : name === "smoke" && frame.tier === 1
+                ? 0.25
+                : 0.5;
         image.bind(
           Math.max(1, Math.round(width * scale)),
           Math.max(1, Math.round(height * scale)),

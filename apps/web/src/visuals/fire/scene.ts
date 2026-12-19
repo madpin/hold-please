@@ -2,7 +2,7 @@
 import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
 import { connectFireScene } from "../../audio/fireEvents";
 import type { VisualParams } from "../params";
-import { type Quality, QualityController } from "../quality";
+import type { Quality } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
@@ -11,6 +11,7 @@ import { watchContext } from "./context";
 import { createEvents, eventMotion, type FireVisualEvent } from "./events";
 import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
+import { FireGovernor, FireStep, initialFireTier } from "./governor";
 import { passes as logs } from "./logs";
 import { fireParams } from "./params";
 import { passes as particles } from "./particles";
@@ -45,7 +46,7 @@ export function createFireScene(
   opts: FireOptions & { eventLatencyOffset?: number },
 ) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
-  const controller = new QualityController();
+  const controller = new FireGovernor();
   const clock = opts.clock ?? visualClock();
   let { params, curves, quality = "auto" } = opts;
   const wake = screenWakeLock(document, navigator);
@@ -53,8 +54,10 @@ export function createFireScene(
   let pane: ReturnType<typeof createRainWindow> | undefined;
   let rain: Partial<VisualParams> | null = null;
   let prior: number | undefined,
+    lastRefresh: number | undefined,
+    largestGap = 0,
     raf = 0,
-    paused = false,
+    paused = document.hidden,
     dead = false,
     broken = false;
   const active = new Map<Pass, ReturnType<CreatePass>>();
@@ -77,6 +80,7 @@ export function createFireScene(
     textures.clear();
   }
   function draw() {
+    if (paused || dead) return;
     const tier = controller.stats.tier;
     canvas.hidden = tier === 0;
     if (!tier || context.lost || dead) return;
@@ -127,6 +131,7 @@ export function createFireScene(
       time,
       seed: opts.seed ?? 1,
       tier,
+      qualityStep: controller.stats.step,
       uniforms,
       housing,
       room,
@@ -137,7 +142,12 @@ export function createFireScene(
     };
     try {
       for (const name of housing.passes) {
-        if (name === "haze" && (tier !== 2 || reduction === 1)) {
+        if (
+          name === "haze" &&
+          (tier !== 2 ||
+            frame.qualityStep >= FireStep.Atmosphere ||
+            reduction === 1)
+        ) {
           textures.delete("haze");
           continue;
         }
@@ -170,8 +180,6 @@ export function createFireScene(
     }
   }
   function resize() {
-    const scale = controller.stats.tier === 1 ? 0.6 : 1;
-    controller.stats.resolutionScale = controller.stats.tier ? scale : 0;
     const width = Math.max(1, Math.round(canvas.clientWidth));
     const height = Math.max(1, Math.round(canvas.clientHeight));
     if (canvas.width !== width) canvas.width = width;
@@ -181,15 +189,31 @@ export function createFireScene(
   function tick(stamp: number) {
     raf = 0;
     if (paused || dead || context.lost) return;
+    if (lastRefresh !== undefined)
+      largestGap = Math.max(largestGap, stamp - lastRefresh);
+    lastRefresh = stamp;
+    if (
+      controller.stats.step === FireStep.Capped &&
+      prior !== undefined &&
+      stamp - prior < 1000 / 30 - 0.5
+    ) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
     const before = controller.stats.tier;
     if (prior !== undefined)
-      controller.sample(stamp - prior, quality === "auto");
-    const dt = prior === undefined ? 0 : Math.max(0, (stamp - prior) / 1000);
+      controller.sample(stamp - prior, quality === "auto", largestGap);
+    largestGap = 0;
+    const dt =
+      prior === undefined
+        ? 0
+        : Math.min(0.1, Math.max(0, (stamp - prior) / 1000));
     reduction = easeMotion(Number(overrideMotion ?? motion.matches), dt);
     dim = easeDim(targetDim, dt);
     prior = stamp;
     if (before !== controller.stats.tier) {
       broken = false;
+      if (!controller.stats.tier) wake.setRunning(false);
       resize();
     } else draw();
     if (controller.stats.tier) raf = requestAnimationFrame(tick);
@@ -198,6 +222,8 @@ export function createFireScene(
     cancelAnimationFrame(raf);
     raf = 0;
     prior = undefined;
+    lastRefresh = undefined;
+    largestGap = 0;
     controller.reset();
   }
   function start() {
@@ -208,12 +234,12 @@ export function createFireScene(
     quality = q;
     // A failed pass may belong to the old tier (tier 1 skips haze); a repeat failure sets this again.
     broken = false;
-    controller.settle(q === "auto" ? 2 : q);
+    controller.settle(q === "auto" ? initialFireTier(window.innerWidth) : q);
     canvas.hidden = !controller.stats.tier;
     resize();
     stop();
     start();
-    wake.setRunning(!paused && !context.lost && quality !== 0);
+    wake.setRunning(!paused && !context.lost && controller.stats.tier !== 0);
   }
   function onLost() {
     wake.setRunning(false);
@@ -225,7 +251,7 @@ export function createFireScene(
     broken = false;
     resize();
     start();
-    wake.setRunning(!paused && quality !== 0);
+    wake.setRunning(!paused && controller.stats.tier !== 0);
   }
   const context = watchContext(canvas, gl, onLost, restore);
   setQuality(quality);
@@ -253,7 +279,7 @@ export function createFireScene(
       }
       params = p;
       curves = c;
-      draw();
+      if (controller.stats.step !== FireStep.Capped) draw();
     },
     windowEvents: weather as Pick<typeof weather, "flash" | "glassHit">,
     setWindow(p: Partial<VisualParams> | null) {
@@ -262,7 +288,7 @@ export function createFireScene(
         pane?.destroy();
         pane = undefined;
       }
-      draw();
+      if (controller.stats.step !== FireStep.Capped) draw();
     },
     pause() {
       paused = true;
@@ -271,7 +297,7 @@ export function createFireScene(
     },
     resume() {
       paused = false;
-      wake.setRunning(!context.lost && quality !== 0);
+      wake.setRunning(!context.lost && controller.stats.tier !== 0);
       start();
     },
     destroy() {

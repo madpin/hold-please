@@ -1,5 +1,6 @@
 import { calm } from "../appearance";
 import { program, target } from "../flame";
+import { FireStep } from "../governor";
 import { flameLight } from "../rooms/living";
 import type { CreatePass, Frame, Housing } from "../types";
 
@@ -46,7 +47,15 @@ export function compositionPass(
         const light = flameLight([x, y, 0], time, frame.seed, u.flickerHz);
         const full = frame.tier === 2;
         const resolution =
-          layer === "room" ? (full ? 0.65 : 0.43) : full ? 0.54 : 0.34;
+          layer === "room"
+            ? full
+              ? 0.65
+              : 0.43
+            : frame.qualityStep >= FireStep.FlameDetail
+              ? 0.25
+              : full
+                ? 0.54
+                : 0.34;
         output.bind(width * resolution, height * resolution);
         gl.disable(gl.BLEND);
         gl.disable(gl.SCISSOR_TEST);
@@ -78,7 +87,9 @@ export function compositionPass(
         gl.uniform1f(loc("glow"), u.look.glow);
         gl.uniform1f(
           loc("haze"),
-          frame.tier === 2 ? u.look.haze * (1 - frame.reduction) : 0,
+          frame.tier === 2 && frame.qualityStep < FireStep.Atmosphere
+            ? u.look.haze * (1 - frame.reduction)
+            : 0,
         );
         gl.uniform1f(loc("draft"), u.draft);
         gl.uniform1i(loc("full"), Number(full));
@@ -153,7 +164,8 @@ const particles: CreatePass = (gl, sources) => {
           0,
         );
       const base = style === 3 ? 22 : style === 2 ? 40 : 102;
-      const normalCount = tier === 2 ? base : Math.ceil(base * 0.63);
+      const factor = frame.qualityStep >= FireStep.Particles ? 0.5 : 1;
+      const normalCount = Math.ceil(base * (tier === 2 ? 1 : 0.63) * factor);
       const count =
         reduction === 1 ? 40 : Math.max(normalCount, reduction ? 40 : 0);
 

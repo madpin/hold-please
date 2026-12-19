@@ -25,11 +25,13 @@
   wet=mix(wet,textureLod(scene,paneUV,3.).rgb*4.+vec3(.067,.080,.093),fog);
   float channel=dx/max(width,.0001);
   wet+=trail*(exp(-abs(channel+.84)*6.)*.048-exp(-abs(channel-.75)*5.)*.032);
-  float runnel=max(stream,wake*running*(1.-smoothstep(.15,1.3,abs(channel))));
-  vec2 streakUV=hearthOrigin+(vec2(.5,.4)-paneUV)*hearthSpan*.7;
-  vec3 streakLight=texture(interiorMap,streakUV+vec2(dx,.06)).rgb
-                  +texture(interiorMap,streakUV-vec2(dx,.06)).rgb;
-  wet=wet*(1.-.09*track)+runnel*.25*streakLight;
+  if(streaks) {
+    float runnel=max(stream,wake*running*(1.-smoothstep(.15,1.3,abs(channel))));
+    vec2 streakUV=hearthOrigin+(vec2(.5,.4)-paneUV)*hearthSpan*.7;
+    vec3 streakLight=texture(interiorMap,streakUV+vec2(dx,.06)).rgb
+                    +texture(interiorMap,streakUV-vec2(dx,.06)).rgb;
+    wet=wet*(1.-.09*track)+runnel*.25*streakLight;
+  }
   float d=field.z;
   float pixel=max(.015,fwidth(d));
   float coverage=1.-smoothstep(-.85*pixel,.85*pixel,d);
