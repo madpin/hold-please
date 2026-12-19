@@ -3,6 +3,7 @@ import type { FireParams, FireTimelineChunk } from "@hold-please/scene";
 import type { VisualParams } from "../params";
 import type { Quality, Tier } from "../quality";
 import type { TimedFireEvent } from "./events";
+import type { FireStep } from "./governor";
 import type { fireParams } from "./params";
 export type RGB = readonly [number, number, number];
 export type Pass =
@@ -34,6 +35,7 @@ export interface Frame {
   time: number;
   seed: number;
   tier: Tier;
+  qualityStep: FireStep;
   events: readonly TimedFireEvent[];
   uniforms: ReturnType<typeof fireParams>;
   housing: Housing;

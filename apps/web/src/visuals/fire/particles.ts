@@ -1,7 +1,9 @@
 // Instanced ember and spark trajectories and event births.
+
 import type { Tier } from "../quality";
 import type { TimedFireEvent } from "./events";
 import { program, target } from "./flame";
+import { FireStep } from "./governor";
 import type { CreatePass, Pass } from "./types";
 
 export function particleCounts(tier: Tier, reduced: boolean) {
@@ -127,7 +129,10 @@ const createParticles: CreatePass = (gl, sources) => {
   return {
     draw(frame) {
       const { time, phase, seed, uniforms, reduction } = frame;
-      const { embers, sparks } = particleCounts(frame.tier, reduction === 1);
+      const pool = particleCounts(frame.tier, reduction === 1);
+      const factor = frame.qualityStep >= FireStep.Particles ? 0.5 : 1;
+      const embers = Math.ceil(pool.embers * factor);
+      const sparks = Math.ceil(pool.sparks * factor);
       if (time < previousTime) {
         active = [];
         seen.clear();

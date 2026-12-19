@@ -3,6 +3,7 @@
 import { clamp, normalize, palette } from "../params";
 import glassSource from "../shaders/glass.glsl?raw";
 import { program, target } from "./flame";
+import { FireStep } from "./governor";
 import living, { livingPane } from "./rooms/living";
 import type { Frame } from "./types";
 import type { windowWeather } from "./windowWeather";
@@ -89,7 +90,7 @@ export function createRainWindow(
           .slice(0, end)
           .replace(
             "void main() {",
-            "uniform sampler2D interiorMap;\nuniform vec2 hearthOrigin, hearthSpan;\nvec2 paneCoordinates() { return uv; }\nvoid shadeWater(vec2 uv) {",
+            "uniform bool streaks;\nuniform sampler2D interiorMap;\nuniform vec2 hearthOrigin, hearthSpan;\nvec2 paneCoordinates() { return uv; }\nvoid shadeWater(vec2 uv) {",
           );
         const source = model + sources["window-lens"];
         glass = program(
@@ -132,6 +133,10 @@ export function createRainWindow(
       );
       gl.generateMipmap(gl.TEXTURE_2D);
       glass.use();
+      gl.uniform1i(
+        glass.loc("streaks"),
+        Number(frame.qualityStep < FireStep.Atmosphere),
+      );
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, interior);
       gl.uniform1i(glass.loc("interiorMap"), 2);

@@ -1,4 +1,5 @@
 import { program, target } from "../flame";
+import { FireStep } from "../governor";
 import type { CreatePass } from "../types";
 
 // F22 draws the room and fuel together. Bloom and grade can sample that texture directly.
@@ -29,7 +30,7 @@ export const cabinFinish: CreatePass = (gl, sources) => {
       gl.disable(gl.BLEND);
       gl.disable(gl.SCISSOR_TEST);
       let count = 0;
-      if (frame.tier === 2) {
+      if (frame.tier === 2 && frame.qualityStep < FireStep.Lighting) {
         karis ??= program(
           gl,
           sources.vertex,
