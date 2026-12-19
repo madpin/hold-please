@@ -40,6 +40,7 @@ export interface Frame {
   room: Room;
   reduction: number;
   phase: number;
+  dim: number;
   // Pass outputs are owned by their producer and valid until its next draw.
   textures: Map<Pass, WebGLTexture>;
   window: Partial<VisualParams> | null;
@@ -55,4 +56,5 @@ export interface FireOptions {
   clock?: () => number;
   quality?: Quality;
   reducedMotion?: boolean;
+  dim?: number;
 }

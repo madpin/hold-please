@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { motionPhase, transition } from "./appearance";
+import { motionPhase, transition, unit } from "./appearance";
 
 test("live motion preference changes phase speed without resetting its position", () => {
   const phase = motionPhase(false);
@@ -17,4 +17,11 @@ test("display transitions ease to the new value and reverse continuously", () =>
   expect(edit(1, 0.1)).toBeCloseTo(0.5);
   expect(edit(0, 0)).toBeCloseTo(0.5);
   expect(edit(0, 0.4)).toBe(0);
+});
+
+test("dim bounds input and reaches the night setting in 400 ms", () => {
+  expect([unit(-1), unit(0.5), unit(2), unit(NaN)]).toEqual([0, 0.5, 1, 0]);
+  const dim = transition(0);
+  expect(dim(unit(2), 0.2)).toBe(0.5);
+  expect(dim(unit(2), 0.2)).toBe(1);
 });

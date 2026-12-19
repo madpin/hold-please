@@ -54,6 +54,7 @@ export function FireStage({ fire, rain, fireRef }: FireProps) {
     () => scene.current?.setReducedMotion(fire.reducedMotion),
     [fire.reducedMotion],
   );
+  useEffect(() => scene.current?.setDim(fire.dim ?? 0), [fire.dim]);
   useEffect(() => scene.current?.setWindow(rain ?? null), [rain]);
   return (
     <div

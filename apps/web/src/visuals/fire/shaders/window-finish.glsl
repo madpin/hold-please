@@ -5,6 +5,7 @@ uniform sampler2D pane;
 uniform vec4 rect;
 uniform vec2 center, worldPerPixel, halfPane;
 uniform float skew, strike, rain, time;
+// DIM
 void main() {
   vec2 local=(gl_FragCoord.xy-center)*worldPerPixel;
   vec2 p=vec2(local.x,local.y+skew*local.x);
@@ -21,7 +22,7 @@ void main() {
     c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);
     float reveal=1.-.33*exp(-max(edge,0.)*95.);
     float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-    color=vec4((c*reveal+dither/255.)*glass,glass);
+    color=vec4((nightLight(c*reveal)+dither/255.)*glass,glass);
   } else {
     vec2 fromWindow=local+vec2(.09,.07);
     float spill=strike*.11*exp(-length(fromWindow*vec2(3.8,4.2)));
@@ -42,6 +43,6 @@ void main() {
     vec3 surface=mix(vec3(.43,.22,.102),vec3(.18,.29,.39),smoothstep(-.11,.07,p.x));
     float wet=rain*(.60*water+.12*rivulet*behind);
     vec3 gleam=rain*(glint*(surface+.12)*.97+rivulet*behind*vec3(.032,.052,.066));
-    color=vec4(gleam+vec3(.30,.46,.65)*spill*(1.+lip+frame*.72),wet);
+    color=vec4(nightLight(gleam+vec3(.30,.46,.65)*spill*(1.+lip+frame*.72)),wet);
   }
 }

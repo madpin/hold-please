@@ -110,7 +110,11 @@ export function target(gl: WebGL2RenderingContext) {
 
 const createComposite: CreatePass = (gl, sources) => {
   const compose = program(gl, sources.vertex, sources["fire-composite"]);
-  const finish = program(gl, sources.vertex, sources.finish);
+  const finish = program(
+    gl,
+    sources.vertex,
+    sources.finish.replace("// DIM", sources.dim),
+  );
   const scene = target(gl),
     empty = target(gl);
   empty.bind(1, 1);
@@ -245,6 +249,7 @@ const createComposite: CreatePass = (gl, sources) => {
           i < count ? levels[i].texture : empty.texture,
         );
       gl.uniform1i(finish.loc("bloomEnabled"), Number(count > 0));
+      gl.uniform1f(finish.loc("dim"), frame.dim);
       gl.uniform1f(finish.loc("grain"), frame.tier === 1 ? 0.005 : 0.012);
       gl.uniform1f(finish.loc("frame"), Math.floor(frame.phase * 24) % 61);
       triangle();

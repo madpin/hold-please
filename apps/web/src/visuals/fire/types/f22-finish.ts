@@ -3,7 +3,11 @@ import type { CreatePass } from "../types";
 
 // F22 draws the room and fuel together. Bloom and grade can sample that texture directly.
 export const cabinFinish: CreatePass = (gl, sources) => {
-  const finish = program(gl, sources.vertex, sources.finish);
+  const finish = program(
+    gl,
+    sources.vertex,
+    sources.finish.replace("// DIM", sources.dim),
+  );
   const levels: ReturnType<typeof target>[] = [];
   let black: ReturnType<typeof target> | undefined;
   let karis: ReturnType<typeof program> | undefined;
@@ -62,6 +66,7 @@ export const cabinFinish: CreatePass = (gl, sources) => {
           sample(finish, `glow${i}`, i + 1, black.texture);
       }
       gl.uniform1i(finish.loc("bloomEnabled"), Number(count > 0));
+      gl.uniform1f(finish.loc("dim"), frame.dim);
       gl.uniform1f(finish.loc("grain"), frame.tier === 1 ? 0.005 : 0.012);
       gl.uniform1f(finish.loc("frame"), Math.floor(frame.phase * 24) % 61);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

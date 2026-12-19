@@ -6,7 +6,7 @@ import { type Quality, QualityController } from "../quality";
 import bloom from "../shaders/bloom.glsl?raw";
 import vertex from "../shaders/screen.glsl?raw";
 import { visualClock } from "../VisualClock";
-import { calm, motionPhase, transition } from "./appearance";
+import { calm, motionPhase, transition, unit } from "./appearance";
 import { createEvents, eventMotion, type FireVisualEvent } from "./events";
 import { fallback, recover } from "./fallback";
 import { passes as flame } from "./flame";
@@ -64,6 +64,9 @@ export function createFireScene(
   const initialMotion = overrideMotion ?? motion.matches;
   const easeMotion = transition(Number(initialMotion));
   const phaseAt = motionPhase(initialMotion);
+  let dim = unit(opts.dim ?? 0);
+  let targetDim = dim;
+  const easeDim = transition(dim);
   let reduction = Number(initialMotion);
   function release() {
     pane?.destroy();
@@ -91,7 +94,7 @@ export function createFireScene(
       uniforms.logShift = 0.025 * effect.logShift * motionWeight;
     }
     if (!gl || broken) {
-      fallback(canvas, uniforms.clear);
+      fallback(canvas, uniforms.clear, dim);
       return;
     }
     recover(canvas);
@@ -130,6 +133,7 @@ export function createFireScene(
       window: rain,
       reduction,
       phase,
+      dim,
     };
     try {
       for (const name of housing.passes) {
@@ -160,7 +164,7 @@ export function createFireScene(
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       release();
       canvas.hidden = false;
-      fallback(canvas, uniforms.clear);
+      fallback(canvas, uniforms.clear, dim);
     }
   }
   function resize() {
@@ -180,6 +184,7 @@ export function createFireScene(
       controller.sample(stamp - prior, quality === "auto");
     const dt = prior === undefined ? 0 : Math.max(0, (stamp - prior) / 1000);
     reduction = easeMotion(Number(overrideMotion ?? motion.matches), dt);
+    dim = easeDim(targetDim, dt);
     prior = stamp;
     if (before !== controller.stats.tier) {
       broken = false;
@@ -215,7 +220,7 @@ export function createFireScene(
     active.clear();
     textures.clear();
     stop();
-    fallback(canvas, fireParams(params, curves, clock()).clear);
+    fallback(canvas, fireParams(params, curves, clock()).clear, dim);
   }
   function restore() {
     lost = false;
@@ -233,6 +238,9 @@ export function createFireScene(
       events.event(e, at);
     },
     setQuality,
+    setDim(value: number) {
+      targetDim = unit(value);
+    },
     setReducedMotion(value?: boolean) {
       overrideMotion = value;
     },

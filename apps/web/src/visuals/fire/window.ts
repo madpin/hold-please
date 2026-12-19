@@ -78,7 +78,11 @@ export function createRainWindow(
   weather: ReturnType<typeof windowWeather>,
 ) {
   const sky = program(gl, sources.vertex, sources["window-backdrop"]);
-  const finish = program(gl, sources.vertex, sources["window-finish"]);
+  const finish = program(
+    gl,
+    sources.vertex,
+    sources["window-finish"].replace("// DIM", sources.dim),
+  );
   const backdrop = target(gl);
   const pane = target(gl);
   const hits = new Float32Array(24 * 4);
@@ -220,6 +224,7 @@ export function createRainWindow(
       gl.uniform2f(finish.loc("halfPane"), ...livingPane.half);
       gl.uniform1f(finish.loc("skew"), livingPane.skew);
       gl.uniform1f(finish.loc("strike"), flash);
+      gl.uniform1f(finish.loc("dim"), frame.dim);
       gl.uniform1f(finish.loc("rain"), p.intensity);
       gl.uniform1f(finish.loc("time"), time % 1000);
       if (!flash) {
