@@ -43,6 +43,6 @@ export function stageSelection<
   F extends { fire: unknown; rain?: unknown },
 >(props: R | F) {
   if ("fire" in props)
-    return { kind: props.rain ? "both" : "fire", props } as const;
+    return { kind: props.rain === undefined ? "fire" : "both", props } as const;
   return { kind: "rain", props } as const;
 }

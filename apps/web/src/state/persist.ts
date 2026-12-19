@@ -22,6 +22,8 @@ export type Prefs = {
   promptPrivacy?: "free" | "custom";
   collapsed: boolean;
   hintsSeen?: boolean;
+  // Fire dim mode; absent in older prefs, which read as off.
+  dim?: boolean;
   // Absent in prefs written before layers; read through advancedFor().
   advanced?: Partial<Record<LayerType, boolean>>;
 };
@@ -149,6 +151,10 @@ export function restorePrefs(reduced: boolean, storage?: StorageLike): Prefs {
     return defaults;
   if ("advanced" in p && !validAdvanced(p.advanced)) {
     const { advanced: _, ...rest } = p;
+    return rest;
+  }
+  if ("dim" in p && typeof p.dim !== "boolean") {
+    const { dim: _, ...rest } = p;
     return rest;
   }
   return p;

@@ -20,6 +20,7 @@ import { sky } from "./ui/SceneArt";
 import { StreamNotice } from "./ui/StreamNotice";
 import { Toast } from "./ui/Toast";
 import { backdropCss } from "./visuals/backdrop";
+import { playerFire, playerQuality } from "./visuals/fire/playerStage";
 import { fromScene, safeArea } from "./visuals/params";
 
 const FireOverlay = lazy(() => import("./ui/fire/FireOverlay"));
@@ -36,8 +37,16 @@ const Stage = lazy(() =>
 );
 export function App() {
   const streamRetryAt = player((state) => state.streamRetryAt);
-  const { scene, begun, notice, streamNotice, prefs, preset, transitionScene } =
-    player();
+  const {
+    scene,
+    layers,
+    begun,
+    notice,
+    streamNotice,
+    prefs,
+    preset,
+    transitionScene,
+  } = player();
   const fireOn = player(fireAvailable);
   const lit = player((state) => fireAvailable(state) && fireLit(state.layers));
   const immersive = chrome((state) => state.immersive);
@@ -81,6 +90,18 @@ export function App() {
     }),
     [scene, viewport, panel],
   );
+  const fire = useMemo(
+    () =>
+      playerFire({
+        fireAvailable: fireOn,
+        layers,
+        prefs,
+        seed: scene.seed,
+        clock,
+        rain: params,
+      }),
+    [fireOn, layers, prefs, scene.seed, params],
+  );
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -120,6 +141,7 @@ export function App() {
       className={s.app}
       data-begun={begun}
       data-lit={lit ? "fire" : undefined}
+      data-dim={fire && prefs.dim ? "true" : undefined}
     >
       <div
         className={s.background}
@@ -135,21 +157,24 @@ export function App() {
       >
         {mountStage && (
           <Suspense fallback={null}>
-            <Stage
-              ref={visual}
-              backdrop={backdropCss(preset)}
-              params={params}
-              seconds={crossfadeSeconds({ preset, scene, transitionScene })}
-              clock={clock}
-              calm={prefs.visuals === "calm"}
-              quality={
-                prefs.visuals === "off"
-                  ? 0
-                  : ({ Auto: "auto", High: 2, Medium: 1, Low: 0 } as const)[
-                      prefs.quality
-                    ]
-              }
-            />
+            {fire ? (
+              <Stage
+                ref={visual}
+                fire={fire.fire}
+                rain={fire.rain}
+                label={fire.label}
+              />
+            ) : (
+              <Stage
+                ref={visual}
+                backdrop={backdropCss(preset)}
+                params={params}
+                seconds={crossfadeSeconds({ preset, scene, transitionScene })}
+                clock={clock}
+                calm={prefs.visuals === "calm"}
+                quality={playerQuality(prefs)}
+              />
+            )}
           </Suspense>
         )}
       </div>

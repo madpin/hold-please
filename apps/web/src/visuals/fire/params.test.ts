@@ -86,4 +86,5 @@ test("rain, fire and window selection", () => {
   expect(stageSelection({ params: {} }).kind).toBe("rain");
   expect(stageSelection({ fire: {} }).kind).toBe("fire");
   expect(stageSelection({ fire: {}, rain: {} }).kind).toBe("both");
+  expect(stageSelection({ fire: {}, rain: null }).kind).toBe("both");
 });

@@ -1,6 +1,7 @@
 // Picture quality, flame and ember look, and room light.
 import { player, prefer } from "../../state/store";
 import { ChipGroup, FireParam, Section } from "./controls";
+import DimToggle from "./DimToggle";
 import s from "./Tabs.module.css";
 import { useTabControls } from "./useTabControls";
 
@@ -28,6 +29,7 @@ export default function LookTab() {
           value={visuals}
           onChange={(value) => prefer({ visuals: value as typeof visuals })}
         />
+        <DimToggle />
         {!advanced && (
           <p className={s.note}>
             Calm softens the motion. Sound plays at every setting.
