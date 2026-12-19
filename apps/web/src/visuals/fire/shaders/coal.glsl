@@ -97,7 +97,8 @@ vec3 surround(vec2 p) {
         float lean=.05*sin(phase*.5+h*4.)+.24*h*(n-.5);
         float body=exp(-pow((pan.x-lean)/(.17+.24*h),2.));
         float wisp=smoothstep(.28,.80,.55*n+.55*fold);
-        float veil=smoothstep(0.,.10,h)*(1.-smoothstep(.30,1.,h))*body*wisp;
+        float edge=1.-smoothstep(.38,.50,abs(pan.x));
+        float veil=smoothstep(0.,.10,h)*(1.-smoothstep(.30,1.,h))*body*wisp*edge;
         vec3 tone=vec3(.050,.048,.050)+power*vec3(.34,.17,.085)*(1.-h)*(1.-h);
         c=mix(c,tone,clamp(smoke*1.05*veil,0.,.8));
     }
